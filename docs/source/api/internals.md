@@ -130,6 +130,7 @@ uv run pytest                # no network or validation tools needed: RCSB and d
 uv run --group docs sphinx-build -b html docs/source docs/build
 ```
 
-The tests that need the `validate` extra skip themselves without it. The
+The tests that need the `validate` extra skip themselves without it. Each test's docstring says what it protects against; they are listed in
+[Tests](tests/index.md). The
 documentation is built without the package's dependencies (they are mocked
 in `docs/source/conf.py`), as on Read the Docs.

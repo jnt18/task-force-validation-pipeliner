@@ -33,4 +33,5 @@ with their licences and what to cite.
 
    api/index
    api/internals
+   api/tests/index
    api/credits

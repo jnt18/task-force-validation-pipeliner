@@ -1,0 +1,419 @@
+"""Stand-ins shared by the tests: a fake RCSB, a fake downloader, small steps and attributes, models.
+
+Nothing here touches the network. ``FakeRcsb`` answers searches and data
+requests from dicts, ``FakeDownloader`` writes each URL as the file's
+content (or a small mmCIF, ``ModelDownloader``), and the steps and
+attributes are minimal examples of the documented extension points.
+"""
+
+import math
+from pathlib import Path
+
+import gemmi
+
+from tfvp import Database
+from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.fetch import NotAvailable
+from tfvp.validate.base import Entry, Metric, ValidationStep
+
+#: The search node of the test query ``q`` (any query: the fake RCSB ignores it).
+QUERY = {"type": "terminal", "service": "text",
+         "parameters": {"attribute": "rcsb_entity_source_organism.taxonomy_lineage.id",
+                        "operator": "exact_match", "value": "2697049"}}
+
+ATTRIBUTE_PATHS = {"rcsb_entity_source_organism.ncbi_scientific_name": "organism",
+                   "entry.rcsb_primary_citation.journal_abbrev": "journal",
+                   "rcsb_primary_citation.journal_abbrev": "journal",
+                   "rcsb_polymer_entity.pdbx_description": "protein",
+                   "struct.title": "title"}
+
+#: A definition without attributes, with folders ``{query}/{entry}``.
+PLAIN = dict(attributes={}, layout="{query}/{entry}")
+
+#: The file types most tests download.
+FILES = ["cif", "pdb"]
+
+#: Run options of most validation runs: the ``fake`` step, no READMEs.
+VALIDATE = dict(steps=["fake"], readme=False)
+
+
+class FakeRcsb:
+    """RCSB without network: ``add(entry_id, release, ...)`` makes an entry with one protein entity; searches filter by date."""
+    def __init__(self):
+        self.entry_data, self.entity_data, self.replacements, self.searches = {}, {}, {}, []
+        self.alignments, self.values, self.requests = {}, {}, []
+
+    def add(self, entry_id, release, revision=None, version="1.0", method="X-RAY DIFFRACTION", description=None):
+        self.entry_data[entry_id] = dict(id=entry_id, title="t", method=method, resolution=2.0,
+                                         release_date=release, revision_date=revision or release, version=version,
+                                         emdb_ids=[], has_experimental_data=1)
+        self.entity_data[f"{entry_id}_1"] = dict(polymer_type="Protein", sequence="AAA")
+        if description:
+            self.values[("rcsb_polymer_entity.pdbx_description", f"{entry_id}_1")] = [description]
+
+    def search(self, node, start, end):
+        self.searches.append((start, end))
+
+        def inside(day):
+            return (start is None or day >= start) and day <= end
+
+        return [k for k in self.entity_data
+                if inside(self.entry_data[k.rsplit("_", 1)[0]]["release_date"])
+                or inside(self.entry_data[k.rsplit("_", 1)[0]]["revision_date"])]
+
+    def entries(self, ids):
+        rows = []
+        for i in ids:
+            row = dict(self.entry_data[i])
+            row["deposited"] = {name: row.pop(name, None) for name in ("resolution", "r_work", "r_free")}
+            rows.append(row)
+        return rows, {o: n for o, n in self.replacements.items() if n in ids}
+
+    def polymers(self, ids):
+        return {i: dict(self.entity_data[i]) for i in ids if i in self.entity_data}
+
+    def attributes(self, level, ids, paths):
+        self.requests.append((level, sorted(ids)))
+        return {i: {name: self.values.get((path, i), [f"{ATTRIBUTE_PATHS[path]} of {i[:4]}"])
+                    for name, path in paths.items()} for i in ids}
+
+    def uniprot_alignments(self, ids):
+        return {i: self.alignments[i] for i in ids if i in self.alignments}
+
+
+class FakeDownloader:
+    """A downloader that writes each URL as the file's content; ``missing`` files give 404, ``fail`` files an error."""
+    def __init__(self):
+        self.calls, self.missing, self.fail = [], set(), set()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return None
+
+    async def get(self, url, dest, gunzip):
+        self.calls.append(url)
+        name = url.rsplit("/", 1)[-1].removesuffix(".gz")
+        if name in self.missing:
+            raise NotAvailable(url)
+        if name in self.fail:
+            raise RuntimeError("connection reset")
+        dest.write_text(url)
+        return len(url)
+
+
+class FakeStep(ValidationStep):
+    """A minimal validation step (``fake``): records its calls and reports ``value`` 42 and its half."""
+    name = "fake"
+    version = 1
+    metrics = {"value": Metric("A number", better="higher"), "half": Metric("Half", extract=lambda r: r["value"] / 2)}
+    calls: list = []
+
+    def execute(self, entry):
+        type(self).calls.append(entry.pdb_id)
+        return {}
+
+    def summarize(self, entry, result):
+        return {"value": 42}
+
+
+class NeedsPdbStep(FakeStep):
+    """Like the X-ray steps: needs a file type that may not have been downloaded."""
+
+    name = "needs_pdb"
+    metrics = {}
+    calls: list = []
+
+    def check_input(self, entry):
+        return None if entry.files.get("pdb") else "no_input: no .pdb file"
+
+
+class Shout:
+    """A computed attribute defined at module level, so it can be rebuilt."""
+
+    calls = 0
+
+    def __init__(self, suffix=""):
+        self.suffix = suffix
+
+    def settings(self):
+        return {"suffix": self.suffix}
+
+    def compute(self, records):
+        Shout.calls += 1
+        text = {r["id"]: r["description"] for r in records}
+        return {key: (" ".join(v) if isinstance(v, list) else v or "").upper() + self.suffix for key, v in text.items()}
+
+class _Attributes:
+    """A dict of attributes made on first use, for ``{**DESCRIPTION, ...}``.
+
+    Not a ``Mapping``: the docs build imports this module without rcsb-api,
+    where making an RcsbAttribute fails, and logging inspects Mappings.
+    """
+
+    def __init__(self, make):
+        self._make, self._made = make, None
+
+    def _items(self):
+        if self._made is None:
+            self._made = self._make()
+        return self._made
+
+    def __getitem__(self, key):
+        return self._items()[key]
+
+    def __iter__(self):
+        return iter(self._items())
+
+    def keys(self):
+        return self._items().keys()
+
+    def __repr__(self):
+        return "{'description': RcsbAttribute('rcsb_polymer_entity.pdbx_description')}"
+
+
+#: ``{"description": RcsbAttribute(...)}``, the entities' descriptions.
+DESCRIPTION = _Attributes(lambda: {"description": RcsbAttribute("rcsb_polymer_entity.pdbx_description")})
+
+
+def reopen(root, rcsb):
+    """``Database.open`` of the test database with the fake RCSB."""
+    return Database.open(root / "db.sqlite", rcsb=lambda: rcsb)
+
+
+class Journals:
+    """An entry-level attribute that uses entity values and an entry attribute."""
+
+    level = "entry"
+    seen: list = []
+
+    def compute(self, records):
+        Journals.seen = records
+        return {r["id"]: f"{len(r['description'])} in {r['journal']}" for r in records}
+
+
+class CustomStep(ValidationStep):
+    """Not registered anywhere: passed to the run as a class."""
+
+    name = "custom"
+    metrics = {"value": Metric("Another number")}
+
+    def execute(self, entry):
+        return {}
+
+    def summarize(self, entry, result):
+        return {"value": 7}
+
+
+class NeedsToolStep(FakeStep):
+    """A step whose tool is not installed (``missing_requirements`` says so)."""
+    name = "needs_tool"
+
+    @classmethod
+    def missing_requirements(cls):
+        return "the tool is not installed; install it with X"
+
+
+class Antibody:
+    """A category of your own, as in the docs: uses the description attribute defined before it."""
+
+    level = "entity"
+
+    def compute(self, records):
+        return {r["id"]: "antibody" if "Fab" in (r["description"] or "") else "other" for r in records}
+
+POLYPROTEIN = ("MKTAYIAKQRQISFVKSHFSRQ" * 3 + "GSWNEVLKEALAKHPDGTLLSVEN" * 3 + "DDLTPRWYCQLLVAERNHGKEFTA" * 3
+               + "PQRSTVWYACDEFGHIKLMNPQRS" * 5)
+
+RECEPTOR = "MSSSSWLLLSLVAVTAAQSTIEEQAKTFLDKFNHEAEDLFYQSSLASWNYNTNITEENVQNMNNAGDKWSAFLKEQSTLAQMYPLQEIQNLTVKLQLQ"
+
+
+def uniprot_entries():
+    """Two UniProt entries: a polyprotein P1 with products nsp1-nsp4 and a receptor Q1."""
+    from tfvp.attributes import Product, Reference
+
+    return [Reference("P1", "Polyprotein", POLYPROTEIN, (
+                Product("Polyprotein", 1, 336), Product("nsp1", 1, 66), Product("nsp2", 67, 138),
+                Product("nsp3", 139, 216), Product("nsp4", 217, 336))),
+            Reference("Q1", "Receptor", RECEPTOR, (Product("Receptor", 18, 100), Product("Processed receptor", 18, 80)))]
+
+
+class FakeCache:
+    """The attribute cache, in a dict."""
+    def __init__(self):
+        self.data = {}
+
+    def get(self, namespace, keys="all"):
+        stored = self.data.get(namespace, {})
+        return dict(stored) if keys == "all" else {k: stored[k] for k in keys if k in stored}
+
+    def set(self, namespace, values):
+        self.data.setdefault(namespace, {}).update(values)
+
+
+def validated_database(setup):
+    """Two entries (X-ray and EM), searched, downloaded and validated with ``fake``."""
+    make, rcsb, _, root = setup
+    rcsb.add("1abc", "2026-01-10")
+    rcsb.add("2def", "2026-01-11", method="ELECTRON MICROSCOPY")
+    rcsb.entry_data["1abc"].update(r_work=0.19, r_free=0.24)
+    db = make(attributes={"protein": RcsbAttribute("rcsb_polymer_entity.pdbx_description")},
+                   layout="{protein}/{query}/{entry}")
+    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(search=False, download=False, **VALIDATE, validate=True)
+    return db, root
+
+
+class Flaky(FakeStep):
+    """The ``fake`` step, failing while ``Flaky.fail`` is set."""
+    name = "fake"
+    fail = False
+    def execute(self, entry):
+        if type(self).fail:
+            raise RuntimeError("boom")
+        return {}
+    def summarize(self, entry, result):
+        return {"value": 42 if not type(self).fail else 0}
+
+REFERENCE = "ACDEFGHIKLMNPQRSTVWY"
+
+MUTANT = "ACDEYGHIKLMNPQRSTVWY"  # F5Y
+
+DESCRIPTION_PATH = "rcsb_polymer_entity.pdbx_description"
+
+GLYCOPROTEIN = "MKNVTLLAGSNPSDEQRKWY"  # sequon N3 (NVTL); N11 is followed by P, so not a sequon
+
+
+def mmcif(entry: str, entities: list[tuple[str, dict]], shift: float = 0.0, glycans=()) -> str:
+    """A minimal mmCIF: per entity its sequence and ``{chain: modelled residue numbers}``, Cα atoms only.
+
+    ``glycans``: ``(chain, residue number)`` of asparagines (of the first entity) with a NAG attached.
+    """
+    lines = [f"data_{entry}", "loop_", "_entity.id", "_entity.type"]
+    lines += [f"{i} polymer" for i in range(1, len(entities) + 1)] + [f"{len(entities) + 1} non-polymer"]
+    lines += ["loop_", "_entity_poly.entity_id", "_entity_poly.type"]
+    lines += [f"{i} polypeptide(L)" for i in range(1, len(entities) + 1)]
+    lines += ["loop_", "_entity_poly_seq.entity_id", "_entity_poly_seq.num", "_entity_poly_seq.mon_id"]
+    for i, (sequence, _) in enumerate(entities, 1):
+        lines += [f"{i} {n} {gemmi.expand_one_letter(c, gemmi.ResidueKind.AA)}" for n, c in enumerate(sequence, 1)]
+    lines += ["loop_"] + [f"_atom_site.{k}" for k in (
+        "group_PDB", "id", "type_symbol", "label_atom_id", "label_comp_id", "label_asym_id", "label_entity_id",
+        "label_seq_id", "label_alt_id", "pdbx_PDB_ins_code", "occupancy", "B_iso_or_equiv", "Cartn_x", "Cartn_y",
+        "Cartn_z", "auth_seq_id", "auth_asym_id", "pdbx_PDB_model_num")]
+    serial = 0
+    for i, (sequence, chains) in enumerate(entities, 1):
+        for chain, numbers in chains.items():
+            for n in numbers:
+                serial += 1
+                x, y, z = 2.3 * math.cos(n * 1.745), 2.3 * math.sin(n * 1.745), 1.5 * n + (shift if n % 2 else 0)
+                name = gemmi.expand_one_letter(sequence[n - 1], gemmi.ResidueKind.AA)
+                lines.append(f"ATOM {serial} C CA {name} {chain} {i} {n} . ? 1.0 20.0 {x:.3f} {y:.3f} {z:.3f} "
+                             f"{n} {chain} 1")
+    sugar = len(entities) + 1
+    for k, (chain, n) in enumerate(glycans):
+        lines.append(f"HETATM {serial + k + 1} C C1 NAG G{k} {sugar} . . ? 1.0 20.0 0.000 0.000 {1.5 * n:.3f} "
+                     f"{900 + k} {chain} 1")
+    if glycans:
+        lines += ["loop_"] + [f"_struct_conn.{k}" for k in (
+            "id", "conn_type_id", "ptnr1_label_asym_id", "ptnr1_label_comp_id", "ptnr1_label_seq_id",
+            "ptnr1_label_atom_id", "ptnr1_auth_asym_id", "ptnr1_auth_seq_id", "ptnr2_label_asym_id",
+            "ptnr2_label_comp_id", "ptnr2_label_seq_id", "ptnr2_label_atom_id", "ptnr2_auth_asym_id",
+            "ptnr2_auth_seq_id")]
+        lines += [f"covale{k} covale {chain} ASN {n} ND2 {chain} {n} G{k} NAG . C1 {chain} {900 + k}"
+                  for k, (chain, n) in enumerate(glycans)]
+    return "\n".join(lines) + "\n"
+
+
+class ModelDownloader(FakeDownloader):
+    """Writes a model for each .cif: ``models[entry] = (entities, shift)``."""
+
+    def __init__(self, models):
+        super().__init__()
+        self.models = models
+
+    async def get(self, url, dest, gunzip):
+        name = url.rsplit("/", 1)[-1].removesuffix(".gz")
+        if not name.endswith(".cif"):
+            return await super().get(url, dest, gunzip)
+        self.calls.append(url)
+        entry = name.removesuffix(".cif")
+        entities, shift, *glycans = self.models[entry]
+        dest.write_text(mmcif(entry, entities, shift, glycans[0] if glycans else ()))
+        return dest.stat().st_size
+
+
+def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", **attributes):  # noqa: F811
+    """A database over the given models (``{entry: (entities, shift[, glycans])}``), searched and downloaded."""
+    from tfvp import Database
+
+    make, rcsb, _, root = setup
+    for entry, description in descriptions.items():
+        rcsb.add(entry, "2026-01-07", description=description)
+    downloader = ModelDownloader(models)
+    db = Database(root / "db.sqlite", data_root=root, queries={"q": {"query": {"type": "terminal", "service": "text"}}},
+                  attributes=attributes or {"protein": RcsbAttribute(DESCRIPTION_PATH)}, layout=layout,
+                  rcsb=lambda: rcsb, downloader=lambda connections: downloader)
+    db.update("beginning", "2026-01-31", file_types=["cif"], download=True)
+    return db, root
+
+
+def fasta_match(tmp_path, monkeypatch, hits):
+    """A FastaMatch over a small FASTA file, whose RCSB sequence search answers from ``hits``."""
+    fasta = tmp_path / "ref.fasta"
+    fasta.write_text(f">sp|P1|SPIKE Spike OS=Virus\n{REFERENCE}\n>sp|P2|SPIKE2 Spike OS=Virus\n{'W' * 20}\n"
+                     f">sp|P3|NUC Nucleoprotein OS=Virus\n{'K' * 30}\n")
+    monkeypatch.setattr(FastaMatch, "_search", lambda self, sequence, ids: set(hits.get(sequence, ())) & set(ids))
+    return FastaMatch([fasta])
+
+
+def _d(text):
+    """A one-element tuple of the date ``text`` (to build expected rows)."""
+    from datetime import date
+
+    return (date.fromisoformat(text),)
+
+
+class FakeLinks:
+    """Link checker that accepts only the URLs it was given."""
+
+    def __init__(self, existing=()):
+        self.existing = set(existing)
+        self.checked = []
+
+    def exists(self, url, probe=None):
+        self.checked.append(probe or url)
+        return (probe or url) in self.existing
+
+
+class Score(ValidationStep):
+    """A step that reports ``value`` (or raises when ``fail``)."""
+    name = "score"
+
+    def __init__(self, value=None, fail=False, **kw):
+        super().__init__(**kw)
+        self.value, self.fail = value, fail
+
+    def execute(self, entry):
+        if self.fail:
+            raise RuntimeError("boom")
+        return self.value
+
+    def summarize(self, entry, result):
+        return {"value": result}
+
+
+class EmOnly(ValidationStep):
+    """A step that applies to cryo-EM entries only."""
+    name = "em_only"
+
+    def check_input(self, entry):
+        return None if entry.is_em else "not_applicable: EM only"
+
+
+def make_entry(tmp_path: Path) -> Entry:
+    """An X-ray entry folder ``pdb/some_protein/SARS-CoV-2/1abc`` with an empty model."""
+    path = tmp_path / "pdb" / "some_protein" / "SARS-CoV-2" / "1abc"
+    path.mkdir(parents=True)
+    (path / "1abc.pdb").write_text("")
+    return Entry("1abc", path, exp_method="X-RAY DIFFRACTION", files={"pdb": path / "1abc.pdb"})

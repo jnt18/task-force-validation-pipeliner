@@ -1,0 +1,56 @@
+"""Fixtures shared by the test modules (pytest finds them here)."""
+
+import json
+
+import pytest
+from fakes import (
+    PLAIN,
+    QUERY,
+    FakeDownloader,
+    FakeRcsb,
+    FakeStep,
+    NeedsPdbStep,
+    uniprot_entries,
+)
+
+from tfvp import Database
+from tfvp.validate import steps as built_in
+
+
+@pytest.fixture
+
+
+def setup(tmp_path, monkeypatch):
+    """Returns (make, rcsb, downloader, root); make(**definition) defines the database with data in root."""
+    monkeypatch.setitem(built_in.STEPS, "fake", FakeStep)
+    monkeypatch.setitem(built_in.STEPS, "needs_pdb", NeedsPdbStep)
+    FakeStep.calls, NeedsPdbStep.calls = [], []
+    FakeStep.version = 1
+    rcsb, downloader = FakeRcsb(), FakeDownloader()
+    root = tmp_path / "database"
+    query_file = tmp_path / "q.json"
+    query_file.write_text(json.dumps({"query": QUERY}))
+
+    def make(database=root / "db.sqlite", **definition):
+        defaults = dict(data_root=root, queries={"q": query_file}, **PLAIN)
+        return Database(database, rcsb=lambda: rcsb, downloader=lambda connections: downloader,
+                       **{**defaults, **definition})
+
+    return make, rcsb, downloader, root
+
+
+@pytest.fixture
+
+
+def fake_uniprot(monkeypatch):
+    """UniProt without network; returns the list of fetched accessions."""
+    from tfvp import attributes
+
+    fetched = []
+
+    def fetch(accessions):
+        fetched.extend(accessions)
+        return [r for r in uniprot_entries() if r.accession in accessions]
+
+    monkeypatch.setattr(attributes, "fetch_uniprot", fetch)
+    return fetched

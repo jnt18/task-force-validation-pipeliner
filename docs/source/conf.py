@@ -7,6 +7,8 @@ import sys
 import os
 
 sys.path.insert(0, os.path.abspath("../../src"))
+# The test modules are documented too (Reference > Tests); they import their fakes from tests/.
+sys.path.insert(0, os.path.abspath("../../tests"))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -32,7 +34,7 @@ extensions = [
 # has no Linux wheels, so Read the Docs would have to compile it). Sphinx reads tfvp from src/ and
 # these imports are replaced by stand-ins while the modules are documented.
 autodoc_mock_imports = ["Bio", "PIL", "aiohttp", "gemmi", "iotbx", "libtbx", "matplotlib", "mmtbx", "mrcfile",
-                        "numpy", "polars", "pyvista", "rcsbapi", "requests", "scipy", "tqdm", "zstandard"]
+                        "numpy", "polars", "pytest", "pyvista", "rcsbapi", "requests", "scipy", "tqdm", "zstandard"]
 
 autodoc_typehints = "description"
 autodoc_typehints_format = "short"
@@ -66,3 +68,15 @@ source_suffix = {
 
 html_theme = "sphinx_rtd_theme"
 html_static_path = ["_static"]
+
+
+def _only_tests(app, what, name, obj, skip, options):
+    """In the test modules' pages, document the tests only (helpers live in fakes)."""
+    module = getattr(obj, "__module__", "") or ""
+    if what == "module" and module.startswith("test_") and not name.startswith("test_"):
+        return True
+    return None
+
+
+def setup(app):
+    app.connect("autodoc-skip-member", _only_tests)
