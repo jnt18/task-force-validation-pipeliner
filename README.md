@@ -129,6 +129,9 @@ uv sync          # tfvp with all extras, pytest and Jupyter
 uv run pytest
 ```
 
+[`tests/README.md`](tests/README.md) explains what the tests cover and how to
+write new ones.
+
 ## License
 
 MIT; see [LICENSE](LICENSE).
@@ -136,12 +139,15 @@ MIT; see [LICENSE](LICENSE).
 ## Contributors
 
 This is a collaborative effort. These are the current and past contributors to the Coronavirus Structural Task Force and the effort to package their validation pipeline (in order of joining):<br><br>
-Universitaet Hamburg, Germany -<br>
+Thorn Lab,, Germany -<br>
 [Andrea Thorn - Group leader](https://thorn-lab.com/team-member/andrea-thorn/)<br>
 Yunyun Gao - Primary researcher in the AUSPEX project <br>
 Kristopher Nolte - Biochemistry B.Sc. student<br>
 Ferdinand Kirsten - Biochemistry B.Sc. student<br>
 Sabrina Stäb - Biochemistry M.Sc. student<br>
+Florian Mischke<br>
+Charlotte Kirn<br>
+Jan Thiel<br>
 <br>
 European Synchrotron Facility, Grenoble, France -<br>
 Gianluca Santoni - Serial crystallography data scientist<br>
@@ -154,9 +160,8 @@ Diamond Light Source, UK -<br>
 Sam Horrell - Postdoctoral Researcher<br>
 CCP_EM, STFC, UK -<br>
 Agnel Praveen Joseph - Researcher<br>
-Florian Mischke<br>
-Charlotte Kirn<br>
-Jan Thiel
+
+
 
 We would also like to thank: Manfred Weiss *(HBZ BESSY, Berlin, Germany)* , James Holton *(ALS/Lawrence Berkeley National Laboratory, Berkeley, USA)*, Gerard Bricogne *(Global Phasing, Cambridge, UK)*, Clemens Vonrhein *(Global Phasing, Freiburg, Germany)*, Robbie P. Joosten *(The Netherlands Cancer Institute, Amsterdam, Netherlands)*, Sameer Velankar *(European Potein Data Bank, Cambridge, UK)*.
 
