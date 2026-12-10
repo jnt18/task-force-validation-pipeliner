@@ -90,7 +90,8 @@ class ResultsMixin:
 
         classes = self._resolve_steps(steps)
         table = {name: {"done": 0, "error": 0, "no_input": 0, "not_applicable": 0, "to_do": 0,
-                        "missing": cls.missing_requirements() or ""} for name, cls in classes.items()}
+                        "missing": cls.missing_requirements() or self._licensed_missing(cls) or ""}
+                 for name, cls in classes.items()}
         for entry in self._entries():
             needed = self._needed_steps(entry, classes, False, False)
             records = self.store.validations(entry["id"])
@@ -127,13 +128,13 @@ class ResultsMixin:
         """
         import polars as pl
 
-        from tfvp.validate.steps import STEPS
+        from tfvp.validate.steps import LICENSED, STEPS
 
         self._update_metric_definitions()
         stored = [(r["step"], r["name"]) for r in self.store.db.execute(
             "SELECT DISTINCT step, name FROM metric ORDER BY step, name")]
         defined = [*(("deposited", name) for name in DEPOSITED_METRICS),
-                   *((step, name) for step, cls in STEPS.items() for name in cls.metrics)]
+                   *((step, name) for step, cls in {**STEPS, **LICENSED}.items() for name in cls.metrics)]
         available = stored + [key for key in defined if key not in stored]
         if names == "all":
             columns = {f"{step}.{name}": (step, name) for step, name in stored}
@@ -155,8 +156,9 @@ class ResultsMixin:
 
     def _update_metric_definitions(self) -> None:
         """Recompute stored numbers from results when the built-in steps' metric definitions changed."""
-        from tfvp.validate.steps import STEPS
+        from tfvp.validate.steps import LICENSED, STEPS
 
+        STEPS = {**STEPS, **LICENSED}
         definitions = {name: sorted(cls.metrics) for name, cls in STEPS.items() if cls.metrics}
         if self.store.get_meta("metric_definitions") == definitions:
             return

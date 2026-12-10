@@ -16,6 +16,7 @@ what it protects against, and an example.
 - [Cryo-EM](cryo_em.md)
 - [Sequence alignment and RMSD](comparisons.md)
 - [Results](results.md)
+- [Licensed software](licensed.md)
 - [Test helpers](helpers.md): the fakes and fixtures the tests share
 
 ```{toctree}
@@ -31,5 +32,6 @@ geometry
 cryo_em
 comparisons
 results
+licensed
 helpers
 ```

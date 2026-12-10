@@ -21,26 +21,30 @@ from pathlib import Path
 from tfvp.attributes import describe
 
 
-def stored(data_root: Path | None, layout: str, attributes: dict, base: Path | None) -> dict:
+def stored(data_root: Path | None, layout: str, attributes: dict, base: Path | None, tools: dict | None = None) -> dict:
     """The definition as stored in the database (queries are stored separately).
 
     Args:
         data_root: Folder for the downloaded data, if there is one yet.
         layout: Layout template.
         attributes: ``{name: attribute object}``.
+        tools: ``{package: tfvp.tools.Tool}`` of the licensed steps.
         base: Folder of the database file; ``data_root`` is stored relative to it
             (absolute for a database in memory, ``None``).
 
     Returns:
-        ``{"data_root", "layout", "attributes"}`` with attributes as descriptions
-        (see ``tfvp.attributes.describe``).
+        ``{"data_root", "layout", "attributes", "tools"}`` with attributes as
+        descriptions (see ``tfvp.attributes.describe``) and tools as
+        ``{"path", "version", "commands"}``.
     """
     root = Path(data_root).resolve() if data_root else None
     if root is not None:
         root = (Path(os.path.relpath(root, base)) if base else root).as_posix()
     return {"data_root": root,
             "layout": layout,
-            "attributes": {name: describe(value) for name, value in attributes.items()}}
+            "attributes": {name: describe(value) for name, value in attributes.items()},
+            "tools": {name: {"path": tool.path, "version": tool.version, "commands": dict(tool.commands)}
+                      for name, tool in sorted((tools or {}).items())}}
 
 
 def structural_changes(old: dict | None, new: dict, old_queries: dict, new_queries: dict) -> list[str]:
@@ -75,6 +79,17 @@ def structural_changes(old: dict | None, new: dict, old_queries: dict, new_queri
         elif new["attributes"][name] != description:
             changes.append(f"attribute {name!r} changed from {description!r} to {new['attributes'][name]!r} "
                            f"(it and {after})")
+    for name, tool in (old.get("tools") or {}).items():
+        now = (new.get("tools") or {}).get(name)
+        if now is None:
+            changes.append(f"tool {name!r} was removed (its steps no longer run; their results stay)")
+            continue
+        if now["version"] != tool["version"]:
+            changes.append(f"tool {name!r} changed from version {tool['version']} to {now['version']} "
+                           f"(its steps' results are redone)")
+        if now["commands"] != tool["commands"]:
+            changes.append(f"the commands of tool {name!r} changed from {tool['commands']} to {now['commands']} "
+                           f"(the steps whose commands changed are redone)")
     kept = [name for name in new["attributes"] if name in old["attributes"]]
     if kept != [name for name in old["attributes"] if name in new["attributes"]]:
         changes.append(f"the order of the attributes changed to {kept} (attributes see the ones before them, "

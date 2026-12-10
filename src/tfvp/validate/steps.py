@@ -21,6 +21,13 @@ the entry folder:
 Every step also records its findings in ``validation/validation_summary.json``,
 from which the entry's ``README.md`` is written. ``tfvp.Database.update`` runs
 them and starts one container per Docker-based tool for the whole run.
+
+These steps use open-source software only. Steps that run licensed programs
+(``LICENSED``, e.g. ``phenix_molprobity``) are named after their package,
+write into ``validation/licensed/<package>/`` and run only when named; see
+``tfvp.tools``. The naming rule, checked below: a step whose name starts with
+a licensed package's name runs that package; every other built-in step is
+open source.
 """
 
 from tfvp.validate import auspex, haruspex
@@ -28,6 +35,7 @@ from tfvp.validate.auspex import AuspexStep
 from tfvp.validate.checkmymetal import CheckMyMetalStep
 from tfvp.validate.em_map_fit import EMMapFitStep
 from tfvp.validate.haruspex import HaruspexStep
+from tfvp.validate.licensed.phenix import PHENIX_STEPS
 from tfvp.validate.pdb_redo import PDBRedoStep
 from tfvp.validate.phenix_replication.cablam import CablamStep
 from tfvp.validate.phenix_replication.charts import ChartsStep
@@ -59,3 +67,31 @@ CONTAINERS = {
     "auspex": (auspex.AUSPEX_IMAGE, auspex.AUSPEX_PLATFORM, []),
     "haruspex": (haruspex.HARUSPEX_IMAGE, haruspex.HARUSPEX_PLATFORM, haruspex.HARUSPEX_RUN_ARGS),
 }
+
+#: Licensed steps (they run only when named), in run order.
+LICENSED = dict(PHENIX_STEPS)
+
+#: Step lists to pass as ``update(steps=...)``.
+OPEN_SOURCE = tuple(STEPS)
+PHENIX = tuple(PHENIX_STEPS)
+
+
+def check_names(open_source=STEPS, licensed=LICENSED) -> None:
+    """Enforce the naming rule: licensed steps start with their package's name, open-source ones with none.
+
+    Raises:
+        ValueError: Naming the step that breaks it.
+    """
+    from tfvp.tools import PACKAGES
+
+    for name, cls in licensed.items():
+        if cls.package not in PACKAGES or not (name == cls.package or name.startswith(cls.package + "_")):
+            raise ValueError(f"Licensed step {name!r} must be named after its package "
+                             f"({cls.package!r}), e.g. {cls.package}_{name}")
+    for name in open_source:
+        clash = [p for p in PACKAGES if name == p or name.startswith(p + "_")]
+        if clash:
+            raise ValueError(f"Open-source step {name!r} must not start with the licensed package name {clash[0]!r}")
+
+
+check_names()

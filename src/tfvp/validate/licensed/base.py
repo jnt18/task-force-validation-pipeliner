@@ -1,0 +1,104 @@
+"""``LicensedStep``: a validation step that runs a licensed program on your computer.
+
+A licensed step is named after its package (``phenix_molprobity``), writes
+into ``validation/licensed/<package>/``, runs the commands of the database's
+``tools`` (see ``tfvp.tools``) and never falls back to an open-source
+program. Its result records the program, its version and the commands as
+run, and the README labels its numbers with them.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tfvp.tools import PACKAGES, Tool, run
+from tfvp.validate.base import Entry, ValidationStep
+from tfvp.validate.haruspex import find_map
+
+
+class LicensedStep(ValidationStep):
+    """Base class of the licensed steps.
+
+    Subclasses set ``name`` (starting with ``package``), ``package``,
+    ``commands`` (the default command templates, run in order), ``folder``
+    (below ``validation/licensed/<package>/``) and ``read`` (the numbers
+    from the program's output files).
+
+    Args:
+        tool: The package's installation, from the database's ``tools``.
+        **options: ``timeout`` (seconds per command, default 3600) and the
+            common step options.
+    """
+
+    package = ""
+    commands: tuple[str, ...] = ()
+    folder = ""
+
+    def __init__(self, *, tool: Tool | None = None, **options):
+        super().__init__(**options)
+        self.tool = tool
+
+    @classmethod
+    def label(cls, tool: Tool | None) -> str:
+        """The program for people, e.g. ``"Phenix 1.21.2-5419"``."""
+        name = PACKAGES[cls.package].label
+        return f"{name} {tool.version}" if tool and tool.version else name
+
+    @classmethod
+    def templates(cls, tool: Tool | None) -> list[str]:
+        """The command templates this step runs: the tool's own for it, else the defaults."""
+        own = (tool.commands if tool else {}).get(cls.name)
+        if own is None:
+            return list(cls.commands)
+        return [own] if isinstance(own, str) else list(own)
+
+    @classmethod
+    def provenance(cls, tool: Tool | None) -> dict:
+        """What made a result: program, version and command templates (a change means redoing it)."""
+        return {"program": PACKAGES[cls.package].label, "version": tool.version if tool else None,
+                "commands": cls.templates(tool)}
+
+    def output_dir(self, entry: Entry) -> Path:
+        directory = entry.validation_dir / "licensed" / self.package
+        return directory / self.folder if self.folder else directory
+
+    def placeholders(self, entry: Entry) -> dict[str, str]:
+        """Values for the command templates; only the files the entry has."""
+        values = {"id": entry.pdb_id}
+        model = entry.files.get("pdb") or entry.files.get("cif")
+        for key, path in (("model", model), ("pdb", entry.files.get("pdb")), ("cif", entry.files.get("cif")),
+                          ("mtz", entry.files.get("mtz")), ("map", find_map(entry.path))):
+            if path:
+                values[key] = str(Path(path).resolve())
+        return values
+
+    def execute(self, entry: Entry) -> dict:
+        if self.tool is None:
+            raise RuntimeError(f"{self.name} needs the {PACKAGES[self.package].label} tool of the database")
+        out_dir = self.output_dir(entry)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        values = self.placeholders(entry)
+        ran = [run(self.tool, template, values, out_dir, self.options.get("timeout", 3600))
+               for template in self.templates(self.tool)]
+        result = self.read(entry, out_dir)
+        result["provenance"] = {**self.provenance(self.tool), "run": [" ".join(command) for command in ran]}
+        return result
+
+    def read(self, entry: Entry, out_dir: Path) -> dict:
+        """The step's findings from the program's output files in ``out_dir``.
+
+        Raises:
+            RuntimeError: If an expected output is missing (a custom command must write it).
+        """
+        return {}
+
+    def summarize(self, entry: Entry, result: dict) -> dict:
+        return {**result, "directory": entry.rel(self.output_dir(entry))}
+
+    @staticmethod
+    def expect(out_dir: Path, name: str) -> Path:
+        """An output file the step reads; an error naming it if the commands did not write it."""
+        path = out_dir / name
+        if not path.is_file():
+            raise RuntimeError(f"{name} was not written in {out_dir}; a custom command must write it")
+        return path

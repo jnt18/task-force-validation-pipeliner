@@ -19,6 +19,7 @@ charts
 checkmymetal
 sequence
 rmsd
+licensed
 own_steps
 differences
 xray_geometry

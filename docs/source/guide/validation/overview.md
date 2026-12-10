@@ -70,9 +70,47 @@ in its `missing` column:
 Skipping auspex: Docker image auspex:amd64 not found; build it with tfvp.build_containers(auspex=True)
 ```
 
+### Checking the setup before a run
+
+`db.check_tools()` checks, before a long run, that everything the steps rely
+on outside Python is in place: the Docker images, the monomer library,
+cctbx, servalcat and TEMPy, and the [licensed programs](licensed.md) given
+in `tools` with their versions. Then it runs each of those steps once, on a
+copy of one entry it applies to, and reports what came out. Nothing is
+stored and no result changes:
+
+```python
+import polars as pl
+pl.Config.set_fmt_str_lengths(200)
+report = db.check_tools()                       # or check_tools(["phenix_molprobity", "auspex"])
+print(report)
+report["ok"].all()                              # everything checked passed
+```
+
+```text
+step               program             check         ok     details
+                   Phenix 1.21.2-5419  version       true   1.21.2-5419 in /Applications/phenix-1.21.2-5419
+auspex             open source         requirements  false  Docker image auspex:amd64 not found; build it with ...
+auspex             open source         run           null   not run (requirements missing)
+xtriage            open source         requirements  true   installed
+xtriage            open source         run           true   5rvt: completeness=88.3, d_min=1.26, ...
+phenix_molprobity  Phenix 1.21.2-5419  requirements  true   phenix.molprobity {model}
+phenix_molprobity  Phenix 1.21.2-5419  run           false  5rvt: error: phenix.molprobity exited with code 1: ...
+```
+
+By default it checks the open-source steps that need such setup and the
+licensed steps of every package in `tools`; `steps=` names others.
+`entry="5rvt"` runs on that entry, `run=False` only checks requirements and
+versions, and `keep=True` keeps the outputs in `<data_root>/.tfvp-check/`.
+
 Each step returns a status per entry: `done`, `skipped`, `no_input: …`
 (e.g. no reflection file), `not_applicable: …` (e.g. xtriage on a cryo-EM
 entry) or `error: …`. A later failure never replaces an earlier success.
+
+All these steps use open-source programs. If you hold a licence for Phenix
+(and, later, CCP-EM, CCP4 or NetNGlyc), the [licensed steps](licensed.md)
+(`phenix_molprobity`, ...) run the original programs instead, under their
+own names and in their own folder, never mixed with the open-source results.
 
 [Writing your own steps](own_steps.md) adds checks of your own;
 [Differences from the original pipeline](differences.md) and

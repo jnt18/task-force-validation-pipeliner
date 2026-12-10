@@ -130,6 +130,7 @@ def render_readme(entry, summary, step_classes, links: LinkChecker,
         _data_summary(entry, done),
         _haruspex(entry, done.get("haruspex")),
         _checkmymetal(entry, done.get("checkmymetal")),
+        _licensed(entry, done),
         _sequence(entry, done.get("sequence")),
         _rmsd(entry, done.get("rmsd")),
         _not_performed(entry, summary, step_classes),
@@ -372,7 +373,11 @@ def _data_summary(entry, done) -> str:
                 geometry,
             )
         )
-    return "## Data Summary\n\n" + "\n\n".join(blocks) if blocks else ""
+    if not blocks:
+        return ""
+    note = ("Computed with open-source programs (cctbx, servalcat, TEMPy, AUSPEX); results of licensed "
+            "programs, where there are any, are in their own section below.")
+    return "## Data Summary\n\n" + note + "\n\n" + "\n\n".join(blocks)
 
 
 def _resolution_text(xtriage) -> str:
@@ -451,6 +456,37 @@ def _rmsd(entry, rmsd) -> str:
     return "## RMSD\n\n" + text
 
 
+def _licensed(entry, done) -> str:
+    """Results of licensed programs, per program, with the version and the commands as run."""
+    from tfvp.validate.steps import LICENSED
+
+    groups: dict[str, list[str]] = {}
+    for name, data in done.items():
+        cls = LICENSED.get(name)
+        provenance = data.get("provenance") if isinstance(data, dict) else None
+        if cls is None or not provenance:
+            continue
+        program = "{} {}".format(provenance.get("program", ""), provenance.get("version") or "").strip()
+        values = ["{} {}".format(metric.description, _fmt(data.get(key), "{:.2f}" + (" " + metric.unit
+                                                                                     if metric.unit else "")))
+                  for key, metric in cls.metrics.items() if data.get(key) is not None]
+        root = str(entry.path.resolve()) + "/"  # the entry's files by name; the summary keeps full paths
+        commands = "; ".join("`{}`".format(command.replace(root, "")) for command in provenance.get("run", []))
+        groups.setdefault(program, []).append("| {} | {} | {} |".format(
+            name, "; ".join(values) or "–", commands or "–"))
+    if not groups:
+        return ""
+    lines = ["## Results from licensed software", "",
+             "Computed with licensed programs on the validating computer, not with the open-source programs "
+             "of the sections above."]
+    for program, rows in groups.items():
+        folder = "validation/licensed/" + program.split()[0].lower().replace("-", "")
+        link = " ([files]({}))".format(folder) if (entry.path / folder).is_dir() else ""
+        lines += ["", "**{}**{}".format(program, link), "", "| Step | Results | Commands |", "|---|---|---|",
+                  *rows]
+    return "\n".join(lines)
+
+
 def _not_performed(entry, summary, step_classes) -> str:
     """List steps without results: not run yet, missing input, or failed."""
     lines = []
@@ -518,6 +554,10 @@ CREDITS = {
     "sequence": [("Biopython", "Cock et al. (2009) Bioinformatics 25, 1422–1423",
                   "https://doi.org/10.1093/bioinformatics/btp163")],
     "rmsd": [("GEMMI", "Wojdyr (2022) J. Open Source Softw. 7, 4200", "https://doi.org/10.21105/joss.04200")],
+    **{name: [("Phenix (licensed)", "Liebschner et al. (2019) Acta Cryst. D75, 861–877",
+                "https://doi.org/10.1107/S2059798319011471")]
+       for name in ("phenix_xtriage", "phenix_cablam", "phenix_clashscore", "phenix_reduce", "phenix_molprobity",
+                    "phenix_charts")},
 }
 CCTBX = ("cctbx", "Grosse-Kunstleve et al. (2002) J. Appl. Cryst. 35, 126–136",
          "https://doi.org/10.1107/S0021889801017824")

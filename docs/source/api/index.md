@@ -17,8 +17,10 @@ fetch
 store
 settings
 install
+tools
 validate/base
 validate/steps
+validate/licensed
 validate/readme
 validate/docker_service
 validate/pdb_redo

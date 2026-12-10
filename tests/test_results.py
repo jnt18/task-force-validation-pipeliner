@@ -93,7 +93,7 @@ def test_attributes_are_columns_and_deposited_numbers_are_metrics(setup):
                                                                                  ["protein of 2def"]]
 
     config = db.config()
-    assert list(config) == ["database_path", "data_root", "queries", "attributes", "layout"]
+    assert list(config) == ["database_path", "data_root", "queries", "attributes", "layout", "tools"]
     assert config["data_root"] == str(root.resolve()) and config["queries"] == {"q": QUERY}
     assert repr(config["attributes"]["protein"]) == "RcsbAttribute('rcsb_polymer_entity.pdbx_description')"
     make, rcsb, downloader, _ = setup

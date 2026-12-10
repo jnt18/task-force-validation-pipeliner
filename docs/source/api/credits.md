@@ -33,8 +33,13 @@ The reference sequences in `tfvp/fasta/` are the task force's (see
 | NumPy, SciPy, mrcfile, Pillow, zstandard | numeric work, maps, images | BSD-3-Clause; Pillow: MIT-CMU | PyPI packages, `validate` extra | — |
 
 Phenix, CCP-EM and the legacy `reduce`/`probe` programs, which the task
-force ran, are not used: their validations are reproduced with the programs
-above (see the [validation steps](../guide/validation/index.md)) [7] [26].
+force ran, are not used by the default steps: their validations are
+reproduced with the programs above (see the
+[validation steps](../guide/validation/index.md)) [7] [26]. The optional
+[licensed steps](../guide/validation/licensed.md) (`phenix_*`) run a Phenix
+that you install and license yourself; `tfvp` does not distribute it, and
+READMEs credit it (Liebschner et al. (2019) Acta Cryst. D75, 861–877) where
+its results are shown.
 
 ## Web services
 

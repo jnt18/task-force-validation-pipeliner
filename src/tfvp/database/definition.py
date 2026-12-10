@@ -44,8 +44,9 @@ class DefinitionMixin:
 
     def __init__(self, database_path: str | Path | None = None, *, queries: Mapping[str, object],
                  data_root: str | Path | None = None, attributes: Mapping[str, object] = DEFAULT_ATTRIBUTES,
-                 layout: str = DEFAULT_LAYOUT, accept_changes: bool = False,
-                 rcsb: Callable[[], RcsbClient] = RcsbClient, downloader: Callable[..., Downloader] = Downloader):
+                 layout: str = DEFAULT_LAYOUT, tools: Mapping[str, object] = NO_OPTIONS,
+                 accept_changes: bool = False, rcsb: Callable[[], RcsbClient] = RcsbClient,
+                 downloader: Callable[..., Downloader] = Downloader):
         self.database_path = Path(database_path).resolve() if database_path else None
         self.layout_template = layout
         self.attributes = dict(attributes)
@@ -76,7 +77,9 @@ class DefinitionMixin:
             self.database_path.parent.mkdir(parents=True, exist_ok=True)
             self.store = Store(self.database_path)
         try:
-            stored_root = (self.store.get_meta("definition") or {}).get("data_root")
+            stored_definition = self.store.get_meta("definition") or {}
+            stored_root = stored_definition.get("data_root")
+            self.tools = _tools(tools, stored_definition.get("tools") or {})
             if data_root:
                 self._data_root = Path(data_root).resolve()
             elif stored_root:  # keep the stored one
@@ -108,7 +111,8 @@ class DefinitionMixin:
     @classmethod
     def open(cls, database_path: str | Path, *, data_root: str | Path | None = None,
              queries: Mapping[str, object] = NO_OPTIONS, attributes: Mapping[str, object] = NO_OPTIONS,
-             layout: str = "", accept_changes: bool = False, rcsb: Callable[[], RcsbClient] = RcsbClient,
+             layout: str = "", tools: Mapping[str, object] = NO_OPTIONS, accept_changes: bool = False,
+             rcsb: Callable[[], RcsbClient] = RcsbClient,
              downloader: Callable[..., Downloader] = Downloader) -> "Database":
         """Open an existing database, optionally adding to its definition.
 
@@ -132,6 +136,8 @@ class DefinitionMixin:
                 attribute whose class cannot be imported again (e.g. one
                 defined in a notebook).
             layout: A new layout (default: the stored one).
+            tools: Licensed programs to add or update, e.g. a new path for
+                the stored Phenix on this computer (see ``tfvp.tools``).
             accept_changes: Apply structural changes.
             rcsb: Factory for the RCSB client; replaceable for testing.
             downloader: Factory for the downloader; replaceable for testing.
@@ -167,7 +173,7 @@ class DefinitionMixin:
                                  f"Database.open(database_path, attributes={{{name!r}: ...}})") from None
         return cls(database_path, data_root=data_root, queries={**stored_queries, **queries},
                    attributes={**stored_attributes, **attributes}, layout=layout or saved["layout"],
-                   accept_changes=accept_changes, rcsb=rcsb, downloader=downloader)
+                   tools=tools, accept_changes=accept_changes, rcsb=rcsb, downloader=downloader)
 
     def config(self) -> dict:
         """The definition, as stored in the database.
@@ -179,15 +185,16 @@ class DefinitionMixin:
         dict and pass it back.
 
         Returns:
-            ``{"database_path", "data_root", "queries", "attributes", "layout"}``:
+            ``{"database_path", "data_root", "queries", "attributes", "layout", "tools"}``:
             absolute paths (``None`` for a database in memory or without a
             data root), the queries as RCSB Search API nodes (the JSON
-            rcsb.org shows), and each attribute in definition order as the
-            object it was given as.
+            rcsb.org shows), each attribute in definition order as the
+            object it was given as, and the licensed tools as
+            ``tfvp.tools.Tool`` objects.
         """
         return {"database_path": self.database_path and str(self.database_path),
                 "data_root": self._data_root and str(self._data_root), "queries": dict(self.queries),
-                "attributes": dict(self.attributes), "layout": self.layout_template}
+                "attributes": dict(self.attributes), "layout": self.layout_template, "tools": dict(self.tools)}
 
     def _shapes(self) -> dict[str, tuple[str, bool]]:
         """``{name: (level, many)}`` of the attributes, as the store needs them."""
@@ -203,7 +210,7 @@ class DefinitionMixin:
         stored_queries = self.store.queries()
         old = self.store.get_meta("definition")
         new = settings_io.stored(self._data_root, self.layout_template, self.attributes,
-                                 self.database_path and self.database_path.parent)
+                                 self.database_path and self.database_path.parent, self.tools)
         changes = settings_io.structural_changes(old, new, stored_queries, self.queries)
         if changes and not accept_changes:
             raise SettingsChanged("The definition changes what this database was built with:\n  - "
@@ -277,3 +284,39 @@ class DefinitionMixin:
     def _context(self) -> Context:
         return Context(Cache(self.store), self.rcsb)
 
+
+def _tools(given: Mapping[str, object], stored: Mapping[str, dict]) -> dict:
+    """The database's licensed tools: the stored ones, updated with those given.
+
+    Like the data root, tools belong to a computer: omitted ones are kept,
+    a plain path only moves a stored tool (keeping its commands), and
+    ``None`` removes one. A version that is not given is read from the
+    program, else the stored one is kept.
+
+    Raises:
+        ValueError: For an unknown package, a command for a step of another
+            package, or a version that cannot be determined.
+    """
+    from tfvp.tools import PACKAGES, Tool, as_tool, detect_version
+    from tfvp.validate.steps import LICENSED
+
+    tools = {name: as_tool(value) for name, value in stored.items()}
+    for name, value in given.items():
+        if name not in PACKAGES:
+            raise ValueError(f"Unknown tool {name!r}; the licensed packages are {list(PACKAGES)}")
+        if value is None:
+            tools.pop(name, None)
+            continue
+        tool = as_tool(value)
+        if not isinstance(value, Tool) and name in tools:  # a new path for a stored tool
+            tool = Tool(tool.path, None, dict(tools[name].commands))
+        for step in tool.commands:
+            if step not in LICENSED or LICENSED[step].package != name:
+                steps = [s for s, cls in LICENSED.items() if cls.package == name]
+                raise ValueError(f"Tool {name!r} has a command for {step!r}, which is not one of its steps {steps}")
+        version = tool.version or detect_version(PACKAGES[name], tool) or (stored.get(name) or {}).get("version")
+        if version is None:
+            raise ValueError(f"Could not read the {PACKAGES[name].label} version in {tool.path}; give it: "
+                             f"tools={{{name!r}: tfvp.tools.Tool({tool.path!r}, version='...')}}")
+        tools[name] = Tool(tool.path, version, dict(tool.commands))
+    return tools

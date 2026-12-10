@@ -27,9 +27,10 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/attributes.py` | `UniProtMatch`, `FastaMatch`, `RcsbAttribute`, the attribute protocol and its cache |
 | `tfvp/layout.py` | Folder templates |
 | `tfvp/fetch.py` | Which files an entry needs; the asynchronous downloader; structure factors to MTZ |
+| `tfvp/tools.py` | Licensed programs: where they are, their versions, command templates and running them |
 | `tfvp/install.py` | chem_data and the Docker images: installing and removing them |
 | `tfvp/presets.py`, `tfvp/fasta/` | The task force's definitions and reference sequences |
-| `tfvp/validate/` | `base.py` (`ValidationStep`, `Entry`, `Metric`), `steps.py` (the built-in steps in run order), one module per step (`sequence.py` and `rmsd.py` for the comparisons), `phenix_replication/` (the cctbx steps), `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
+| `tfvp/validate/` | `base.py` (`ValidationStep`, `Entry`, `Metric`), `steps.py` (the built-in steps in run order), one module per step (`sequence.py` and `rmsd.py` for the comparisons), `licensed/` (steps running licensed programs: `base.py`, `phenix.py`), `phenix_replication/` (the cctbx steps), `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
 
 ## The definition and the store
 

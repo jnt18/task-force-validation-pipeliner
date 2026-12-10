@@ -23,6 +23,7 @@ it means and what to put there:
 | `data_root` | `None` | [Data root](data_root.md): where the files and validation results go |
 | `attributes` | `{"protein": UniProtMatch()}` | [Attributes](attributes.md): what is stored about each entity or entry |
 | `layout` | `"{query}/{protein}/{entry}"` | [Layout](layout.md): the folder of each entry |
+| `tools` | `{}` | [Licensed programs](tools.md): where Phenix and other licensed programs are installed, for the licensed steps |
 | `accept_changes` | `False` | [Changing the definition](accept_changes.md): adding, changing and removing what is stored |
 
 ```{toctree}
@@ -33,5 +34,6 @@ queries
 data_root
 attributes
 layout
+tools
 accept_changes
 ```
