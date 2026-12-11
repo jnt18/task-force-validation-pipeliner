@@ -1,3 +1,10 @@
+---
+# API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
+owns:
+  - tfvp.Database.report
+  - tfvp.Database.write_reports
+---
+
 # Weekly reports
 
 Which entries were released or revised, per PDB release (Wednesday), from

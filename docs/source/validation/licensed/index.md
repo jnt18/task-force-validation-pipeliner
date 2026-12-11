@@ -1,3 +1,10 @@
+---
+# API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
+owns:
+  - tfvp.validate.licensed.base.LicensedStep
+  - tfvp.tools.render#commands
+---
+
 # Licensed software
 
 The task force ran Phenix, CCP-EM, CCP4 (Privateer) and NetNGlyc. The

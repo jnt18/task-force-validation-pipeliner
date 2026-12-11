@@ -1,3 +1,11 @@
+---
+# API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
+owns:
+  - tfvp.validate.base.ValidationStep
+  - tfvp.validate.base.Metric
+  - tfvp.validate.base.Entry
+---
+
 # Your own steps
 
 A step is a subclass of `tfvp.validate.base.ValidationStep` with a `name`,

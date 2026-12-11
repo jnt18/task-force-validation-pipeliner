@@ -1,3 +1,17 @@
+---
+# API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
+owns:
+  - tfvp.Database.metrics
+  - tfvp.Database.status
+  - tfvp.Database.entries
+  - tfvp.Database.tables
+  - tfvp.Database.coverage
+  - tfvp.Database.config
+  - tfvp.Database.sql#sql
+  - tfvp.Database.rmsd#structure-comparisons
+  - tfvp.Database.rmsd_heatmap#structure-comparisons
+---
+
 # Reading the results
 
 Everything a database knows is in its file (see

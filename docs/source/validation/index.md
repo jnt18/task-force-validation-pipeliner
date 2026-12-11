@@ -1,3 +1,10 @@
+---
+# API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
+owns:
+  - tfvp.steps#choosing-the-steps
+  - tfvp.steps.*#choosing-the-steps
+---
+
 # Overview
 
 Automatic validation compares each structure with what is known about

@@ -1,3 +1,9 @@
+---
+# API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
+owns:
+  - tfvp.Database.check_tools#checking-the-setup-before-a-run
+---
+
 # Setting up the steps
 
 | Step | Needs |
