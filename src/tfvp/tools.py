@@ -21,7 +21,8 @@ A command is split like a shell line but run without a shell; ``> name`` at
 the end writes the program's output to ``name``; the program is looked up in
 the tool's folder. Placeholders: ``{model}`` (the model file, ``.pdb`` if
 there is one, else ``.cif``), ``{pdb}``, ``{cif}``, ``{mtz}``, ``{map}``,
-``{id}`` (the PDB ID). Commands run in the step's output folder,
+``{id}`` (the PDB ID); ``{resolution}`` and ``{contour}`` for CCP-EM,
+``{fasta}`` for NetNGlyc. Commands run in the step's output folder,
 ``validation/licensed/<package>/...``.
 
 **Versions.** A tool's version is read from the program when the database is

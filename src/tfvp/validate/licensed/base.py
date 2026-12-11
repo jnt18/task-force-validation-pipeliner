@@ -9,6 +9,7 @@ run, and the README labels its numbers with them.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from tfvp.tools import PACKAGES, Tool, run
@@ -33,6 +34,10 @@ class LicensedStep(ValidationStep):
     package = ""
     commands: tuple[str, ...] = ()
     folder = ""
+    #: Empty the output folder before running (for programs that refuse to overwrite their outputs).
+    fresh = False
+    #: Not run per entry by ``update``, but by ``write_protein_folders`` per protein folder (NetNGlyc).
+    per_protein = False
 
     def __init__(self, *, tool: Tool | None = None, **options):
         super().__init__(**options)
@@ -76,13 +81,19 @@ class LicensedStep(ValidationStep):
         if self.tool is None:
             raise RuntimeError(f"{self.name} needs the {PACKAGES[self.package].label} tool of the database")
         out_dir = self.output_dir(entry)
+        if self.fresh:
+            shutil.rmtree(out_dir, ignore_errors=True)
         out_dir.mkdir(parents=True, exist_ok=True)
         values = self.placeholders(entry)
+        self.prepare_run(entry, out_dir, values)
         ran = [run(self.tool, template, values, out_dir, self.options.get("timeout", 3600))
                for template in self.templates(self.tool)]
         result = self.read(entry, out_dir)
         result["provenance"] = {**self.provenance(self.tool), "run": [" ".join(command) for command in ran]}
         return result
+
+    def prepare_run(self, entry: Entry, out_dir: Path, values: dict) -> None:
+        """Write input files the commands need and add placeholders to ``values``; nothing by default."""
 
     def read(self, entry: Entry, out_dir: Path) -> dict:
         """The step's findings from the program's output files in ``out_dir``.

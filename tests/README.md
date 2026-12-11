@@ -33,7 +33,7 @@ failure its tests guard against.
 | `test_em_map_fit` | Cryo-EM | Scores that differ from CCP-EM's; nucleotides and ligands left out of the local fit; metadata values that stop the step |
 | `test_sequence_and_rmsd` | Comparisons | False mutations (tags, modified residues); wrong unmodelled ranges; RMSD pairs computed again, with the wrong revision, or left stale for earlier entries |
 | `test_results` | Results | Ambiguous or wrong metric columns; tables that cannot be queried; a website table that no longer matches the original; READMEs with missing steps, dead links or missing credits; reports that miss revisions or grow with each run |
-| `test_licensed` | Licensed software | Numbers whose program is ambiguous (shared names, folders, silent fallback); results of mixed program versions or command lines; tools lost when a database moves; commands not run as given; Phenix outputs misread; a setup check that misses problems or changes results |
+| `test_licensed` | Licensed software | Numbers whose program is ambiguous (shared names, folders, silent fallback); results of mixed program versions or command lines; tools lost when a database moves; commands not run as given; Phenix, CCP-EM, Privateer or NetNGlyc outputs misread; CCP-EM run on the wrong files; NetNGlyc rerun needlessly or shown as open source; a setup check that misses problems or changes results |
 
 ## How they work
 

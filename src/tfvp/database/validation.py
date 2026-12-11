@@ -32,6 +32,9 @@ class ValidationMixin:
                     raise ValueError(f"Unknown validation step {step!r}; choose from {list(BUILT_IN)} "
                                      f"or pass a ValidationStep subclass")
                 cls = BUILT_IN[step]
+                if getattr(cls, "per_protein", False):
+                    raise ValueError(f"{step!r} is not run per entry: with tools={{{cls.package!r}: ...}} it runs "
+                                     f"in write_protein_folders (and update's protein folders)")
             elif isinstance(step, type) and issubclass(step, ValidationStep) and step.name:
                 cls = step
             else:
@@ -131,10 +134,13 @@ class ValidationMixin:
         from tfvp.tools import PACKAGES, detect_version, render
         from tfvp.validate.base import Entry, ValidationStep, find_structure_files, succeeded
         from tfvp.validate.licensed.base import LicensedStep
+        from tfvp.validate.licensed.netnglyc import predict
         from tfvp.validate.steps import LICENSED, STEPS
 
         if steps:
-            classes = self._resolve_steps(steps)
+            per_protein = {s: LICENSED[s] for s in steps if isinstance(s, str) and s in LICENSED
+                           and LICENSED[s].per_protein}
+            classes = {**self._resolve_steps([s for s in steps if s not in per_protein]), **per_protein}
         else:
             external = {n: c for n, c in STEPS.items()
                         if c.missing_requirements.__func__ is not ValidationStep.missing_requirements.__func__}
@@ -219,10 +225,23 @@ class ValidationMixin:
         try:
             with ExitStack() as stack:
                 options = {name: {"timeout": timeout} for name in ready if name in licensed}
-                objects = self._validator(ready, stack, options, readme=False)
+                objects = self._validator({n: c for n, c in ready.items() if not getattr(c, "per_protein", False)},
+                                          stack, options, readme=False)
                 for name, cls in classes.items():
                     if name not in ready:
                         add(name, program(cls), "run", None, "not run (requirements missing)")
+                        continue
+                    if getattr(cls, "per_protein", False):  # NetNGlyc: on a short test sequence
+                        fasta = check_root / name / "test.fasta"
+                        fasta.parent.mkdir(parents=True, exist_ok=True)
+                        fasta.write_text(">test\nMFVFLVLLPLVSSQCVNLTTRTQLPPAYTNSFTRGVYYPDKVFRSS\n")
+                        try:
+                            record = predict(self.tools[cls.package], fasta, fasta.parent, timeout)
+                        except Exception as exc:  # noqa: BLE001 - reported
+                            add(name, program(cls), "run", False, f"test sequence: {exc}")
+                        else:
+                            sites = ", ".join(f"{s['sequon']}{s['position']} {s['result']}" for s in record["sites"])
+                            add(name, program(cls), "run", True, f"test sequence: {sites or 'no sites'}")
                         continue
                     step, chosen, reasons = objects[name], None, []
                     step.skip_existing = False
@@ -422,7 +441,8 @@ class _Placeholders(dict):
     """Every known placeholder, to check a command without an entry."""
 
     def __init__(self):
-        super().__init__(model="model.pdb", pdb="model.pdb", cif="model.cif", mtz="data.mtz", map="map.mrc", id="1abc")
+        super().__init__(model="model.pdb", pdb="model.pdb", cif="model.cif", mtz="data.mtz", map="map.mrc", id="1abc",
+                         resolution="3.0", contour="0.1", fasta="sequences.fasta")
 
 
 def _check_table(rows: list[dict]):

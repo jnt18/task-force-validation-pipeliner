@@ -11,15 +11,16 @@ db = tfvp.Database("covid.sqlite", queries=..., data_root="data",
                    tools={"phenix": "/Applications/phenix-1.21.2-5419"})
 ```
 
-- **Keys** are the licensed packages: `phenix` (with CCP-EM `ccpem`, CCP4
-  `ccp4` and `netnglyc` to come). Each licensed step's name starts with its
+- **Keys** are the licensed packages: `phenix`, `ccpem` (CCP-EM), `ccp4`
+  (CCP4, for Privateer) and `netnglyc`. Each licensed step's name starts with its
   package: `phenix_molprobity` runs Phenix.
 - **Values** are the package's folder, or `tfvp.Tool(path, version=...,
   commands=...)`. Programs are looked up in `build/bin/`, `bin/` and the
   folder itself.
 - **The version** is read from the program when the database is defined
   (`phenix.version`), or given with `Tool(path, version="1.21.2")` where it
-  cannot be read. It is stored with the database and recorded with every
+  cannot be read: CCP-EM, CCP4 and NetNGlyc have no version command, so
+  they always need it. It is stored with the database and recorded with every
   result.
 - **Commands** replace a step's default command lines, which are those of
   the original task force pipeline; see

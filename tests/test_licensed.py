@@ -16,7 +16,11 @@ Failures guarded against:
   version or commands when it is opened on another computer with a new path.
 - **Commands that do not reach the program:** placeholders not filled in,
   the output redirection not written, a custom command ignored.
-- **Outputs misread:** the original Phenix files parsed into wrong numbers.
+- **Outputs misread:** the original Phenix, CCP-EM and NetNGlyc files (and
+  Privateer's summary) parsed into wrong numbers.
+- **Wrong inputs:** CCP-EM's job written for the wrong model, map or
+  settings; Privateer run on entries without data or sugars; NetNGlyc
+  shown without its label, or run again for every README.
 - **Setup found broken mid-run:** `check_tools` missing a wrong folder,
   version, program or failing command, or storing results while checking.
 """
@@ -25,6 +29,7 @@ import os
 import sys
 from pathlib import Path
 
+import polars as pl
 import pytest
 from fakes import FILES, PLAIN
 
@@ -35,9 +40,11 @@ from tfvp.validate.licensed.phenix import (
     parse_molprobity_summary,
     parse_xtriage,
 )
-from tfvp.validate.steps import LICENSED, PHENIX, STEPS, check_names
+from tfvp.validate.steps import CCP4, CCPEM, LICENSED, PHENIX, STEPS, check_names
 
 ORIGINAL = Path(__file__).parent / "data" / "phenix_5rvt"
+CCPEM_REPORT = Path(__file__).parent / "data" / "ccpem_6vsb" / "global_report.txt"
+NETNGLYC_OUTPUT = Path(__file__).parent / "data" / "NetNGlyc_surface_glycoprotein"
 STEPS_RUN = dict(search=False, download=False, validate=True, steps=PHENIX, readme=False)
 
 
@@ -327,3 +334,155 @@ def test_check_tools_covers_open_source_steps_and_unconfigured_packages(setup):
     assert rows[("fake", "run")]["ok"] and rows[("fake", "run")]["details"] == "1abc: value=42"
     assert "tools={'phenix'" in rows[("phenix_molprobity", "requirements")]["details"]
     assert db.store.validations("1abc") == {}
+
+
+def fake_programs(folder: Path, programs: dict[str, str]) -> Path:
+    """A fake package: ``{name: Python body}`` programs in ``folder/bin`` that log their calls to ``calls.log``."""
+    bin_dir = folder / "bin"
+    bin_dir.mkdir(parents=True)
+    for name, body in programs.items():
+        script = bin_dir / name
+        script.write_text(f"#!{sys.executable}\nimport sys, os, shutil\n"
+                          f"open({str(folder / 'calls.log')!r}, 'a').write({name!r} + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+                          f"{body}\n")
+        script.chmod(0o755)
+    return folder
+
+
+#: A fake CCP-EM pipeliner: ``--run_job`` writes the original 6vsb global report in a job folder.
+PIPELINER = {"pipeliner": f"""
+if sys.argv[1] == '--run_job':
+    os.makedirs('AtomicModelValidation/job001')
+    shutil.copy(sys.argv[2], 'AtomicModelValidation/job001/job.star')
+    shutil.copy({str(CCPEM_REPORT)!r}, 'AtomicModelValidation/job001/global_report.txt')
+"""}
+
+#: A fake Privateer printing its summary.
+PRIVATEER = {"privateer": "print('SUMMARY:\\n\\n   Wrong anomer: 0\\n   Wrong configuration: 1\\n'"
+                          "      '   Unphysical puckering amplitude: 0\\n   In higher-energy conformations: 2')"}
+
+
+def test_original_ccpem_and_netnglyc_outputs_are_parsed():
+    """The original CCP-EM report of 6vsb, the pipeliner's report format and the original NetNGlyc table are read.
+
+    Protects against CCP-EM or NetNGlyc results read into wrong numbers.
+    Example: 6vsb's FSCavg 0.4248, CCC in the mask 0.843, MolProbity score 2.01;
+    ``FSCavg_masked_mapres<TAB>0.718`` of CCP-EM 2; 45 NetNGlyc sites, the
+    first N29 NYTQ with potential 0.7751, jury 9/9, ``+++``."""
+    from tfvp.validate.licensed.ccp4 import parse_privateer
+    from tfvp.validate.licensed.ccpem import parse_ccpem_global_report
+    from tfvp.validate.licensed.netnglyc import parse_netnglyc
+
+    report = parse_ccpem_global_report(CCPEM_REPORT.read_text())
+    assert {k: report[k] for k in ("fsc_avg", "ccc_mask", "mi_mask", "molprobity_score", "clashscore",
+                                   "cablam_outliers_percent")} == {
+        "fsc_avg": 0.4248, "ccc_mask": 0.843, "mi_mask": 0.764, "molprobity_score": 2.01, "clashscore": 13.62,
+        "cablam_outliers_percent": 2.667}
+    assert parse_ccpem_global_report("#Metric                  \tScore  \nFSCavg_masked_mapres     \t0.718  \n"
+                                     "FSCavg_masked            \t0.6    \n") == {"fsc_avg": 0.718}
+    sites = parse_netnglyc(NETNGLYC_OUTPUT.read_text())
+    assert len(sites) == 45 and sites[0] == {"sequence": "NP_828851.1", "position": 29, "sequon": "NYTQ",
+                                             "potential": 0.7751, "jury": "9/9", "result": "+++"}
+    assert parse_privateer("Wrong anomer: 1\nIn higher-energy conformations: 2") == {
+        "wrong_anomer": 1, "higher_energy_conformations": 2, "issues": 3}
+    with pytest.raises(RuntimeError, match="summary"):
+        parse_privateer("Privateer could not read the file")
+
+
+def test_ccpem_step_writes_a_job_and_reads_its_report(setup, tmp_path, monkeypatch):
+    """``ccpem_em_map_fit`` writes a pipeliner job for the entry's model and map, runs it and reads its report.
+
+    Protects against CCP-EM run on the wrong files or settings, and its numbers
+    not reaching the database. Example: for a cryo-EM entry with
+    ``emd_1234.map`` at 3.5 Å, ``job.star`` names the model, the map,
+    resolution 3.5 and contour 0.1; ``ccpem_em_map_fit.fsc_avg`` is 0.4248;
+    an X-ray entry is not applicable."""
+    from tfvp.validate.em_map_fit import EMMapFitStep
+
+    monkeypatch.setattr(EMMapFitStep, "_resolution", staticmethod(lambda model: 3.5))
+    monkeypatch.setattr(EMMapFitStep, "_recommended_contour", classmethod(lambda cls, path, map_path: 0.1))
+    make, rcsb, _, root = setup
+    rcsb.add("6vsb", "2026-01-10", method="ELECTRON MICROSCOPY")
+    rcsb.add("5rvt", "2026-01-10")
+    ccpem = fake_programs(tmp_path / "ccpem", PIPELINER)
+    db = make(tools={"ccpem": Tool(str(ccpem), version="1.6.1")})
+    db.update("beginning", "2026-01-31", file_types=FILES, download=True)
+    (root / "q/6vsb/emd_1234.map").write_bytes(b"")
+    db.update(search=False, validate=True, steps=CCPEM, readme=False)
+    record = db.store.validations("6vsb")["ccpem_em_map_fit"]
+    assert record["status"] == "done" and record["result"]["fsc_avg"] == 0.4248
+    assert record["result"]["provenance"]["run"] == ["pipeliner --new_project", "pipeliner --run_job job.star"]
+    job = (root / "q/6vsb/validation/licensed/ccpem/AtomicModelValidation/job001/job.star").read_text()
+    assert "_rlnJobTypeLabel pipeliner.atomic_model_validation" in job and "resolution 3.5" in job
+    assert f"input_map {(root / 'q/6vsb/emd_1234.map').resolve()}" in job and "contourlevel 0.1" in job
+    assert db.store.validations("5rvt")["ccpem_em_map_fit"]["status"].startswith("not_applicable")
+    assert db.metrics(["ccpem_em_map_fit.fsc_avg"]).filter(pl.col("id") == "6vsb").row(0)[1] == 0.4248
+
+
+def test_privateer_runs_on_entries_with_data_and_sugars(setup, tmp_path):
+    """``ccp4_privateer`` runs on entries with reflection data and sugars, as in the original, and reads the summary.
+
+    Protects against Privateer results for entries it cannot validate, and its
+    counts misread. Example: 1abc (a NAG on N3, an MTZ) has 3 sugar issues,
+    2 of them higher-energy conformations; 2abc without sugars is not
+    applicable; a version is required, since CCP4 has no version command."""
+    from fakes import GLYCOPROTEIN, database
+
+    chain = [(GLYCOPROTEIN, {"A": range(1, 21)})]
+    db, root = database(setup, {"1abc": (chain, 0.0, [("A", 3)]), "2abc": (chain, 0.0)}, {"1abc": "x", "2abc": "x"})
+    ccp4 = fake_programs(tmp_path / "ccp4", PRIVATEER)
+    with pytest.raises(ValueError, match="Could not read the CCP4 version"):
+        Database.open(db.database_path, tools={"ccp4": str(ccp4)})
+    db = Database.open(db.database_path, tools={"ccp4": Tool(str(ccp4), version="9.0")})
+    for entry in db._entries():
+        (root / entry["path"] / f"{entry['id']}.mtz").write_text("")
+    db.update(search=False, validate=True, steps=CCP4, readme=False)
+    result = db.store.validations("1abc")["ccp4_privateer"]["result"]
+    assert (result["issues"], result["higher_energy_conformations"], result["wrong_configuration"]) == (3, 2, 1)
+    assert result["provenance"]["run"][0].startswith("privateer -pdbin ") and "-mtzin" in result["provenance"]["run"][0]
+    assert db.store.validations("2abc")["ccp4_privateer"]["status"] == "not_applicable: no sugars in the model"
+    with pytest.raises(ValueError, match="write_protein_folders"):
+        db.update(search=False, validate=True, steps=["netnglyc"])
+
+
+def test_netnglyc_predictions_are_listed_in_protein_folders(setup, tmp_path, monkeypatch):
+    """With NetNGlyc in ``tools``, each protein folder lists its predictions, labelled, and reruns only when needed.
+
+    Protects against NetNGlyc predictions shown as open-source results, run
+    again for every README, or a failure hiding the folder. Example: the README
+    has "N-glycosylation predicted by NetNGlyc (licensed software)" with
+    NetNGlyc 1.0d and the site table; writing it again does not run NetNGlyc;
+    the same NetNGlyc in another folder keeps them; a failing NetNGlyc gives
+    "NetNGlyc failed: ..." in the README."""
+    from fakes import GLYCOPROTEIN, database
+
+    from tfvp.attributes import FastaMatch
+
+    (tmp_path / "VirusA.fasta").write_text(f">AA_000001.1 (prot)\n{GLYCOPROTEIN}\n")
+    monkeypatch.setattr(FastaMatch, "_search", lambda self, sequence, ids: set(ids))
+    chain = [(GLYCOPROTEIN, {"A": range(1, 21)})]
+    db, root = database(setup, {"1abc": (chain, 0.0)}, {"1abc": "x"}, layout="pdb/{protein}/{query}/{entry}",
+                        protein=FastaMatch([tmp_path / "VirusA.fasta"]))
+    db.update(search=False, validate=True, steps=["sequence"], readme=False)
+    netnglyc = fake_programs(tmp_path / "netnglyc", {"netNglyc": f"print(open({str(NETNGLYC_OUTPUT)!r}).read())"})
+    db.tools["netnglyc"] = Tool(str(netnglyc), "1.0d")
+    db.write_protein_folders()
+    readme = (root / "pdb/prot/README.md").read_text()
+    section = readme[readme.index("## N-glycosylation predicted by NetNGlyc (licensed software)"):]
+    assert "Predicted with NetNGlyc 1.0d" in section and "`netNglyc sequence_info.fasta > netnglyc.out`" in section
+    assert "| YP_009724390.1 | 61 | NVTW | 0.7820 | 9/9 | +++ |" in section
+    assert "whose predictions are in the next section" in readme
+    assert (root / "pdb/prot/licensed/netnglyc/netnglyc.json").is_file()
+    db.write_protein_folders()
+    assert (netnglyc / "calls.log").read_text().count("netNglyc") == 1
+    broken = fake_programs(tmp_path / "broken", {"netNglyc": "sys.exit(2)"})
+    db.tools["netnglyc"] = Tool(str(broken), "1.0d")
+    db.write_protein_folders()  # same version and command elsewhere: the predictions stand
+    assert "| YP_009724390.1 | 61 |" in (root / "pdb/prot/README.md").read_text()
+    (root / "pdb/prot/licensed/netnglyc/netnglyc.json").unlink()
+    db.write_protein_folders()
+    assert "NetNGlyc failed: netNglyc exited with code 2" in (root / "pdb/prot/README.md").read_text()
+    report = _by_check(db.check_tools(["netnglyc"]))
+    assert report[("netnglyc", "run")]["ok"] is False
+    db.tools["netnglyc"] = Tool(str(netnglyc), "1.0d")
+    assert _by_check(db.check_tools(["netnglyc"]))[("netnglyc", "run")]["details"].startswith("test sequence: NYTQ29")

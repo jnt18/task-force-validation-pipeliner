@@ -35,6 +35,9 @@ from tfvp.validate.auspex import AuspexStep
 from tfvp.validate.checkmymetal import CheckMyMetalStep
 from tfvp.validate.em_map_fit import EMMapFitStep
 from tfvp.validate.haruspex import HaruspexStep
+from tfvp.validate.licensed.ccp4 import CCP4_STEPS
+from tfvp.validate.licensed.ccpem import CCPEM_STEPS
+from tfvp.validate.licensed.netnglyc import NETNGLYC_STEPS
 from tfvp.validate.licensed.phenix import PHENIX_STEPS
 from tfvp.validate.pdb_redo import PDBRedoStep
 from tfvp.validate.phenix_replication.cablam import CablamStep
@@ -69,11 +72,14 @@ CONTAINERS = {
 }
 
 #: Licensed steps (they run only when named), in run order.
-LICENSED = dict(PHENIX_STEPS)
+LICENSED = {**PHENIX_STEPS, **CCPEM_STEPS, **CCP4_STEPS, **NETNGLYC_STEPS}
 
 #: Step lists to pass as ``update(steps=...)``.
 OPEN_SOURCE = tuple(STEPS)
 PHENIX = tuple(PHENIX_STEPS)
+CCPEM = tuple(CCPEM_STEPS)
+CCP4 = tuple(CCP4_STEPS)
+# NetNGlyc runs per protein folder, in write_protein_folders, not as an update() step.
 
 
 def check_names(open_source=STEPS, licensed=LICENSED) -> None:

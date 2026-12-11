@@ -30,7 +30,7 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/tools.py` | Licensed programs: where they are, their versions, command templates and running them |
 | `tfvp/install.py` | chem_data and the Docker images: installing and removing them |
 | `tfvp/presets.py`, `tfvp/fasta/` | The task force's definitions and reference sequences |
-| `tfvp/validate/` | `base.py` (`ValidationStep`, `Entry`, `Metric`), `steps.py` (the built-in steps in run order), one module per step (`sequence.py` and `rmsd.py` for the comparisons), `licensed/` (steps running licensed programs: `base.py`, `phenix.py`), `phenix_replication/` (the cctbx steps), `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
+| `tfvp/validate/` | `base.py` (`ValidationStep`, `Entry`, `Metric`), `steps.py` (the built-in steps in run order), one module per step (`sequence.py` and `rmsd.py` for the comparisons), `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`), `phenix_replication/` (the cctbx steps), `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
 
 ## The definition and the store
 

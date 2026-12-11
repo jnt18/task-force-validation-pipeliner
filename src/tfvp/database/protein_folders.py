@@ -121,10 +121,28 @@ class ProteinFoldersMixin:
             related = sorted(other for other, names in values.items() if other != folder and names & values[folder])
             (directory / FASTA_NAME).write_text(_fasta(references), encoding="utf-8")
             (directory / GLYCOSYLATION_NAME).write_text(_csv(glycosylation), encoding="utf-8")
+            netnglyc = self._netnglyc(directory) if references else None
             readme = directory / README_NAME
-            readme.write_text(_readme(self, folder, entries, references, glycosylation, related), encoding="utf-8")
+            readme.write_text(_readme(self, folder, entries, references, glycosylation, related, netnglyc),
+                              encoding="utf-8")
             written.append(readme)
         return written
+
+
+    def _netnglyc(self, directory: Path) -> dict | None:
+        """NetNGlyc's predictions for a protein folder, if the database has NetNGlyc (``{"error"}`` if it failed)."""
+        import logging
+
+        from tfvp.validate.licensed.netnglyc import predict
+
+        tool = self.tools.get("netnglyc")
+        if tool is None:
+            return None
+        try:
+            return predict(tool, directory / FASTA_NAME, directory / "licensed" / "netnglyc")
+        except Exception as exc:  # noqa: BLE001 - the folder is still described, with the error
+            logging.getLogger(__name__).warning("NetNGlyc failed for %s: %s", directory, exc)
+            return {"error": str(exc)}
 
 
 def _references(context, entries: list[dict], by: str) -> list[dict]:
@@ -207,7 +225,7 @@ def _identity(first: str, second: str) -> float | None:
 
 
 def _readme(db, folder: str, entries: list[dict], references: list[dict], glycosylation: list[dict],
-            related: list[str]) -> str:
+            related: list[str], netnglyc: dict | None = None) -> str:
     directory = db.data_root / folder
     name = PurePosixPath(folder).name
     by_query: dict[str, list[dict]] = defaultdict(list)
@@ -242,13 +260,17 @@ def _readme(db, folder: str, entries: list[dict], references: list[dict], glycos
                   "N-glycosylation sequons (N-X-S/T, X not P) in the reference sequences, and asparagines with "
                   "an N-linked glycan in the structures of this folder (from the `sequence` step). A sequon is "
                   "where a glycan can be attached; the original task force scored them with the NetNGlyc 1.0 "
-                  "server, which is not run here.", "",
+                  "server" + (", whose predictions are in the next section." if netnglyc else
+                              ", which is licensed and not run here."), "",
                   "| Protein | Reference | Position | Sequon | Glycan modelled in |", "|---|---|---|---|---|"]
         for r in glycosylation:
             modelled = f"{r['glycan_in']} of {r['structures']}" if r["structures"] else "–"
             lines.append(f"| {r['protein']} | {r['reference'] or '–'} | {r['residue']}{r['position']} | "
                          f"{r['sequon'] or 'no sequon'} | {modelled} |")
         lines += ["", f"As a table: [{GLYCOSYLATION_NAME}]({GLYCOSYLATION_NAME})", ""]
+
+    if netnglyc:
+        lines += _netnglyc_section(netnglyc)
 
     lines += ["## Structures", ""]
     for query, found in sorted(by_query.items()):
@@ -267,6 +289,25 @@ def _readme(db, folder: str, entries: list[dict], references: list[dict], glycos
         lines += ["## Related folders", "", "Other folders with one of these proteins: " + ", ".join(
             f"[{PurePosixPath(other).name}]({_relative(folder, other)})" for other in related), ""]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _netnglyc_section(record: dict) -> list[str]:
+    """README lines for NetNGlyc's predictions, labelled as licensed software."""
+    lines = ["## N-glycosylation predicted by NetNGlyc (licensed software)", ""]
+    if "error" in record:
+        return [*lines, f"NetNGlyc failed: {record['error']}", ""]
+    provenance = record["provenance"]
+    program = f"{provenance['program']} {provenance.get('version') or ''}".strip()
+    lines += [f"Predicted with {program} on the validating computer (`{'; '.join(record['run'])}`), not with "
+              "open-source software. Potential above 0.5: likely site; `+` to `++++` rate the potential and the "
+              "jury agreement. Files: [licensed/netnglyc](licensed/netnglyc). Please cite Gupta & Brunak (2002) "
+              "Pac. Symp. Biocomput. 310–322.", ""]
+    if not record["sites"]:
+        return [*lines, "No sites predicted.", ""]
+    lines += ["| Sequence | Position | Sequon | Potential | Jury | Result |", "|---|---|---|---|---|---|"]
+    lines += [f"| {s['sequence']} | {s['position']} | {s['sequon']} | {s['potential']:.4f} | {s['jury']} | "
+              f"{s['result']} |" for s in record["sites"]]
+    return [*lines, ""]
 
 
 def _relative(start: str, target: str) -> str:

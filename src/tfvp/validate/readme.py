@@ -558,6 +558,12 @@ CREDITS = {
                 "https://doi.org/10.1107/S2059798319011471")]
        for name in ("phenix_xtriage", "phenix_cablam", "phenix_clashscore", "phenix_reduce", "phenix_molprobity",
                     "phenix_charts")},
+    "ccpem_em_map_fit": [("CCP-EM (licensed)", "Burnley et al. (2017) Acta Cryst. D73, 469–477",
+                          "https://doi.org/10.1107/S2059798317007859")],
+    "ccp4_privateer": [("Privateer (CCP4, licensed)", "Agirre et al. (2015) Nat. Struct. Mol. Biol. 22, 833–834",
+                        "https://doi.org/10.1038/nsmb.3115"),
+                       ("CCP4", "Agirre et al. (2023) Acta Cryst. D79, 449–461",
+                        "https://doi.org/10.1107/S2059798323003595")],
 }
 CCTBX = ("cctbx", "Grosse-Kunstleve et al. (2002) J. Appl. Cryst. 35, 126–136",
          "https://doi.org/10.1107/S0021889801017824")
