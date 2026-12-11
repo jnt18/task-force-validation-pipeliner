@@ -1,10 +1,9 @@
 # `clashscore`: all-atom contacts
 
-```{tip}
-This is the open-source version of the check. Where you have Phenix, the
-licensed step [`phenix_clashscore`](../licensed/phenix_clashscore.md) runs it as the task force did. This step's
-numbers differ a little from Phenix's; see [Comparison with Phenix](../agreement_phenix.md).
-```
+:::{admonition} ≈ Close to Phenix: within 0.1–0.8
+:class: agreement-close
+This is the open-source version of the check. Where you have Phenix, the licensed step [`phenix_clashscore`](../licensed/phenix_clashscore.md) runs it as the task force did. In our tests clashscores were within 0.1–0.8 of the task force's (exact for 5rvt), because hydrogens are added by Reduce2 rather than the legacy reduce. See [Differences from the licensed step](#differences-from-the-licensed-step) and the [summary of all differences](../differences.md).
+:::
 
 **Applies to:** all entries · **Needs:** the `validate` extra, `chem_data`
 · **Output:** `validation/molprobity/clashscore.txt`
@@ -22,9 +21,7 @@ Follows the task force's `phenix.clashscore` protocol [4]: existing
 hydrogens are discarded and rebuilt with Reduce2, each histidine's
 protonation state is chosen, Asn/Gln/His side chains are not flipped, and
 Probe2 counts the overlaps. Reduce2 and Probe2 are cctbx's rewrites of the
-legacy `reduce` [5] and `probe` [1] programs. Clashscores agree with
-the task force's within 0.1–0.8 (exact for 5rvt); see
-[Comparison with Phenix](../agreement_phenix.md) for why they are not identical.
+legacy `reduce` [5] and `probe` [1] programs.
 
 | Metric | Meaning | Better |
 |---|---|---|
@@ -49,6 +46,67 @@ without side chains there are no hydrogens to add or contacts to count.
 Options: `keep_hydrogens` (keep deposited hydrogens), `do_flips` (allow
 Asn/Gln/His flips), `nuclear` (nuclear instead of electron-cloud hydrogen
 positions), `fast`; all default `False`.
+
+## Differences from the licensed step
+
+Compared on entries from the original repository, run on its own input files: 2vhs, 2xu1 and 6ezp (Cathepsin L), 5rsu and 5rvt (nsp3), 7r98 (nucleocapsid); 5rl4 for some values.
+
+MolProbity's clashscore depends on how hydrogens are added. The original
+`phenix.clashscore` and `phenix.molprobity` used the legacy C++ programs
+`reduce` and `probe`. Current cctbx replaces them with Reduce2 and Probe2.
+
+The original default protocol was:
+
+- Existing hydrogens are discarded and rebuilt (`keep_hydrogens=False`).
+- Each histidine's protonation state is chosen (HD1, HE2 or both), but
+  Asn/Gln/His side chains are not flipped (`reduce -his -flip -pen9999`).
+
+`run_clashscore()` in `tfvp/validate/geometry/clashscore.py` follows this protocol with Reduce2. Two
+details matter:
+
+1. `clashscore2` adds hydrogens without any flip movers unless flips are
+   allowed, so it never chooses a histidine form: every histidine keeps both
+   HD1 and HE2. That added up to 1.1 to the clashscore. Here every Asn, Gln
+   and His is preset as "Unflipped" (Reduce2's `flipStates`). Reduce2 then
+   creates placement-only movers, which still choose each histidine's form
+   but never flip. Two shortcuts give the wrong result:
+   - `non_flip_preference=9999` also blocks the histidine choice.
+   - `preference_magnitude=9999`, Reduce2's documented `-noflip` mapping,
+     also locks rotatable groups such as Lys NH3. On 5rvt it added a false
+     Lys–water clash.
+2. Hydrogen positions are optimised with Reduce2's current default scoring
+   (bump weight 100, H-bond weight 40). The older weights in cctbx's test
+   helper `_philLike` combined with a 0.25 Å probe radius break hydrogen
+   bonds (cctbx issue #1072).
+
+Clashscores, with the number of clashes in brackets:
+
+| Entry | Original | This pipeline | Legacy reduce 4.15 / probe 2.18, same protocol |
+|---|---|---|---|
+| 5rvt | 1.89 (5) | 1.89 (5) | 1.89 (5) |
+| 6ezp | 1.50 (5) | 1.20 (4) | 1.50 (5) |
+| 5rsu | 2.70 (14) | 2.32 (12) | 2.51 (13) |
+| 7r98 | 7.04 (77) | 7.86 (86) | 7.22 (79) |
+| 2vhs | 2.39 (31) | 2.47 (32) | 2.55 (33) |
+| 2xu1 | 3.94 (53) | 4.31 (58) | 4.16 (56) |
+| 5rl4 | 2.53 | 2.52 | not tested |
+
+**Why the legacy programs do not match exactly either.** The originals were
+probably made with probe 2.16 (2013) and a reduce older than 4.8. Since then
+both programs changed scoring parameters:
+
+- probe 2.18 (October 2021) changed how the carbonyl radius is set.
+- reduce 4.8 (June 2021) changed the carbonyl radius from 1.70 to 1.65 Å.
+- reduce 4.6 (2021) and 4.16 (2025) changed the probe radius.
+
+On 7r98, which was deposited with hydrogens, Probe2 and the legacy probe 2.18
+give identical results on the deposited hydrogens. Restoring the old carbonyl
+radius makes 5rsu match exactly but moves 2xu1 further away. Exact
+reproduction would need the Phenix release that produced the originals, which
+requires a Phenix licence. bioconda's reduce 4.15 also reports failure after
+successful runs (fixed upstream in 4.17), and its probe is built for Linux
+only. For these reasons this package uses Reduce2 and Probe2. They install
+with cctbx on every platform, and Probe2 agrees with today's legacy probe.
 
 ## Software and licence
 

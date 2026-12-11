@@ -66,4 +66,4 @@ Where it cannot be read, give it: `tfvp.Tool(path, version="1.21.2-5419")`.
 
 ## Open-source counterpart
 
-The open-source [`xtriage`](../data/xtriage.md) does the same check without Phenix; see [how their numbers compare](../agreement_phenix.md).
+The open-source [`xtriage`](../data/xtriage.md) does the same check without Phenix; see [how their numbers compare](../data/xtriage.md#differences-from-the-licensed-step).

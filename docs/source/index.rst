@@ -49,9 +49,7 @@ class and function, and :doc:`api/internals` explains how ``tfvp`` works, for co
    validation/fit/index
    validation/geometry/index
    validation/comparisons/index
-   validation/agreement
-   validation/agreement_phenix
-   validation/agreement_ccpem
+   validation/differences
    validation/own_steps
 
 .. toctree::

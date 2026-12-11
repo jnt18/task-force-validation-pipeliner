@@ -68,4 +68,4 @@ CCP-EM has no version command `tfvp` can run, so give it: `tfvp.Tool(path, versi
 
 ## Open-source counterpart
 
-The open-source [`em_map_fit`](../fit/em_map_fit.md) does the same check without CCP-EM; see [how their numbers compare](../agreement_ccpem.md).
+The open-source [`em_map_fit`](../fit/em_map_fit.md) does the same check without CCP-EM; see [how their numbers compare](../fit/em_map_fit.md#differences-from-the-licensed-step).

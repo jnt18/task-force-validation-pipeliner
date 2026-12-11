@@ -17,7 +17,7 @@ open-source programs and settings, run from this package's environment:
   1.5 x the spread of map values above the background peak.
 
 On PDB 6nur this matched every number of the CCP-EM job, per residue for
-SMOC. See docs/source/validation/fit/em_map_fit.md and agreement_ccpem.md.
+SMOC. See docs/source/validation/fit/em_map_fit.md (Differences from the licensed step).
 
 Differences from the original: the Task Force ran CCP-EM 1.5 in 2021, which
 computed FSCavg with REFMAC and used an older TEMPy. Per-residue SMOC values

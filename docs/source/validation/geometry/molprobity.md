@@ -1,10 +1,9 @@
 # `molprobity`: MolProbity summary
 
-```{tip}
-This is the open-source version of the check. Where you have Phenix, the
-licensed step [`phenix_molprobity`](../licensed/phenix_molprobity.md) runs it as the task force did. This step's
-numbers differ a little from Phenix's; see [Comparison with Phenix](../agreement_phenix.md).
-```
+:::{admonition} ≈ Close to Phenix: most values identical, scores within 0.06
+:class: agreement-close
+This is the open-source version of the check. Where you have Phenix, the licensed step [`phenix_molprobity`](../licensed/phenix_molprobity.md) runs it as the task force did. In our tests Ramachandran, rotamer and Cβ results were identical, the clashscore within 0.1–0.8 and the MolProbity score within 0.06; R values are recalculated. See [Differences from the licensed step](#differences-from-the-licensed-step) and the [summary of all differences](../differences.md).
+:::
 
 **Applies to:** all entries · **Needs:** the `validate` extra, `chem_data`
 · **Output:** `validation/molprobity/molprobity.out`
@@ -52,10 +51,6 @@ deposited ones.
 | `cbeta_outliers` | Cβ deviations | lower |
 | `r_work`, `r_free` | R values recalculated against the data | lower |
 
-Ramachandran, rotamer and Cβ results are identical to the task force's;
-the MolProbity score is within 0.06 (see [Comparison with
-Phenix](../agreement_phenix.md)).
-
 Models without protein (DNA or RNA only) report no Ramachandran, rotamer,
 Cβ or MolProbity score values, rather than cctbx's 0 % favoured and a score
 computed from it; Cα-only models are not applicable.
@@ -68,6 +63,33 @@ reflections marked `h`, `<` or `x` without a flag, after which cctbx dropped
 the free set and reported R-work as R-free (2duc: 0.190 for both, now
 0.189/0.215; PDB-REDO recalculates 0.189/0.214). Data without any free set
 report no R-free.
+
+## Differences from the licensed step
+
+Compared on entries from the original repository, run on its own input files: 2vhs, 2xu1 and 6ezp (Cathepsin L), 5rsu and 5rvt (nsp3), 7r98 (nucleocapsid); 5rl4 for some values.
+
+| Result | Agreement with the original |
+|---|---|
+| Ramachandran outliers and favoured, rotamer outliers, Cβ deviations | Identical |
+| Clashscore | Within 0.1–0.8; exact for 5rvt (see [`clashscore`](clashscore.md#differences-from-the-licensed-step)) |
+| MolProbity score | Within 0.06, following the clashscore |
+| Asn/Gln/His flip list in `molprobity.out` | Reduce2 lists flips legacy reduce did not (5rvt: 5 vs none) |
+| RMS(bonds), RMS(angles) | Small differences, larger for some ligands |
+| R-work, R-free | Recalculated against the data, not copied from the header |
+
+**Flip list.** The Asn/Gln/His flip list in `molprobity.out` comes from Reduce2 with flips
+allowed, the equivalent of legacy `reduce -BUILD`. It lists flips the legacy
+program did not report (5rvt: five here, none originally), and counts a
+residue once per alternate conformation.
+
+**Geometry restraints.** RMS(bonds) and RMS(angles) come from the restraint library of the installed
+cctbx, so they differ slightly from the Phenix version used originally.
+Ligands without a restraint definition in the monomer library get generic
+restraints. For example, ligand C3E in 6ezp has one angle restrained to 180°
+(a 18.7σ outlier) and RMS(angles) of 1.66 instead of 1.28. These values are
+not shown in the README.
+
+**R-work and R-free.** The task force ran `phenix.molprobity` without data, so its R values repeated the deposited header values. Here they are recalculated against the reflection data, and are usually a little higher when the structure was refined in other software: 5rl4 was refined in BUSTER, with header values 0.180/0.205 and recalculated values 0.195/0.222.
 
 ## Software and licence
 

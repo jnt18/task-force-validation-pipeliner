@@ -10,5 +10,5 @@ called ``phenix.xtriage``, ``phenix.molprobity``, ``phenix.clashscore``,
 ``data/xtriage.py`` and these modules do the same with the open-source cctbx (``mmtbx``) installed
 with this package, using Reduce2/Probe2 where Phenix used the legacy
 ``reduce``/``probe`` programs. How the numbers compare is documented in
-``docs/source/validation/agreement_phenix.md``.
+``docs/source/validation/differences.md and each step page``.
 """

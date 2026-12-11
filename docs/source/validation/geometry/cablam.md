@@ -1,10 +1,9 @@
 # `cablam`: backbone conformation
 
-```{tip}
-This is the open-source version of the check. Where you have Phenix, the
-licensed step [`phenix_cablam`](../licensed/phenix_cablam.md) runs it as the task force did. This step's
-numbers differ a little from Phenix's; see [Comparison with Phenix](../agreement_phenix.md).
-```
+:::{admonition} ✓ Same numbers as Phenix
+:class: agreement-same
+This is the open-source version of the check. Where you have Phenix, the licensed step [`phenix_cablam`](../licensed/phenix_cablam.md) runs it as the task force did. In our tests the report was byte-identical to the task force's. See [Differences from the licensed step](#differences-from-the-licensed-step) and the [summary of all differences](../differences.md).
+:::
 
 **Applies to:** all entries with protein · **Needs:** the `validate`
 extra, `chem_data` · **Output:** `validation/molprobity/cablam.out`
@@ -26,8 +25,7 @@ mark structures with many incorrect backbone conformations: 163 entries in
 ## What `tfvp` does
 
 Runs cctbx's `mmtbx.validation.cablam` and writes the same report as
-`phenix.cablam`; for 5rvt it is byte-identical to the task force's
-`cablam.out`.
+`phenix.cablam`.
 
 CaBLAM is the one geometry check that also runs on Cα-only models.
 
@@ -36,6 +34,10 @@ CaBLAM is the one geometry check that also runs on Cα-only models.
 | `outliers_percent` | CaBLAM outliers: conformation in ≤ 1 % of reference structures (%) | lower |
 | `disfavored_percent` | CaBLAM disfavoured: ≤ 5 % (%) | lower |
 | `ca_geom_outliers_percent` | Cα geometry outliers: ≤ 0.5 % (%) | lower |
+
+## Differences from the licensed step
+
+Runs the code behind `phenix.cablam`. For 5rvt, `cablam.out` is byte-identical to the task force's.
 
 ## Software and licence
 

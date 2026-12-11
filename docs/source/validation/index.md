@@ -21,7 +21,7 @@ For each of these checks `tfvp` also has an **open-source step**
 (`molprobity`, `em_map_fit`, ...), which redoes it with open-source software
 (cctbx, servalcat, BioTEMPy). Use them to try `tfvp` out, or where you have
 no licence. Their numbers are close to the licensed programs' but not the
-same; [Agreement with the licensed programs](agreement.md) says by how
+same; [Differences from the licensed programs](differences.md) says by how
 much, check by check. Some checks exist only as open-source steps (AUSPEX,
 Haruspex, PDB-REDO, CheckMyMetal, the sequence and RMSD comparisons), as in
 the original pipeline.

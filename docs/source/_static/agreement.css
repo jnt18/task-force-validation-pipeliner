@@ -1,0 +1,10 @@
+/* Boxes at the top of each open-source step page saying how close its
+   numbers were to the licensed program's in our tests. The symbol in the
+   title (✓ ≈ ≠) carries the same meaning without colour. */
+.rst-content .admonition[class*="agreement-"] .admonition-title:before { content: none; }
+.rst-content .admonition.agreement-same { background: #e7f4ea; }
+.rst-content .admonition.agreement-same .admonition-title { background: #1e7b34; }
+.rst-content .admonition.agreement-close { background: #fdf3d8; }
+.rst-content .admonition.agreement-close .admonition-title { background: #9a6700; }
+.rst-content .admonition.agreement-differs { background: #fbe9e7; }
+.rst-content .admonition.agreement-differs .admonition-title { background: #b42318; }

@@ -66,4 +66,4 @@ Where it cannot be read, give it: `tfvp.Tool(path, version="1.21.2-5419")`.
 
 ## Open-source counterpart
 
-The open-source [`cablam`](../geometry/cablam.md) does the same check without Phenix; see [how their numbers compare](../agreement_phenix.md).
+The open-source [`cablam`](../geometry/cablam.md) does the same check without Phenix; see [how their numbers compare](../geometry/cablam.md#differences-from-the-licensed-step).

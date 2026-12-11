@@ -1,10 +1,9 @@
 # `reduce`: hydrogenated model
 
-```{tip}
-This is the open-source version of the check. Where you have Phenix, the
-licensed step [`phenix_reduce`](../licensed/phenix_reduce.md) runs it as the task force did. This step's
-numbers differ a little from Phenix's; see [Comparison with Phenix](../agreement_phenix.md).
-```
+:::{admonition} ≈ Close to Phenix: most histidine forms identical
+:class: agreement-close
+This is the open-source version of the check. Where you have Phenix, the licensed step [`phenix_reduce`](../licensed/phenix_reduce.md) runs it as the task force did. In our tests the histidine forms were identical for 5rvt; for 6ezp 1 of 3 differed. See [Differences from the licensed step](#differences-from-the-licensed-step) and the [summary of all differences](../differences.md).
+:::
 
 **Applies to:** all entries · **Needs:** the `validate` extra, `chem_data`
 · **Output:** `validation/molprobity/{id}.H.pdb`
@@ -21,13 +20,24 @@ and His side chains whose amide or ring is better the other way round
 ## What `tfvp` does
 
 Writes the model with hydrogens added by Reduce2, without flips. It uses
-Reduce2's documented no-flip setting, which reproduces the histidine forms
-of the task force's files (5rvt identical; 6ezp: 1 of 3 histidines
-different). No metrics.
+Reduce2's documented no-flip setting. No metrics.
 
 Models that do not fit PDB format (chain IDs over two characters,
 five-character residue names, as in many recent mmCIF-only entries) are
 written as `{id}.H.cif`; cctbx would otherwise write an empty `.pdb` file.
+
+## Differences from the licensed step
+
+This step writes `{id}.H.pdb` without flips, but with
+`preference_magnitude=9999`. Reduce2 penalises "both hydrogens" on a
+histidine by only 0.05 times that magnitude. So at the default magnitude many
+histidines keep both hydrogens, whereas 9999 reproduces the single forms the
+original `phenix.reduce -NOFLIP` chose: identical for 5rvt, and 1 of 3
+histidines different for 6ezp. Legacy reduce scaled its penalties
+differently, so no single Reduce2 setting reproduces both the original
+clashscores and the original `.H.pdb` files.
+
+How hydrogens are added, and what it does to the clashscore, is explained under [`clashscore`](clashscore.md#differences-from-the-licensed-step).
 
 ## Software and licence
 
