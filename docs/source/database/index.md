@@ -26,14 +26,3 @@ it means and what to put there:
 | `tools` | `{}` | [Licensed programs](tools.md): where Phenix and other licensed programs are installed, for the licensed steps |
 | `accept_changes` | `False` | [Changing the definition](accept_changes.md): adding, changing and removing what is stored |
 
-```{toctree}
-:hidden:
-
-database_path
-queries
-data_root
-attributes
-layout
-tools
-accept_changes
-```

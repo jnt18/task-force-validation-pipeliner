@@ -30,12 +30,29 @@ class and function, and :doc:`api/internals` explains how ``tfvp`` works, for co
    :maxdepth: 2
 
    database/index
+   database/database_path
+   database/queries
+   database/data_root
+   database/attributes
+   database/layout
+   database/tools
+   database/accept_changes
 
 .. toctree::
    :caption: Validation
    :maxdepth: 2
 
    validation/index
+   validation/setup
+   validation/licensed/index
+   validation/data/index
+   validation/fit/index
+   validation/geometry/index
+   validation/comparisons/index
+   validation/agreement
+   validation/agreement_phenix
+   validation/agreement_ccpem
+   validation/own_steps
 
 .. toctree::
    :caption: Reference

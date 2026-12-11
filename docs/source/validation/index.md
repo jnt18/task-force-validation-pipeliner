@@ -1,4 +1,4 @@
-# Validation steps
+# Overview
 
 Automatic validation compares each structure with what is known about
 molecules in general (geometry, contacts, conformations) and with its own
@@ -106,21 +106,6 @@ entry) or `error: …`. A later failure never replaces an earlier success.
 
 What each step needs installed, and how to check it all before a long run:
 [Setting up the steps](setup.md). Checks of your own: [Your own steps](own_steps.md).
-
-```{toctree}
-:hidden:
-
-setup
-licensed/index
-data/index
-fit/index
-geometry/index
-comparisons/index
-agreement
-agreement_phenix
-agreement_ccpem
-own_steps
-```
 
 ## References
 
