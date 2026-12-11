@@ -40,7 +40,8 @@ from tfvp.validate.licensed.phenix import (
     parse_molprobity_summary,
     parse_xtriage,
 )
-from tfvp.validate.steps import CCP4, CCPEM, LICENSED, PHENIX, STEPS, check_names
+from tfvp.steps import CCP4, CCPEM, PHENIX
+from tfvp.validate.registry import LICENSED, STEPS, check_names
 
 ORIGINAL = Path(__file__).parent / "data" / "phenix_5rvt"
 CCPEM_REPORT = Path(__file__).parent / "data" / "ccpem_6vsb" / "global_report.txt"
@@ -248,7 +249,7 @@ def test_readme_labels_licensed_results_with_program_and_commands(phenix_db):
     Data Summary. Example: "Phenix 1.19.2-4158" with ``phenix_molprobity``'s
     "MolProbity score 0.95" and the command ``phenix.molprobity 5rvt.pdb``."""
     from tfvp.database.readme import Readme
-    from tfvp.validate.steps import STEPS as OPEN_SOURCE
+    from tfvp.validate.registry import STEPS as OPEN_SOURCE
 
     db, root, _ = phenix_db
     db.update(**STEPS_RUN)
@@ -397,7 +398,7 @@ def test_ccpem_step_writes_a_job_and_reads_its_report(setup, tmp_path, monkeypat
     ``emd_1234.map`` at 3.5 Å, ``job.star`` names the model, the map,
     resolution 3.5 and contour 0.1; ``ccpem_em_map_fit.fsc_avg`` is 0.4248;
     an X-ray entry is not applicable."""
-    from tfvp.validate.em_map_fit import EMMapFitStep
+    from tfvp.validate.fit.em_map_fit import EMMapFitStep
 
     monkeypatch.setattr(EMMapFitStep, "_resolution", staticmethod(lambda model: 3.5))
     monkeypatch.setattr(EMMapFitStep, "_recommended_contour", classmethod(lambda cls, path, map_path: 0.1))

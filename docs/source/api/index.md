@@ -8,6 +8,7 @@ up arguments and for contributors.
 :maxdepth: 1
 
 database
+steps
 context
 attributes
 layout
@@ -19,16 +20,12 @@ settings
 install
 tools
 validate/base
-validate/steps
+validate/registry
 validate/licensed
+validate/data
+validate/fit
+validate/geometry
+validate/comparisons
 validate/readme
 validate/docker_service
-validate/pdb_redo
-validate/auspex
-validate/haruspex
-validate/em_map_fit
-validate/phenix_replication
-validate/checkmymetal
-validate/sequence
-validate/rmsd
 ```

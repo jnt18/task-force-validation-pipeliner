@@ -27,9 +27,9 @@ from pathlib import Path
 
 from tfvp.validate.base import Entry, Metric
 from tfvp.validate.licensed.base import LicensedStep
-from tfvp.validate.phenix_replication.cablam import CablamStep
-from tfvp.validate.phenix_replication.molprobity import MolprobityStep
-from tfvp.validate.phenix_replication.xtriage import XtriageStep
+from tfvp.validate.geometry.cablam import CablamStep
+from tfvp.validate.geometry.molprobity import MolprobityStep
+from tfvp.validate.data.xtriage import XtriageStep
 
 
 def _number(text: str | None) -> float | None:

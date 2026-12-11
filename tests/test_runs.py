@@ -214,7 +214,7 @@ def test_a_failed_rerun_after_a_revision_drops_the_old_result(setup, monkeypatch
     (a failure never replaces a success, so the old result used to stay).
     Example: revision 1.0 validates, revision 1.1 makes the step fail; the
     summary then holds the error, not 1.0's value 42."""
-    from tfvp.validate import steps as built_in
+    from tfvp.validate import registry as built_in
     monkeypatch.setitem(built_in.STEPS, "fake", Flaky)
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
@@ -363,7 +363,7 @@ def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
     never to raise). Example: CheckMyMetal's check of a ``.cif`` that is not
     mmCIF returns ``error: ...``."""
     from tfvp.validate.base import Entry, find_structure_files
-    from tfvp.validate.checkmymetal import CheckMyMetalStep
+    from tfvp.validate.geometry.checkmymetal import CheckMyMetalStep
     (tmp_path / "1abc.cif").write_text("not a cif")
     entry = Entry("1abc", tmp_path, "X-RAY DIFFRACTION", files=find_structure_files(tmp_path))
     status = CheckMyMetalStep().run(entry)   # documented: "Never raises"

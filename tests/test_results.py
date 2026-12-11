@@ -137,7 +137,7 @@ def test_readme_takes_the_overview_from_the_database(setup):
     Protects against READMEs guessing the protein from folder names. Example:
     "**Protein name**: protein of 1abc", "**Title**: t", "**Query**: q"."""
     from tfvp.database.readme import Readme
-    from tfvp.validate.steps import STEPS as VALIDATION_STEP_CLASSES
+    from tfvp.validate.registry import STEPS as VALIDATION_STEP_CLASSES
 
     db, root = validated_database(setup)
     entry = db._entries(["1abc"])[0]

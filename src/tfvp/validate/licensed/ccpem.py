@@ -24,8 +24,8 @@ import re
 from pathlib import Path
 
 from tfvp.validate.base import Entry, Metric
-from tfvp.validate.em_map_fit import EMMapFitStep, sigma_contour
-from tfvp.validate.haruspex import find_map
+from tfvp.validate.fit.em_map_fit import EMMapFitStep, sigma_contour
+from tfvp.validate.data.haruspex import find_map
 from tfvp.validate.licensed.base import LicensedStep
 
 #: ``global_report.txt`` names (both formats, lower case) and the step's metric names.

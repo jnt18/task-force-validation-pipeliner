@@ -17,7 +17,7 @@ import pytest
 
 pytest.importorskip("mmtbx")
 
-from tfvp.validate.phenix_replication.clashscore import decode_atom_string  # noqa: E402
+from tfvp.validate.geometry.clashscore import decode_atom_string  # noqa: E402
 
 
 def test_protein_labels_read_as_cctbx_reads_them():
@@ -52,7 +52,7 @@ def test_labels_with_long_chain_ids_and_residue_numbers_are_looked_up():
     ``"AAA10106 ILE  CA  "`` is chain AAA, residue 10106."""
     import iotbx.pdb
 
-    from tfvp.validate.phenix_replication import clashscore
+    from tfvp.validate.geometry import clashscore
 
     model = """data_x
 loop_

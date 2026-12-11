@@ -15,14 +15,12 @@ from tfvp.fetch import Downloader
 from tfvp.layout import BUILT_IN_FIELDS, check_template
 from tfvp.rcsb import RcsbClient, load_query
 from tfvp.store import FIXED_COLUMNS, Store
-from tfvp.validate.steps import STEPS
 
 if TYPE_CHECKING:
     from tfvp.database import Database
 
 NAME = re.compile(r"[A-Za-z0-9._-]+")
-# Built-in validation steps, in run order (see tfvp.validate.steps).
-ALL_STEPS = tuple(STEPS)
+# Built-in validation steps, in run order (see tfvp.validate.registry).
 # The UniProt protein each entity comes from names the folders by default (every entry also has its title).
 DEFAULT_ATTRIBUTES: Mapping[str, object] = MappingProxyType({"protein": UniProtMatch()})
 RESERVED = sorted({*BUILT_IN_FIELDS, *FIXED_COLUMNS["entity"], *FIXED_COLUMNS["entry"], "queries", "values",
@@ -298,7 +296,7 @@ def _tools(given: Mapping[str, object], stored: Mapping[str, dict]) -> dict:
             package, or a version that cannot be determined.
     """
     from tfvp.tools import PACKAGES, Tool, as_tool, detect_version
-    from tfvp.validate.steps import LICENSED
+    from tfvp.validate.registry import LICENSED
 
     tools = {name: as_tool(value) for name, value in stored.items()}
     for name, value in given.items():

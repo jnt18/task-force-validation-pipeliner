@@ -14,7 +14,7 @@ from fakes import (
 )
 
 from tfvp import Database
-from tfvp.validate import steps as built_in
+from tfvp.validate import registry as built_in
 
 
 @pytest.fixture

@@ -18,7 +18,7 @@ import pytest
 
 pytest.importorskip("matplotlib", reason="needs tfvp[validate]")
 
-from tfvp.validate.phenix_replication import charts, plots  # noqa: E402
+from tfvp.validate.geometry import charts, plots  # noqa: E402
 
 
 def _points(n_favored, n_outliers):

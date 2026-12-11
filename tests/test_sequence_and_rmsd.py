@@ -19,7 +19,7 @@ Failures guarded against:
 import pytest
 from fakes import MUTANT, REFERENCE, database, fasta_match
 
-from tfvp.validate import rmsd as rmsd_module
+from tfvp.validate.comparisons import rmsd as rmsd_module
 
 
 def test_sequence_step_finds_mutations_and_unmodelled_residues(setup, tmp_path, monkeypatch):  # noqa: F811
@@ -29,7 +29,7 @@ def test_sequence_step_finds_mutations_and_unmodelled_residues(setup, tmp_path, 
     a 20-residue construct gives 95 % identity; chain A without residues 1–2 and
     18–20 gives "A: 1-2, 18-20"; 12.5 % of the deposited residues are unmodelled."""
     from tfvp.database.readme import Readme
-    from tfvp.validate.steps import STEPS
+    from tfvp.validate.registry import STEPS
 
     match = fasta_match(tmp_path, monkeypatch, {REFERENCE: {"1abc_1"}})
     models = {"1abc": ([(MUTANT, {"A": range(3, 18), "B": range(1, 21)})], 0.0)}
@@ -56,7 +56,7 @@ def test_modified_residues_count_as_their_parent():
     Protects against selenomethionine or phosphoserine being reported as
     mutations. Example: ``MSE`` is M, ``SEP`` is S, ``UNK`` is X, and with
     microheterogeneity (``ALA,GLY``) the first residue counts."""
-    from tfvp.validate.sequence import _one_letter
+    from tfvp.validate.comparisons.sequence import _one_letter
 
     assert _one_letter(["MET", "MSE", "SEP", "UNK", "ALA,GLY", "XYZ1", "PSU", "A"]) == "MMSXAXUA"
 
@@ -68,7 +68,7 @@ def test_expression_tags_are_not_mutations():
     listed I2481G, N2482S, P2483H, T2484M for its GSHM tag). Example: a
     His-tagged construct gives no mutations and 100 % identity, while a real
     mutation at the first or third-last residue is still found."""
-    from tfvp.validate.sequence import align_reference
+    from tfvp.validate.comparisons.sequence import align_reference
 
     reference = ("MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQTLGQHDFSAGEGLYT"
                  "HMKALRPDEDRLSPLHSVYVDQWDWERVMGDGERQFSTLKSTVEAIWAGIKATEAAVSEEFGLAPFLPDQIHFVHSQELLSRYPDLDAKGRERA"

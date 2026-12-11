@@ -45,7 +45,7 @@ class CompareMixin:
         Returns:
             The path written.
         """
-        from tfvp.validate.rmsd import HEATMAP_NAME, draw_heatmap
+        from tfvp.validate.comparisons.rmsd import HEATMAP_NAME, draw_heatmap
 
         ids = [e["id"] for e in self.store.entries_under(folder)]
         target = Path(path) if path else self.data_root / folder / HEATMAP_NAME

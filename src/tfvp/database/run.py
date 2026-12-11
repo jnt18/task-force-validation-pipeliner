@@ -9,7 +9,7 @@ from datetime import date
 from tqdm.auto import tqdm
 
 from tfvp.fetch import FILE_TYPES
-from tfvp.database.definition import ALL_STEPS, NO_OPTIONS
+from tfvp.database.definition import NO_OPTIONS
 from tfvp.database.search import _date_text
 
 
@@ -18,7 +18,7 @@ class RunMixin:
 
     def update(self, start: str | date = "last_update", end: str | date = "today",
                queries: Sequence[str] | str = "all", entries: Sequence[str] | str = "all",
-               file_types: Sequence[str] = FILE_TYPES, steps: Sequence = ALL_STEPS,
+               file_types: Sequence[str] = FILE_TYPES, steps: Sequence = (),
                step_options: Mapping[str, dict] = NO_OPTIONS, search: bool = True, download: bool = False,
                validate: bool = False, keep_files: bool = True, readme: bool | str = True, connections: int = 20,
                prefetch: int = 2, force: bool = False, retry_failed: bool = False) -> dict:
@@ -35,7 +35,7 @@ class RunMixin:
 
         By default ``update()`` only searches, so you can look at
         ``db.entries()`` before downloading anything; ``update(search=False,
-        download=True, validate=True)`` then downloads and validates what was
+        download=True, validate=True, steps=...)`` then downloads and validates what was
         found. Downloading and validating need a data root (see
         ``Database.open``).
 
@@ -47,9 +47,11 @@ class RunMixin:
             queries: Names of the queries to search, or ``"all"``.
             entries: Entry IDs to download and validate, or ``"all"``.
             file_types: File types to download (see ``tfvp.fetch``).
-            steps: Built-in step names (see ``ALL_STEPS``) and/or
-                ``ValidationStep`` subclasses; steps whose tools are not
-                installed are reported and left out.
+            steps: The validation steps to run, required with ``validate``:
+                step names (see ``tfvp.steps``: ``tfvp.steps.describe()``
+                lists them, and ``tfvp.steps.GEOMETRY``, ``tfvp.steps.PHENIX``
+                etc. group them) and/or ``ValidationStep`` subclasses. Steps
+                whose tools are not installed are reported and left out.
             step_options: ``{step: {option: value}}`` (see each step's docstring).
             search: Search RCSB for entries released or revised between
                 ``start`` and ``end``, fetch their attributes and assign
@@ -94,6 +96,11 @@ class RunMixin:
             self.data_root  # noqa: B018 - raises MissingDataRoot before any work is done
         if download and not (validate or keep_files):
             raise ValueError("validate=False with keep_files=False would delete what it downloads")
+        if validate and not steps:
+            raise ValueError("Name the validation steps to run, e.g. steps=tfvp.steps.PHENIX or "
+                             "steps=['phenix_molprobity', 'em_map_fit']; tfvp.steps.describe() lists every step, and "
+                             "tfvp.steps has lists of them by kind (DATA, FIT, GEOMETRY, COMPARISONS) and by "
+                             "software (LICENSED, PHENIX, CCPEM, CCP4, OPEN_SOURCE)")
         classes = self._runnable(self._resolve_steps(steps)) if validate else {}
         run_id = self.store.start_run("update", _date_text(start) if search else None,
                                       _date_text(end) if search else None)
@@ -203,7 +210,7 @@ class RunMixin:
     def _write_readmes(self, entries, classes: dict, skip: set[str]) -> int:
         """Rewrite the README of every entry with a folder, except ``skip``; returns how many."""
         from tfvp.database.readme import Readme
-        from tfvp.validate.steps import STEPS
+        from tfvp.validate.registry import STEPS
 
         writer = Readme(step_classes={**STEPS, **classes})
         rows = [e for e in self._entries(entries) if e["id"] not in skip]

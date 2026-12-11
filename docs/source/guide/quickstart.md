@@ -57,6 +57,13 @@ Search**), click **Search API** above the results and save the JSON. That
 file works as a query too, unchanged. `tfvp` uses its `query` part and
 ignores paging and sorting.
 
+A query can also name the entries themselves, when you want to validate a
+few structures rather than follow a search over time (section 10):
+
+```python
+mine = {"mine": attrs.rcsb_entry_container_identifiers.entry_id.in_(["5rvt", "6vsb", "7bv2"])}
+```
+
 ## 3. Search, in memory
 
 A `Database` without a file keeps everything in memory, which is a good way
@@ -201,6 +208,15 @@ anything and says how to set it:
 tfvp.database.definition.MissingDataRoot: This database has no data_root, the folder for downloads and
 validation results; give it one with tfvp.Database.open('/…/influenza.sqlite', data_root=...)
 ```
+
+`steps` names the validation steps; none runs unless named.
+`tfvp.steps.describe()` lists every step, and `tfvp.steps` groups them
+(`tfvp.steps.GEOMETRY`, `tfvp.steps.PHENIX`, ...). The steps here are
+open-source ones, so this works without any licensed software. Where you
+have Phenix, CCP-EM or CCP4, the licensed steps are recommended: they run
+the programs the task force used (`steps=tfvp.steps.PHENIX` with
+`tools={"phenix": "/path/to/phenix"}`), while the open-source steps give
+slightly different numbers (see [Validation steps](validation/index.md)).
 
 `search=False` works on the entries already found. `update` then works
 through them one by one: it downloads the chosen file types (no EM maps
@@ -362,6 +378,38 @@ db.update(start="beginning")
 Like any definition, a preset can be added to, for example
 `tfvp.Database("covid.sqlite", **presets.covid(), data_root="data")`, or
 changed by editing the dict before passing it.
+
+## 10. Validate a few entries
+
+To validate a handful of structures once, without keeping a database, query
+them by ID and keep the database in memory. Only the data root, with the
+downloaded files, the validation outputs and the READMEs, stays on disk:
+
+```python
+import tfvp
+from rcsbapi.search import search_attributes as attrs
+
+entry_id = attrs.rcsb_entry_container_identifiers.entry_id
+db = tfvp.Database(queries={"mine": entry_id.in_(["5rvt", "6vsb"])}, data_root="checks")
+db.update(start="beginning", download=True, validate=True, steps=tfvp.steps.GEOMETRY)
+db.metrics()
+```
+
+```text
+┌──────┬─────────────────────────────┬───────────────────────┬─────┐
+│ id   ┆ molprobity.molprobity_score ┆ clashscore.clashscore ┆ …   │
+╞══════╪═════════════════════════════╪═══════════════════════╪═════╡
+│ 5rvt ┆ 0.951938                    ┆ 1.888931              ┆ …   │
+│ 6vsb ┆ …                           ┆ …                     ┆ …   │
+└──────┴─────────────────────────────┴───────────────────────┴─────┘
+```
+
+`start="beginning"` searches without a date limit, so every entry named is
+found whenever it was released. For a single entry, use
+`entry_id == "5rvt"`. The same query works in a database file, next to
+others, to add particular structures to a collection. The comparisons
+between entries (`rmsd`, the reference sequences of `sequence`) only see
+the entries of the database, here the ones you named.
 
 ## Next steps
 

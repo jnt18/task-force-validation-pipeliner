@@ -10,7 +10,7 @@ definition::
     db = tfvp.Database("sars.sqlite", queries={"SARS-CoV-2": sars2})
     db.update(start="beginning")   # search only
     db = tfvp.Database.open("sars.sqlite", data_root="data")
-    db.update(download=True, validate=True)
+    db.update(download=True, validate=True, steps=tfvp.steps.GEOMETRY)
 
 Reopen it later with ``tfvp.Database.open("sars.sqlite")``. To change the
 definition, call ``tfvp.Database`` again with the full definition:
@@ -25,7 +25,7 @@ loop, so runs work in Jupyter notebooks as well as in scripts.
 """
 
 from tfvp.database.compare import CompareMixin
-from tfvp.database.definition import (ALL_STEPS, DEFAULT_ATTRIBUTES, DEFAULT_LAYOUT, NO_OPTIONS, DefinitionMixin,
+from tfvp.database.definition import (DEFAULT_ATTRIBUTES, DEFAULT_LAYOUT, NO_OPTIONS, DefinitionMixin,
                                       MissingDataRoot, SettingsChanged)
 from tfvp.database.files import FilesMixin
 from tfvp.database.protein_folders import ProteinFoldersMixin
@@ -36,7 +36,7 @@ from tfvp.database.search import SearchMixin
 from tfvp.database.validation import ValidationMixin
 from tfvp.database.website import WebsiteMixin
 
-__all__ = ["ALL_STEPS", "DEFAULT_ATTRIBUTES", "DEFAULT_LAYOUT", "NO_OPTIONS", "Database", "MissingDataRoot",
+__all__ = ["DEFAULT_ATTRIBUTES", "DEFAULT_LAYOUT", "NO_OPTIONS", "Database", "MissingDataRoot",
            "SettingsChanged"]
 
 

@@ -22,7 +22,7 @@ class ValidationMixin:
         """Step classes by name: built-in names first (in pipeline order), then custom classes."""
         from tfvp.validate.base import ValidationStep
         from tfvp.validate.licensed.base import LicensedStep
-        from tfvp.validate.steps import LICENSED, STEPS, check_names
+        from tfvp.validate.registry import LICENSED, STEPS, check_names
 
         BUILT_IN = {**STEPS, **LICENSED}
         resolved: dict[str, type] = {}
@@ -135,7 +135,7 @@ class ValidationMixin:
         from tfvp.validate.base import Entry, ValidationStep, find_structure_files, succeeded
         from tfvp.validate.licensed.base import LicensedStep
         from tfvp.validate.licensed.netnglyc import predict
-        from tfvp.validate.steps import LICENSED, STEPS
+        from tfvp.validate.registry import LICENSED, STEPS
 
         if steps:
             per_protein = {s: LICENSED[s] for s in steps if isinstance(s, str) and s in LICENSED
@@ -314,7 +314,7 @@ class ValidationMixin:
         """Step objects for a run, sharing one container per Docker-based tool."""
         from tfvp.database.readme import Readme
         from tfvp.validate.docker_service import ContainerService
-        from tfvp.validate.steps import CONTAINERS, STEPS
+        from tfvp.validate.registry import CONTAINERS, STEPS
 
         steps = {}
         for name, cls in classes.items():
@@ -397,7 +397,7 @@ class ValidationMixin:
             Counts: ``{"files", "results"}`` recorded.
         """
         from tfvp.validate.base import SUMMARY_NAME, succeeded
-        from tfvp.validate.steps import LICENSED, STEPS
+        from tfvp.validate.registry import LICENSED, STEPS
         STEPS = {**STEPS, **LICENSED}  # noqa: N806 - every built-in step
 
         counts = {"files": 0, "results": 0}

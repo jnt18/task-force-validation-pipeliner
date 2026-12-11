@@ -13,8 +13,8 @@ Failures guarded against:
 """
 
 
-from tfvp.validate.checkmymetal import metal_elements
-from tfvp.validate.phenix_replication.molprobity import _flipped_residues
+from tfvp.validate.geometry.checkmymetal import metal_elements
+from tfvp.validate.geometry.molprobity import _flipped_residues
 
 PDB = """\
 ATOM      1  N   ALA A   1      11.104   6.134  -6.504  1.00  0.00           N
@@ -43,8 +43,8 @@ def test_all_atom_steps_skip_ca_only_models(tmp_path):
     clashscores on models with one atom per residue. Example: a five-residue
     CA-only model is "not applicable" for clashscore and fine for CaBLAM."""
     from tfvp.validate.base import Entry
-    from tfvp.validate.phenix_replication.cablam import CablamStep
-    from tfvp.validate.phenix_replication.clashscore import ClashscoreStep
+    from tfvp.validate.geometry.cablam import CablamStep
+    from tfvp.validate.geometry.clashscore import ClashscoreStep
 
     lines = [f"ATOM  {i:5d}  CA  ALA A{i:4d}    {i * 3.8:8.3f}   0.000   0.000  1.00 10.00           C" for i in range(1, 6)]
     (tmp_path / "ca.pdb").write_text("\n".join(lines) + "\nEND\n")

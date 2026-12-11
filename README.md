@@ -19,10 +19,15 @@ for any query, any folder layout and any set of validation steps:
   protein or your own reference sequences, and stored with any other RCSB
   field you choose. A folder template such as `pdb/{protein}/{query}/{entry}`
   places every entry.
-* **Validation:** the task force's checks with open-source tools: xtriage,
-  MolProbity, clashscore, CaBLAM and Ramachandran charts (cctbx), PDB-REDO,
-  AUSPEX and Haruspex (Docker), model-map fit for cryo-EM (servalcat,
-  BioTEMPy) and CheckMyMetal. Your own steps plug in as Python classes.
+* **Validation:** the task force's checks, with the programs it used where
+  you have them: Phenix (xtriage, MolProbity, clashscore, CaBLAM,
+  Ramachandran charts), CCP-EM (cryo-EM model-map fit), CCP4 (Privateer)
+  and NetNGlyc, run from your installation. Each of these checks also has an
+  open-source implementation (cctbx, servalcat, BioTEMPy), to try `tfvp` out
+  or to work without licences; its numbers differ slightly, and the
+  documentation says by how much. PDB-REDO, AUSPEX and Haruspex (Docker) and
+  CheckMyMetal run as in the original. You choose every step by name, and
+  your own steps plug in as Python classes.
 * **Results:** everything is recorded in one SQLite file, read as polars
   DataFrames or with SQL, with a `README.md` per entry and the
   insidecorona.net table.
@@ -72,9 +77,31 @@ db = tfvp.Database("influenza.sqlite", queries={"H3N2": h3n2},
 db.update(start="2026-10-28", end="2026-11-25")   # search
 db.entries()                                      # what was found, as a polars DataFrame
 
-db = tfvp.Database.open("influenza.sqlite", data_root="data")
-db.update(search=False, download=True, validate=True, steps=["xtriage", "molprobity"])
+db = tfvp.Database.open("influenza.sqlite", data_root="data",
+                        tools={"phenix": "/Applications/phenix-1.21.2-5419"})
+db.check_tools()                                  # is Phenix set up? one trial run per step
+db.update(search=False, download=True, validate=True, steps=tfvp.steps.PHENIX)
 db.metrics()                                      # one row per entry, one column per number
+```
+
+No step runs unless you name it. `tfvp.steps.describe()` lists them all:
+the licensed steps (`phenix_molprobity`, `ccpem_em_map_fit`, ...),
+recommended where you have the programs, and the open-source steps
+(`molprobity`, `em_map_fit`, ...). `tfvp.steps` also groups them, by kind of
+check (`DATA`, `FIT`, `GEOMETRY`, `COMPARISONS`) and by software (`PHENIX`,
+`CCPEM`, `CCP4`, `LICENSED`, `OPEN_SOURCE`). The licensed steps run the
+original pipeline's command lines, which you can change per step; they have
+not yet been tested against current versions of the programs, so check
+yours with `db.check_tools()` first.
+
+To validate a few particular entries once, keep the database in memory and
+query them by ID:
+
+```python
+entry_id = attrs.rcsb_entry_container_identifiers.entry_id
+db = tfvp.Database(queries={"mine": entry_id.in_(["5rvt", "6vsb"])}, data_root="checks")
+db.update(start="beginning", download=True, validate=True, steps=tfvp.steps.GEOMETRY)
+db.metrics()
 ```
 
 The task force's own definitions are presets:

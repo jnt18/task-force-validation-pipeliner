@@ -219,7 +219,7 @@ def _csv(rows: list[dict]) -> str:
 
 
 def _identity(first: str, second: str) -> float | None:
-    from tfvp.validate.sequence import align_reference
+    from tfvp.validate.comparisons.sequence import align_reference
 
     return align_reference(second.upper(), [{"name": "", "sequence": first, "start": 1}]).get("identity")
 

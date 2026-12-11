@@ -14,7 +14,7 @@ from pathlib import Path
 
 from tfvp.tools import PACKAGES, Tool, run
 from tfvp.validate.base import Entry, ValidationStep
-from tfvp.validate.haruspex import find_map
+from tfvp.validate.data.haruspex import find_map
 
 
 class LicensedStep(ValidationStep):

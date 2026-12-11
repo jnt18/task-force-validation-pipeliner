@@ -16,7 +16,7 @@ import zipfile
 
 import pytest
 
-from tfvp.validate.pdb_redo import extract_flat
+from tfvp.validate.fit.pdb_redo import extract_flat
 
 AUSPEX_STDOUT = """\
 _______________________________________________________________________________
@@ -110,7 +110,7 @@ def test_auspex_parse_report():
     Protects against README numbers that do not match AUSPEX's tables. Example:
     two ice-ring rows give scores 0.01 and 0.04; two NEMO rows give a count of 2,
     and NEMO indices such as ``12-3`` are not read as resolution ranges."""
-    from tfvp.validate.auspex import parse_report
+    from tfvp.validate.data.auspex import parse_report
 
     report = parse_report(AUSPEX_STDOUT)
     assert report["ice_ring_score_type"] == "helcaraxe"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from tfvp.database.definition import ALL_STEPS
+from tfvp.steps import ALL as ALL_STEPS
 from tfvp.rcsb import DEPOSITED_METRICS
 
 
@@ -79,7 +79,8 @@ class ResultsMixin:
         """What is done and what is left, per validation step.
 
         Args:
-            steps: Built-in step names and/or ``ValidationStep`` subclasses.
+            steps: Step names and/or ``ValidationStep`` subclasses (default:
+                every built-in step, ``tfvp.steps.ALL``).
 
         Returns:
             A polars DataFrame with one row per step and columns ``done``,
@@ -128,7 +129,7 @@ class ResultsMixin:
         """
         import polars as pl
 
-        from tfvp.validate.steps import LICENSED, STEPS
+        from tfvp.validate.registry import LICENSED, STEPS
 
         self._update_metric_definitions()
         stored = [(r["step"], r["name"]) for r in self.store.db.execute(
@@ -156,7 +157,7 @@ class ResultsMixin:
 
     def _update_metric_definitions(self) -> None:
         """Recompute stored numbers from results when the built-in steps' metric definitions changed."""
-        from tfvp.validate.steps import LICENSED, STEPS
+        from tfvp.validate.registry import LICENSED, STEPS
 
         STEPS = {**STEPS, **LICENSED}
         definitions = {name: sorted(cls.metrics) for name, cls in STEPS.items() if cls.metrics}

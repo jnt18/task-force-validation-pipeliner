@@ -18,7 +18,7 @@ Failures guarded against:
 
 import pytest
 
-from tfvp.validate import em_map_fit as eb
+from tfvp.validate.fit import em_map_fit as eb
 
 FSC_DAT = """\
 # FC from model.cif
@@ -97,7 +97,7 @@ def test_representative_positions_include_nucleotides_and_ligands(tmp_path):
     Protects against RNA and ligands being left out of the SMOC Z-scores, which
     made RNA-only models report no outliers at all. Example: a uridine is placed
     at its C1' (the last of P/C3'/C1'), a two-atom ligand at its midpoint."""
-    from tfvp.validate.em_map_fit import ca_positions
+    from tfvp.validate.fit.em_map_fit import ca_positions
 
     model = tmp_path / "m.pdb"
     model.write_text(
@@ -119,7 +119,7 @@ def test_em_resolution_skips_mmcif_null_values(tmp_path):
     Protects against ``float('.')`` stopping the step for mmCIF-only EM entries,
     whose ``_refine.ls_d_res_high`` is ``.``. Example: the EM reconstruction's
     3.1 Å is used; with ``?`` there too, the EMDB header is the fallback."""
-    from tfvp.validate.em_map_fit import EMMapFitStep
+    from tfvp.validate.fit.em_map_fit import EMMapFitStep
 
     model = tmp_path / "m.cif"
     model.write_text("data_m\n_refine.ls_d_res_high .\n_em_3d_reconstruction.resolution 3.1\n")

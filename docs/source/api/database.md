@@ -11,8 +11,6 @@
 
 .. autoexception:: tfvp.SettingsChanged
 
-.. autodata:: tfvp.database.ALL_STEPS
-
 .. autodata:: tfvp.database.DEFAULT_ATTRIBUTES
 
 .. autodata:: tfvp.database.DEFAULT_LAYOUT

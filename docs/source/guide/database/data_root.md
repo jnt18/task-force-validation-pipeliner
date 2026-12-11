@@ -7,7 +7,7 @@ database is defined, or later, before the first download:
 
 ```python
 db = tfvp.Database.open("influenza.sqlite", data_root="data")
-db.update(search=False, download=True, validate=True)
+db.update(search=False, download=True, validate=True, steps=["molprobity"])
 ```
 
 It is stored in the database (relative to the database file), so later

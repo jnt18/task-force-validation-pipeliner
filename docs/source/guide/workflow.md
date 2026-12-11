@@ -20,7 +20,8 @@ downloading anything:
 ```python
 db.update(start="beginning")                            # search everything
 db.entries()                                            # what was found, and where it would go
-db.update(search=False, download=True, validate=True)   # download and validate it
+db.update(search=False, download=True, validate=True,   # download and validate it
+          steps=["phenix_molprobity", "phenix_cablam"])
 ```
 
 Downloading and validating need a [data root](database/data_root.md). Progress bars

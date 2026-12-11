@@ -30,7 +30,10 @@ queries = {
     `(lineage == "SARS-CoV") & ~(lineage == "SARS-CoV-2")` or
     `(lineage == "H3N2") & (attrs.rcsb_entry_info.resolution_combined <= 3.0)`.
     Put each comparison in brackets when combining them: `&` binds more
-    tightly than `==`;
+    tightly than `==`. To name particular entries:
+    `attrs.rcsb_entry_container_identifiers.entry_id.in_(["5rvt", "6vsb"])`
+    (searched with `update(start="beginning")`; see the
+    [quickstart](../quickstart.md), section 10);
   - the JSON from rcsb.org: build the search under **Advanced Search**,
     click **Search API** above the results and save it. The file's path, its
     text or the parsed dict all work.

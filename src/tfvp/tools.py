@@ -1,13 +1,14 @@
 """Licensed programs on your computer, for the licensed validation steps.
 
 The original task force pipeline ran Phenix, CCP-EM, CCP4 and NetNGlyc, which
-each user has to obtain and license. ``tfvp`` reproduces their validations
-with open-source programs by default (steps such as ``molprobity``); a
-licensed step (``phenix_molprobity``) runs the licensed program instead, and
-only if the database was given it::
+each user has to obtain and license. A licensed step (``phenix_molprobity``)
+runs the licensed program from the database's ``tools``; it is recommended
+where you have the program. ``tfvp`` also redoes these checks with
+open-source programs (steps such as ``molprobity``), whose numbers differ
+slightly::
 
     db = tfvp.Database("covid.sqlite", ..., tools={"phenix": "/Applications/phenix-1.21.2-5419"})
-    db.update(validate=True, steps=tfvp.validate.steps.PHENIX)
+    db.update(validate=True, steps=tfvp.steps.PHENIX)
 
 A licensed step never falls back to an open-source program: if its program
 is missing it is skipped (with the reason), and if the program fails the

@@ -16,10 +16,12 @@ Failures guarded against:
 - **The wrong input file:** structure factors (``-sf.cif``) taken for the
   model, extensions in upper case missed.
 - **Metrics that are not numbers:** text, lists or booleans stored as
-  values, or a result without the value crashing the run.
+  values, or a result without the value crashing the run.- **Steps nobody chose:** validation running without named steps, or a
+  step missing from the lists in ``tfvp.steps``.
 """
 
 
+import pytest
 from fakes import Score, make_entry
 
 from tfvp.validate.base import Entry, Metric, ValidationStep, find_structure_files
@@ -106,10 +108,10 @@ def test_methods_decide_which_steps_apply(tmp_path):
     instead of "not applicable") and against joint X-ray/neutron or MicroED
     entries being skipped. Example: ``"NEUTRON DIFFRACTION; X-RAY DIFFRACTION"``
     gets xtriage, AUSPEX and PDB-REDO; ``"SOLUTION NMR"`` gets none of them."""
-    from tfvp.validate.auspex import AuspexStep
+    from tfvp.validate.data.auspex import AuspexStep
     from tfvp.validate.base import Entry
-    from tfvp.validate.pdb_redo import PDBRedoStep
-    from tfvp.validate.phenix_replication.xtriage import XtriageStep
+    from tfvp.validate.fit.pdb_redo import PDBRedoStep
+    from tfvp.validate.data.xtriage import XtriageStep
 
     def entry(method):
         return Entry("1abc", tmp_path, exp_method=method, files={"mtz": tmp_path / "x.mtz"})
@@ -148,8 +150,44 @@ def test_metrics_of_incomplete_results_are_none():
     Protects against one odd result aborting a run while metrics are stored.
     Example: AUSPEX ice-ring scores without a number give no
     ``ice_ring_score_max``."""
-    from tfvp.validate.auspex import AuspexStep
+    from tfvp.validate.data.auspex import AuspexStep
 
     values = {name: spec.value(name, {"ice_ring_scores": [{"score": None, "resolution": "3-4"}]})
               for name, spec in AuspexStep.metrics.items()}
     assert values == {"ice_ring_score_max": None, "nemo_count": None}
+
+
+def test_step_lists_match_the_registered_steps():
+    """Every registered step is in exactly one kind list and in ``describe()``; NetNGlyc (per protein) is in none.
+
+    Protects against a new step missing from the lists users choose from.
+    Example: adding a step to the registry without adding it to
+    ``tfvp.steps`` fails here."""
+    from tfvp import steps
+
+    steps._check()
+
+
+def test_steps_are_named_lists_and_none_run_unless_chosen(setup):
+    """``tfvp.steps`` lists every step by kind and by software, and ``update`` validates only the steps named.
+
+    Protects against steps running that the user did not choose, and step
+    lists that miss or repeat a step. Example: ``update(validate=True)``
+    without ``steps`` raises and says where the lists are; ``OPEN_SOURCE`` is
+    ``DATA + FIT + GEOMETRY + COMPARISONS``; ``describe()`` has one row per
+    step, ``molprobity``'s counterpart being ``phenix_molprobity``."""
+    from tfvp import steps
+
+    assert set(steps.ALL) == set(steps.OPEN_SOURCE) | set(steps.LICENSED)
+    assert not set(steps.OPEN_SOURCE) & set(steps.LICENSED) and "netnglyc" not in steps.ALL
+    table = steps.describe()
+    assert table["step"].to_list() == list(steps.ALL)
+    row = table.filter(table["step"] == "molprobity").row(0, named=True)
+    assert (row["kind"], row["software"], row["counterpart"]) == ("geometry", "open source", "phenix_molprobity")
+    assert table.filter(table["step"] == "ccpem_em_map_fit").row(0, named=True)["software"] == "CCP-EM"
+    make, rcsb, _, _ = setup
+    rcsb.add("1abc", "2026-01-10")
+    db = make()
+    with pytest.raises(ValueError, match="Name the validation steps to run.*tfvp.steps.describe"):
+        db.update("beginning", "2026-01-31", validate=True)
+    assert db.update("beginning", "2026-01-31")["select"]["entries"] == 1  # searching needs no steps

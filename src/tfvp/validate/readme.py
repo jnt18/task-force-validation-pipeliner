@@ -261,7 +261,7 @@ def _validation_links(entry, done) -> list[str]:
 def _maps(entry, links) -> str:
     if not entry.is_em:
         return ""
-    from tfvp.validate.haruspex import find_map
+    from tfvp.validate.data.haruspex import find_map
 
     primary = find_map(entry.path)
     if primary is None:
@@ -458,7 +458,7 @@ def _rmsd(entry, rmsd) -> str:
 
 def _licensed(entry, done) -> str:
     """Results of licensed programs, per program, with the version and the commands as run."""
-    from tfvp.validate.steps import LICENSED
+    from tfvp.validate.registry import LICENSED
 
     groups: dict[str, list[str]] = {}
     for name, data in done.items():

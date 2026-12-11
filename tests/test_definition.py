@@ -82,7 +82,7 @@ def test_database_in_memory_runs_and_can_be_saved(setup, tmp_path):
     rcsb.add("1abc", "2026-01-10")
     db = make(database=None, attributes=DESCRIPTION)
     assert db.database_path is None and db.config()["database_path"] is None
-    db.update(start="beginning", end="2026-02-01", download=True, validate=True)
+    db.update(start="beginning", end="2026-02-01", download=True, validate=True, steps=["fake", "needs_pdb"])
     assert db.entries()["id"].to_list() == ["1abc"]
     saved = db.save(tmp_path / "copy" / "saved.sqlite")
     with pytest.raises(FileExistsError):

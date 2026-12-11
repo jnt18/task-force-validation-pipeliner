@@ -42,6 +42,7 @@ python_use_unqualified_type_names = True
 add_module_names = False
 autodoc_member_order = "bysource"
 myst_enable_extensions = ["colon_fence"]
+myst_heading_anchors = 3  # links to sections, e.g. index.md#commands
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),

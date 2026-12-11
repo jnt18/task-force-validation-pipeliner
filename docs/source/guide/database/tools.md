@@ -1,7 +1,7 @@
 # Licensed programs (`tools`)
 
 `tools` tells a database where licensed programs are installed on this
-computer, for the [licensed validation steps](../validation/licensed.md)
+computer, for the [licensed validation steps](../validation/licensed/index.md)
 (`phenix_molprobity`, ...). Without it, only the open-source steps run, and a
 licensed step is skipped with the reason instead of being replaced by its
 open-source counterpart.
@@ -24,11 +24,11 @@ db = tfvp.Database("covid.sqlite", queries=..., data_root="data",
   result.
 - **Commands** replace a step's default command lines, which are those of
   the original task force pipeline; see
-  [Licensed software](../validation/licensed.md) (section "Commands").
+  [Licensed software](../validation/licensed/index.md) (section "Commands").
 
 `db.check_tools()` checks the folder, the version and the programs, and
 runs each licensed step once on a copy of an entry; see
-[Licensed software](../validation/licensed.md).
+[Licensed software](../validation/licensed/index.md).
 
 ## Like the data root, the path belongs to the computer
 

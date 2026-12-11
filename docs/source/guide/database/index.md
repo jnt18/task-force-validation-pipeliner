@@ -9,7 +9,7 @@ import tfvp
 
 db = tfvp.Database("influenza.sqlite", queries=queries, attributes=attributes,
                    layout="pdb/{protein}/{query}/{entry}", data_root="data")
-db.update(start="beginning", download=True, validate=True)
+db.update(start="beginning", download=True, validate=True, steps=tfvp.steps.GEOMETRY)
 ```
 
 The arguments are stored in the database file, so later sessions only need
