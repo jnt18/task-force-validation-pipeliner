@@ -1,6 +1,6 @@
 # `tfvp.steps`
 
-The names of the validation steps, as lists to choose from; see [Choosing the steps](../guide/validation/index.md).
+The names of the validation steps, as lists to choose from; see [Choosing the steps](../validation/index.md).
 
 ```{eval-rst}
 .. automodule:: tfvp.steps

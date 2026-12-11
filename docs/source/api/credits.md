@@ -35,8 +35,8 @@ The reference sequences in `tfvp/fasta/` are the task force's (see
 Phenix, CCP-EM and the legacy `reduce`/`probe` programs, which the task
 force ran, are not used by the default steps: their validations are
 reproduced with the programs above (see the
-[validation steps](../guide/validation/index.md)) [7] [26]. The optional
-[licensed steps](../guide/validation/licensed/index.md) (`phenix_*`, `ccpem_*`,
+[validation steps](../validation/index.md)) [7] [26]. The optional
+[licensed steps](../validation/licensed/index.md) (`phenix_*`, `ccpem_*`,
 `ccp4_*`, NetNGlyc) run programs that you install and license yourself;
 `tfvp` does not distribute them. READMEs credit them where their results
 are shown: Phenix (Liebschner et al. (2019) Acta Cryst. D75, 861–877),

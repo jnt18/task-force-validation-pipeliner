@@ -8,13 +8,13 @@ Validate every PDB entry that matches your RCSB searches, and keep the results u
 validation pipeline and its website. ``tfvp`` turns that pipeline into a Python package that
 works for any organism, any folder layout and any set of validation steps.
 
-Start with the :doc:`guide/installation` and the :doc:`guide/quickstart`. The rest of the user
-guide explains :doc:`each argument of tfvp.Database <guide/database/index>`, the
-:doc:`search-download-validate workflow <guide/workflow>`, the
-:doc:`validation steps <guide/validation/index>` and the :doc:`results <guide/results/index>`.
-The :doc:`api/index` lists every class and function, and :doc:`api/internals` explains how
-``tfvp`` works, for contributors; :doc:`api/credits` lists the software and data ``tfvp`` uses,
-with their licences and what to cite.
+Start with the :doc:`guide/installation` and the :doc:`guide/quickstart`. The user guide also
+explains the :doc:`search-download-validate workflow <guide/workflow>` and the
+:doc:`results <guide/results/index>`. :doc:`Database <database/index>` explains each argument of
+``tfvp.Database``, and :doc:`Validation <validation/index>` each validation step: which to
+choose, the licensed programs and their open-source counterparts. The :doc:`api/index` lists every
+class and function, and :doc:`api/internals` explains how ``tfvp`` works, for contributors;
+:doc:`api/credits` lists the software and data ``tfvp`` uses, with their licences and what to cite.
 
 .. toctree::
    :caption: User guide
@@ -22,10 +22,20 @@ with their licences and what to cite.
 
    guide/installation
    guide/quickstart
-   guide/database/index
    guide/workflow
-   guide/validation/index
    guide/results/index
+
+.. toctree::
+   :caption: Database
+   :maxdepth: 2
+
+   database/index
+
+.. toctree::
+   :caption: Validation
+   :maxdepth: 2
+
+   validation/index
 
 .. toctree::
    :caption: Reference

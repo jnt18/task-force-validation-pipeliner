@@ -6,7 +6,7 @@ SARS-CoV-2: it searches them, names their proteins, downloads and validates
 them, and runs again a week later. The same steps work for any organism or
 any other RCSB search, in a script or in a Jupyter notebook. The last
 section shows the task force's ready-made definitions (presets); the
-[user guide](database/index.md) explains each step in more detail and how
+[user guide](../database/index.md) explains each step in more detail and how
 to extend `tfvp`.
 
 ## 1. Install
@@ -216,7 +216,7 @@ open-source ones, so this works without any licensed software. Where you
 have Phenix, CCP-EM or CCP4, the licensed steps are recommended: they run
 the programs the task force used (`steps=tfvp.steps.PHENIX` with
 `tools={"phenix": "/path/to/phenix"}`), while the open-source steps give
-slightly different numbers (see [Validation steps](validation/index.md)).
+slightly different numbers (see [Validation steps](../validation/index.md)).
 
 `search=False` works on the entries already found. `update` then works
 through them one by one: it downloads the chosen file types (no EM maps
@@ -279,7 +279,7 @@ db.metrics(["deposited.resolution", "xtriage.d_min", "cablam.outliers_percent", 
 A metric is named `step.metric`, or just `metric` where only one step has it
 (`clashscore` alone is ambiguous: MolProbity reports one too).
 `db.metrics()` gives all of them. Each step's `metrics` says what the
-numbers are and which direction is better (see [](validation/index.md)). The
+numbers are and which direction is better (see [](../validation/index.md)). The
 resolution and R values as deposited are the metrics of the step
 `deposited`.
 
@@ -413,15 +413,15 @@ the entries of the database, here the ones you named.
 
 ## Next steps
 
-The [user guide](database/index.md) goes further:
+The [user guide](../database/index.md) goes further:
 
 - **Changing the definition** (adding a query or an attribute, moving the
-  folders): [Changing the definition](database/accept_changes.md).
+  folders): [Changing the definition](../database/accept_changes.md).
 - **Your own attributes**, such as a category computed from other
-  attributes: [Attributes](database/attributes.md).
-- **Your own validation steps:** [Your own steps](validation/own_steps.md).
+  attributes: [Attributes](../database/attributes.md).
+- **Your own validation steps:** [Your own steps](../validation/own_steps.md).
 - **What each validation step checks**, with its sources:
-  [Validation steps](validation/index.md).
+  [Validation steps](../validation/index.md).
 - **Keeping only the numbers** (deleting input files after validation),
   resuming and redoing runs: [Search, download, validate](workflow.md).
 - **Reading the results** with SQL or pandas, weekly reports, the protein

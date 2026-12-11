@@ -1,7 +1,7 @@
 # Reading the results
 
 Everything a database knows is in its file (see
-[The database file](../database/database_path.md)); these methods read it as polars
+[The database file](../../database/database_path.md)); these methods read it as polars
 DataFrames:
 
 ```python
@@ -17,7 +17,7 @@ db.config()    # the definition: database_path, data_root, queries, attributes, 
   has it (`clashscore` alone is ambiguous: MolProbity reports one too). The
   resolution and R values as deposited are the step `deposited`. What each
   number is and which direction is better is in each step's `metrics` (see
-  [Validation steps](../validation/index.md)).
+  [Validation steps](../../validation/index.md)).
 - **Superseded entries** are left out of these views; they stay in the
   tables.
 - **Entry folders** hold each entry's `README.md` and every tool's output in
@@ -49,7 +49,7 @@ db.sql("SELECT en.entry_id, g.value AS gene FROM entity en, json_each(en.gene) g
 ## Structure comparisons
 
 The `rmsd` step stores the lowest RMSD of each pair of entries in a folder
-(see [Validation steps](../validation/index.md)):
+(see [Validation steps](../../validation/index.md)):
 
 ```python
 db.rmsd("pdb/Neuraminidase/H1N1")           # one row per pair: entry_1, chain_1, entry_2, chain_2, rmsd, aligned_atoms
