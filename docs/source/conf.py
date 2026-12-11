@@ -9,6 +9,8 @@ import os
 sys.path.insert(0, os.path.abspath("../../src"))
 # The test modules are documented too (Reference > Tests); they import their fakes from tests/.
 sys.path.insert(0, os.path.abspath("../../tests"))
+# Local extensions: autolink_code links in-text code to the API reference.
+sys.path.insert(0, os.path.abspath("_ext"))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -28,6 +30,7 @@ extensions = [
     "myst_parser",
     "sphinx_copybutton",
     "sphinx_autodoc_typehints",
+    "autolink_code",
 ]
 
 # The docs are built without installing the package's dependencies (cctbx needs wxPython, which
