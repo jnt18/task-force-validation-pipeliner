@@ -46,7 +46,7 @@ from tfvp.validate.registry import LICENSED, STEPS, check_names
 ORIGINAL = Path(__file__).parent / "data" / "phenix_5rvt"
 CCPEM_REPORT = Path(__file__).parent / "data" / "ccpem_6vsb" / "global_report.txt"
 NETNGLYC_OUTPUT = Path(__file__).parent / "data" / "NetNGlyc_surface_glycoprotein"
-STEPS_RUN = dict(search=False, download=False, validate=True, steps=PHENIX, readme=False)
+STEPS_RUN = dict(steps=PHENIX, readme=False)
 
 
 def fake_phenix(folder: Path, version: str = "1.19.2", fail: tuple = ()) -> Path:
@@ -84,7 +84,7 @@ def phenix_db(setup, tmp_path):
     rcsb.add("5rvt", "2026-01-10")
     phenix = fake_phenix(tmp_path / "phenix")
     db = make(tools={"phenix": str(phenix)})
-    db.update("beginning", "2026-01-31", file_types=FILES, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     (root / "q/5rvt/5rvt.mtz").write_text("")
     return db, root, phenix
 
@@ -135,7 +135,7 @@ def test_phenix_steps_run_the_tool_and_record_what_made_their_numbers(phenix_db)
     1.19.2-4158 with ``phenix.molprobity <model>``; the open-source
     ``molprobity`` did not run."""
     db, root, phenix = phenix_db
-    counts = db.update(**STEPS_RUN)
+    counts = db.validate(**STEPS_RUN)
     assert counts["errors"] == 0
     results = db.store.validations("5rvt")
     assert set(results) == set(PHENIX) and "molprobity" not in results
@@ -147,7 +147,7 @@ def test_phenix_steps_run_the_tool_and_record_what_made_their_numbers(phenix_db)
     assert molprobity["provenance"]["run"] == [f"phenix.molprobity {(root / 'q/5rvt/5rvt.pdb').resolve()}"]
     metrics = db.metrics(["phenix_molprobity.clashscore", "phenix_cablam.outliers_percent", "phenix_xtriage.d_min"])
     assert metrics.row(0)[1:] == (1.89, 0.6, pytest.approx(1.26001))
-    assert db.update(**STEPS_RUN)["validated"] == 0  # done, nothing to redo
+    assert db.validate(**STEPS_RUN)["validated"] == 0  # done, nothing to redo
 
 
 def test_licensed_steps_never_fall_back_to_open_source(setup, tmp_path, capsys):
@@ -160,8 +160,8 @@ def test_licensed_steps_never_fall_back_to_open_source(setup, tmp_path, capsys):
     make, rcsb, _, root = setup
     rcsb.add("5rvt", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, download=True)
-    db.update(search=False, validate=True, steps=["phenix_molprobity"], readme=False)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    db.validate(steps=["phenix_molprobity"], readme=False)
     assert "never replaced by the open-source step" in capsys.readouterr().out
     assert db.store.validations("5rvt") == {}
     status = db.status(["phenix_molprobity"]).row(0, named=True)
@@ -169,7 +169,7 @@ def test_licensed_steps_never_fall_back_to_open_source(setup, tmp_path, capsys):
 
     broken = fake_phenix(tmp_path / "broken", fail=("phenix.molprobity",))
     db = make(tools={"phenix": str(broken)})
-    db.update(search=False, validate=True, steps=["phenix_molprobity"], readme=False)
+    db.validate(steps=["phenix_molprobity"], readme=False)
     record = db.store.validations("5rvt")["phenix_molprobity"]
     assert record["status"].startswith("error: phenix.molprobity exited with code 1")
     assert set(db.store.validations("5rvt")) == {"phenix_molprobity"}
@@ -184,14 +184,14 @@ def test_custom_commands_run_and_changing_them_redoes_the_step(phenix_db):
     keep_hydrogens=True > clashscore.txt`` is run as given; changing it needs
     ``accept_changes=True`` and reruns only ``phenix_clashscore``."""
     db, root, phenix = phenix_db
-    db.update(**STEPS_RUN)
+    db.validate(**STEPS_RUN)
     custom = "phenix.clashscore {model} keep_hydrogens=True > clashscore.txt"
     with pytest.raises(SettingsChanged, match="commands of tool 'phenix' changed"):
         Database.open(db.database_path, tools={"phenix": Tool(str(phenix), commands={"phenix_clashscore": custom})})
     db = Database.open(db.database_path, tools={"phenix": Tool(str(phenix), commands={"phenix_clashscore": custom})},
                        accept_changes=True)
     (phenix / "calls.log").write_text("")
-    counts = db.update(**STEPS_RUN)
+    counts = db.validate(**STEPS_RUN)
     assert counts["validated"] == 1
     calls = (phenix / "calls.log").read_text().splitlines()
     assert [c.split()[0] for c in calls] == ["phenix.clashscore"] and calls[0].endswith("keep_hydrogens=True")
@@ -210,18 +210,18 @@ def test_tools_keep_their_version_and_commands_when_moved(phenix_db, tmp_path):
     raises SettingsChanged, and with ``accept_changes`` every Phenix step is
     redone."""
     db, root, phenix = phenix_db
-    db.update(**STEPS_RUN)
+    db.validate(**STEPS_RUN)
     db.close()
     moved = fake_phenix(tmp_path / "elsewhere")
     reopened = Database.open(root / "db.sqlite", tools={"phenix": str(moved)})
     assert reopened.tools["phenix"].path == str(moved.resolve()) and reopened.tools["phenix"].version == "1.19.2-4158"
-    assert reopened.update(**STEPS_RUN)["validated"] == 0
+    assert reopened.validate(**STEPS_RUN)["validated"] == 0
     reopened.close()
     newer = fake_phenix(tmp_path / "newer", version="1.21.2")
     with pytest.raises(SettingsChanged, match="from version 1.19.2-4158 to 1.21.2-4158"):
         Database.open(root / "db.sqlite", tools={"phenix": str(newer)})
     db = Database.open(root / "db.sqlite", tools={"phenix": str(newer)}, accept_changes=True)
-    assert db.update(**STEPS_RUN)["validated"] == 1
+    assert db.validate(**STEPS_RUN)["validated"] == 1
     assert db.store.validations("5rvt")["phenix_molprobity"]["result"]["provenance"]["version"] == "1.21.2-4158"
     assert db.config()["tools"]["phenix"].version == "1.21.2-4158"
 
@@ -252,7 +252,7 @@ def test_readme_labels_licensed_results_with_program_and_commands(phenix_db):
     from tfvp.validate.registry import STEPS as OPEN_SOURCE
 
     db, root, _ = phenix_db
-    db.update(**STEPS_RUN)
+    db.validate(**STEPS_RUN)
     Readme({**OPEN_SOURCE, **LICENSED}, check_links=False).write(db, db._entries(["5rvt"])[0])
     text = (root / "q/5rvt/README.md").read_text()
     section = text[text.index("## Results from licensed software"):]
@@ -327,7 +327,7 @@ def test_check_tools_covers_open_source_steps_and_unconfigured_packages(setup):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     rows = _by_check(db.check_tools(["fake", NeedsToolStep, "phenix_molprobity"]))
     assert rows[("needs_tool", "requirements")] == {"step": "needs_tool", "program": "open source",
                                                     "check": "requirements", "ok": False,
@@ -407,9 +407,9 @@ def test_ccpem_step_writes_a_job_and_reads_its_report(setup, tmp_path, monkeypat
     rcsb.add("5rvt", "2026-01-10")
     ccpem = fake_programs(tmp_path / "ccpem", PIPELINER)
     db = make(tools={"ccpem": Tool(str(ccpem), version="1.6.1")})
-    db.update("beginning", "2026-01-31", file_types=FILES, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     (root / "q/6vsb/emd_1234.map").write_bytes(b"")
-    db.update(search=False, validate=True, steps=CCPEM, readme=False)
+    db.validate(steps=CCPEM, readme=False)
     record = db.store.validations("6vsb")["ccpem_em_map_fit"]
     assert record["status"] == "done" and record["result"]["fsc_avg"] == 0.4248
     assert record["result"]["provenance"]["run"] == ["pipeliner --new_project", "pipeliner --run_job job.star"]
@@ -437,13 +437,13 @@ def test_privateer_runs_on_entries_with_data_and_sugars(setup, tmp_path):
     db = Database.open(db.database_path, tools={"ccp4": Tool(str(ccp4), version="9.0")})
     for entry in db._entries():
         (root / entry["path"] / f"{entry['id']}.mtz").write_text("")
-    db.update(search=False, validate=True, steps=CCP4, readme=False)
+    db.validate(steps=CCP4, readme=False)
     result = db.store.validations("1abc")["ccp4_privateer"]["result"]
     assert (result["issues"], result["higher_energy_conformations"], result["wrong_configuration"]) == (3, 2, 1)
     assert result["provenance"]["run"][0].startswith("privateer -pdbin ") and "-mtzin" in result["provenance"]["run"][0]
     assert db.store.validations("2abc")["ccp4_privateer"]["status"] == "not_applicable: no sugars in the model"
     with pytest.raises(ValueError, match="write_protein_folders"):
-        db.update(search=False, validate=True, steps=["netnglyc"])
+        db.validate(steps=["netnglyc"])
 
 
 def test_netnglyc_predictions_are_listed_in_protein_folders(setup, tmp_path, monkeypatch):
@@ -464,7 +464,7 @@ def test_netnglyc_predictions_are_listed_in_protein_folders(setup, tmp_path, mon
     chain = [(GLYCOPROTEIN, {"A": range(1, 21)})]
     db, root = database(setup, {"1abc": (chain, 0.0)}, {"1abc": "x"}, layout="pdb/{protein}/{query}/{entry}",
                         protein=FastaMatch([tmp_path / "VirusA.fasta"]))
-    db.update(search=False, validate=True, steps=["sequence"], readme=False)
+    db.validate(steps=["sequence"], readme=False)
     netnglyc = fake_programs(tmp_path / "netnglyc", {"netNglyc": f"print(open({str(NETNGLYC_OUTPUT)!r}).read())"})
     db.tools["netnglyc"] = Tool(str(netnglyc), "1.0d")
     db.write_protein_folders()

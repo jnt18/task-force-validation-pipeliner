@@ -83,6 +83,7 @@ class RmsdStep(ValidationStep):
     """
 
     name = "rmsd"
+    file_types = ("cif",)
     metrics = {
         "rmsd_min": Metric("Lowest Cα/P RMSD to another entry in the folder", unit="Å"),
         "rmsd_median": Metric("Median Cα/P RMSD to the other entries in the folder", unit="Å"),

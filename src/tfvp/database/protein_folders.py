@@ -90,8 +90,8 @@ class ProteinFoldersMixin:
         folders that exist in the data root are written. Reference sequences
         come from the attribute (``FastaMatch`` or ``UniProtMatch``), the
         glycans modelled in each structure from the ``sequence`` step.
-        ``update()`` writes the folders of the entries it validated (all of
-        them with ``readme="all"``).
+        ``validate`` and ``update`` write the folders of the entries they
+        validated, ``write_readmes`` all of them.
 
         Args:
             by: The attribute the folders are named after.

@@ -28,7 +28,7 @@ class ResolutionCheck(ValidationStep):
     def summarize(self, entry, result):   # stored in validation_summary.json and the database
         return {"resolution": result}
 
-db.update(search=False, validate=True, steps=[*tfvp.steps.GEOMETRY, ResolutionCheck])
+db.validate(steps=[*tfvp.steps.GEOMETRY, ResolutionCheck])
 db.metrics(["resolution_check.resolution"])
 ```
 

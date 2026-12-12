@@ -16,8 +16,8 @@ db.write_protein_folders()        # every folder the layout names after "protein
 db.write_protein_folders(by="gene", folders=["pdb/HA"])
 ```
 
-`update()` does it for the folders of the entries it validated (all of them
-with `readme="all"`), if the database has a `protein` attribute and the
+`validate()` and `update()` do it for the folders of the entries they
+validated (`write_readmes()` for all of them), if the database has a `protein` attribute and the
 layout a `{protein}` folder, such as `pdb/{protein}/{query}/{entry}`. Only
 folders that exist in the data root are written.
 

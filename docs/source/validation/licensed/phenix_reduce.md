@@ -24,7 +24,7 @@ db.check_tools(["phenix_reduce"])     # finds the programs, runs it once on a co
 ```
 
 ```python
-db.update(validate=True, steps=["phenix_reduce"])
+db.validate(steps=["phenix_reduce"])
 ```
 
 ## Checking the command against your version

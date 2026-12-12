@@ -25,7 +25,7 @@ db.check_tools(["phenix_charts"])     # finds the programs, runs it once on a co
 ```
 
 ```python
-db.update(validate=True, steps=["phenix_charts"])
+db.validate(steps=["phenix_charts"])
 ```
 
 ## Checking the command against your version

@@ -25,6 +25,7 @@ class XtriageStep(ValidationStep):
     """Choose the observed data and run the xtriage analysis."""
 
     name = "xtriage"
+    file_types = ("mtz",)
     version = 2  # 2: refinement resolution recorded next to the data's extent
     metrics = {
         "d_min": Metric("Resolution", better="lower", unit="Å"),

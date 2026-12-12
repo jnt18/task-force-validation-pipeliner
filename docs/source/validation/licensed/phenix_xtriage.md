@@ -24,7 +24,7 @@ db.check_tools(["phenix_xtriage"])     # finds the programs, runs it once on a c
 ```
 
 ```python
-db.update(validate=True, steps=["phenix_xtriage"])
+db.validate(steps=["phenix_xtriage"])
 ```
 
 ## Checking the command against your version

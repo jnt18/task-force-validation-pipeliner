@@ -24,7 +24,7 @@ db.check_tools(["phenix_molprobity"])     # finds the programs, runs it once on 
 ```
 
 ```python
-db.update(validate=True, steps=["phenix_molprobity"])
+db.validate(steps=["phenix_molprobity"])
 ```
 
 ## Checking the command against your version

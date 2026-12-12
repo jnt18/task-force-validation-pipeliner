@@ -58,6 +58,7 @@ class HaruspexStep(ValidationStep):
     """
 
     name = "haruspex"
+    file_types = ("em_map",)
 
     @classmethod
     def missing_requirements(cls) -> str | None:

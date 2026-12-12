@@ -60,6 +60,7 @@ class EMMapFitStep(ValidationStep):
     """
 
     name = "em_map_fit"
+    file_types = ("cif", "pdb", "em_map")
     metrics = {
         "resolution": Metric("Resolution used", better="lower", unit="Å"),
         "fsc_avg": Metric("FSCavg (model vs map)", better="higher"),

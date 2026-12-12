@@ -87,6 +87,7 @@ class CcpemEmMapFitStep(LicensedStep):
     """CCP-EM's atomic model validation: FSCavg, TEMPy scores and MolProbity for a cryo-EM entry (CCP-EM)."""
 
     name = "ccpem_em_map_fit"
+    file_types = ("cif", "pdb", "em_map")  # the commands name no files: prepare_run writes job.star
     package = "ccpem"
     commands = ("pipeliner --new_project", "pipeliner --run_job job.star")
     fresh = True  # a pipeliner project folder cannot be started twice

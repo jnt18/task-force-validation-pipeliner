@@ -63,7 +63,7 @@ so it gets a copy of the model shifted to match.
 | `smoc_outlier_percent` | SMOC outliers (%) | lower |
 
 ```python
-db.update(download=True, validate=True, steps=["em_map_fit"],
+db.update(steps=["em_map_fit"],
           step_options={"em_map_fit": {"resolution": 3.5, "timeout": 7200}})
 ```
 

@@ -12,7 +12,7 @@ from tfvp.fetch import FileSpec, fetch_group, plan_files
 
 
 class FilesMixin:
-    """The download stage of ``update``."""
+    """The download stage (``download``, and ``update``)."""
 
     def _adopt_files(self, entry: dict, file_types: Sequence[str]) -> int:
         """Record complete files on disk that the database does not know (e.g. after an interrupted run).

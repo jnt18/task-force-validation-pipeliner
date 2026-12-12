@@ -1,4 +1,4 @@
-"""Runs of ``update``: downloading and validating, resuming, and what is done again.
+"""Runs of ``search``, ``download``, ``validate`` and ``update``: resuming, and what is done again.
 
 Every run can be interrupted and continued, and files and results are only
 redone when something changed: a revision, a step's version, a new step or
@@ -37,42 +37,42 @@ def test_update_can_search_first_and_download_later(setup):
     """A search assigns folders without downloading; a later run downloads without searching again.
 
     Protects against downloading before the user has looked at what was found.
-    Example: ``update(start="beginning")`` finds 1abc at ``q/1abc`` with no file
-    on disk; ``update(search=False, download=True)`` then fetches 2 files."""
+    Example: ``search(start="beginning")`` finds 1abc at ``q/1abc`` with no file
+    on disk; ``download()`` then fetches 2 files."""
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    counts = db.update("beginning", "2026-01-31", download=False, validate=False)
+    counts = db.search(start="beginning", end="2026-01-31")
     assert counts["select"]["entries"] == 1 and set(counts) == {"select", "attributes", "moved"}
     assert db.entries()["path"].to_list() == ["q/1abc"] and downloader.calls == []
     assert not (root / "q/1abc").exists()
-    counts = db.update(search=False, file_types=FILES, validate=False, download=True)
+    counts = db.download(file_types=FILES)
     assert counts["files"]["ok"] == 2 and rcsb.searches == [(None, "2026-01-31")]  # no second search
 
 
 def test_update_can_only_download_or_only_validate(setup):
-    """``update`` can search, download and validate separately, and refuses runs that make no sense.
+    """``search``, ``download`` and ``validate`` each do only their stage; ``update`` refuses runs that make no sense.
 
     Protects against a validation run downloading or searching when asked not
-    to, and against a run deleting what it just downloaded. Example: validating
-    without downloads uses the files present; ``download=True, validate=False,
-    keep_files=False`` raises "would delete"."""
+    to, and against a run deleting what it just downloaded. Example: ``validate``
+    uses the files present; ``update`` without steps or file types raises, and
+    ``update`` with file types, no steps and ``keep_files=False`` raises "would delete"."""
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    counts = db.update("beginning", "2026-01-31", file_types=FILES, search=False, download=False, **VALIDATE, validate=True)
+    counts = db.validate(**VALIDATE)
     assert counts == {"validated": 0, "errors": 0, "up_to_date": 0, "waiting_for_files": 0, "files_deleted": 0}
     assert rcsb.searches == []
-    counts = db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    counts = db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert counts["files"] == {"ok": 2, "unavailable": 0, "error": 0} and FakeStep.calls == []
     downloader.calls.clear()
-    assert db.update(file_types=FILES, search=False, download=False, **VALIDATE, validate=True)["validated"] == 1
+    assert db.validate(**VALIDATE)["validated"] == 1
     assert downloader.calls == [] and rcsb.searches == [(None, "2026-01-31")]  # no search either
-    assert db.update(end="2026-01-31", file_types=FILES, **VALIDATE, download=True, validate=True)["up_to_date"] == 1
-    with pytest.raises(ValueError, match="Nothing to do"):
-        db.update(search=False, download=False, validate=False)
+    assert db.update(end="2026-01-31", file_types=FILES, **VALIDATE)["up_to_date"] == 1
+    with pytest.raises(ValueError, match="Name the validation steps to run.*or the file_types"):
+        db.update(end="2026-01-31")
     with pytest.raises(ValueError, match="would delete"):
-        db.update(validate=False, keep_files=False, download=True)
+        db.update(file_types=("cif", "pdb", "mtz", "em_map"), keep_files=False)
 
 
 def test_interrupted_download_resumes_without_repeating(setup):
@@ -87,11 +87,11 @@ def test_interrupted_download_resumes_without_repeating(setup):
     downloader.fail = {"2def.pdb"}
     downloader.missing = {"1abc.pdb"}  # e.g. too large for the PDB format
     db = make()
-    assert db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)["files"] == \
+    assert db.update(start="beginning", end="2026-01-31", file_types=FILES)["files"] == \
         {"ok": 2, "unavailable": 1, "error": 1}
     downloader.calls.clear()
     downloader.fail = set()
-    db.update(end="2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(end="2026-01-31", file_types=FILES)
     assert [c.rsplit("/", 1)[-1] for c in downloader.calls] == ["2def.pdb.gz"]
     assert (root / "q/2def/2def.pdb").is_file()
 
@@ -153,11 +153,11 @@ def test_files_left_by_an_interrupted_download_are_used(setup, capsys):
         folder.mkdir(parents=True)
         (folder / f"{pdb_id}.cif").write_text("model")
     (root / "q/2def/2def.cif").unlink()
-    counts = db.update(search=False, download=False, entries=["1abc", "2def"], **VALIDATE, validate=True)
+    counts = db.validate(entries=["1abc", "2def"], **VALIDATE)
     assert counts["validated"] == 1 and counts["waiting_for_files"] == 1
     assert "1 entries have no finished downloads (2def)" in capsys.readouterr().out
     assert db.store.files("1abc")["1abc.cif"]["status"] == "ok"
-    db.update(end="2026-01-31", file_types=["cif"], validate=False, download=True)
+    db.update(end="2026-01-31", file_types=["cif"])
     assert [c.rsplit("/", 1)[-1] for c in downloader.calls] == ["2def.cif.gz"]  # 1abc's file was adopted
 
 
@@ -188,21 +188,21 @@ def test_validation_runs_once_and_again_after_revision_or_new_step_version(setup
     make, rcsb, downloader, _ = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
-    assert db.update(search=False, download=False, **VALIDATE, validate=True)["validated"] == 1
-    assert db.update(search=False, download=False, **VALIDATE, validate=True) == {"validated": 0, "errors": 0, "up_to_date": 1,
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    assert db.validate(**VALIDATE)["validated"] == 1
+    assert db.validate(**VALIDATE) == {"validated": 0, "errors": 0, "up_to_date": 1,
                                                           "waiting_for_files": 0, "files_deleted": 0}
     assert db.store.validations("1abc")["fake"]["result"] == {"value": 42}
 
     rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="1.1")
     downloader.calls.clear()
-    db.update(file_types=FILES, validate=False, download=True)
+    db.update(file_types=FILES)
     assert len(downloader.calls) == 2  # both files belong to the old revision
-    db.update(search=False, download=False, **VALIDATE, validate=True)
+    db.validate(**VALIDATE)
     assert FakeStep.calls == ["1abc", "1abc"]
 
     FakeStep.version = 2
-    db.update(search=False, download=False, **VALIDATE, validate=True)
+    db.validate(**VALIDATE)
     assert FakeStep.calls == ["1abc", "1abc", "1abc"]
     assert db.status(["fake"]).row(0, named=True)["done"] == 1
 
@@ -219,10 +219,10 @@ def test_a_failed_rerun_after_a_revision_drops_the_old_result(setup, monkeypatch
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, download=True, validate=True, steps=["fake"], readme=False)
+    db.update(steps=["fake"], start="beginning", end="2026-01-31", file_types=FILES, readme=False)
     rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="1.1")
     Flaky.fail = True
-    db.update(end="2026-02-28", file_types=FILES, download=True, validate=True, steps=["fake"], readme=False)
+    db.update(steps=["fake"], end="2026-02-28", file_types=FILES, readme=False)
     assert db.store.validations("1abc")["fake"]["status"].startswith("error")
     summary = json.loads((root / "q/1abc/validation/validation_summary.json").read_text())
     # Was: summary (and so README) still presents revision 1.0's result as the entry's result
@@ -239,14 +239,14 @@ def test_steps_and_file_types_can_be_added_later(setup):
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=["cif"], validate=False, download=True)
-    db.update(search=False, download=False, steps=["fake"], readme=False, validate=True)
-    db.update(search=False, download=False, steps=["fake", "needs_pdb"], readme=False, validate=True)  # only the new step runs
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"])
+    db.validate(steps=["fake"], readme=False)
+    db.validate(steps=["fake", "needs_pdb"], readme=False)  # only the new step runs
     assert FakeStep.calls == ["1abc"] and NeedsPdbStep.calls == []
     assert db.store.validations("1abc")["needs_pdb"]["status"].startswith("no_input")
 
-    db.update(end="2026-01-31", file_types=["cif", "pdb"], validate=False, download=True)  # the missing file arrives
-    db.update(search=False, download=False, steps=["fake", "needs_pdb"], readme=False, validate=True)
+    db.update(end="2026-01-31", file_types=["cif", "pdb"])  # the missing file arrives
+    db.validate(steps=["fake", "needs_pdb"], readme=False)
     assert FakeStep.calls == ["1abc"] and NeedsPdbStep.calls == ["1abc"]
 
 
@@ -259,8 +259,8 @@ def test_an_added_file_type_is_validated_in_the_same_run(setup):
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    kw = dict(download=True, validate=True, steps=["fake", "needs_pdb"], readme=False)
-    db.update("beginning", "2026-01-31", file_types=["cif"], **kw)
+    kw = dict(steps=["fake", "needs_pdb"], readme=False)
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"], **kw)
     db.update(end="2026-01-31", file_types=["cif", "pdb"], **kw)
     assert NeedsPdbStep.calls == ["1abc"], NeedsPdbStep.calls
 
@@ -274,8 +274,8 @@ def test_an_added_file_type_reaches_steps_that_lacked_it_with_keep_files_false(s
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    kw = dict(keep_files=False, download=True, validate=True, steps=["fake", "needs_pdb"], readme=False)
-    db.update("beginning", "2026-01-31", file_types=["cif"], **kw)
+    kw = dict(keep_files=False, steps=["fake", "needs_pdb"], readme=False)
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"], **kw)
     assert db.store.validations("1abc")["needs_pdb"]["status"].startswith("no_input")
     db.update(end="2026-01-31", file_types=["cif", "pdb"], **kw)   # add the file type the step lacked
     # Was: pdb never downloaded, needs_pdb never run
@@ -292,13 +292,13 @@ def test_update_deletes_inputs_and_keeps_results(setup):
     rcsb.add("1abc", "2026-01-10")
     rcsb.add("2def", "2026-01-12")
     db = make()
-    counts = db.update("beginning", "2026-01-31", file_types=FILES, keep_files=False, **VALIDATE, download=True, validate=True)
+    counts = db.update(start="beginning", end="2026-01-31", file_types=FILES, keep_files=False, **VALIDATE)
     assert counts["validated"] == 2 and counts["files_deleted"] == 4
     assert not (root / "q/1abc/1abc.cif").exists()
     assert (root / "q/1abc/validation/validation_summary.json").is_file()
     assert {r["status"] for r in db.store.files("1abc").values()} == {"deleted"}
     downloader.calls.clear()
-    assert db.update(end="2026-01-31", file_types=FILES, keep_files=False, **VALIDATE, download=True, validate=True)["validated"] == 0
+    assert db.update(end="2026-01-31", file_types=FILES, keep_files=False, **VALIDATE)["validated"] == 0
     assert downloader.calls == []
 
 
@@ -311,8 +311,8 @@ def test_delete_files_keeps_files_downloaded_earlier(setup):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
-    db.update(end="2026-01-31", file_types=FILES, keep_files=False, **VALIDATE, download=True, validate=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    db.update(end="2026-01-31", file_types=FILES, keep_files=False, **VALIDATE)
     assert (root / "q/1abc/1abc.cif").is_file()
     assert FakeStep.calls == ["1abc"]
 
@@ -327,10 +327,10 @@ def test_superseded_entries_are_kept_and_excluded(setup):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     rcsb.add("2def", "2026-02-10")
     rcsb.replacements = {"1abc": "2def"}
-    db.update(end="2026-02-28", file_types=FILES, validate=False, download=True)
+    db.update(end="2026-02-28", file_types=FILES)
     frame = db.entries(include_superseded=True)
     assert frame.filter(frame["id"] == "1abc")["superseded_by"].to_list() == ["2def"]
     assert db.entries()["id"].to_list() == ["2def"]
@@ -346,14 +346,14 @@ def test_steps_with_missing_tools_are_skipped_once(setup, capsys):
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
-    counts = db.update(search=False, download=False, steps=["fake", NeedsToolStep], readme=False, validate=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    counts = db.validate(steps=["fake", NeedsToolStep], readme=False)
     assert counts["errors"] == 0 and "needs_tool" not in db.store.validations("1abc")
     assert capsys.readouterr().out.count("Skipping needs_tool: the tool is not installed") == 1
     status = {row["step"]: row for row in db.status(["fake", NeedsToolStep]).iter_rows(named=True)}
     assert status["needs_tool"]["to_do"] == 1 and "install it with X" in status["needs_tool"]["missing"]
     with pytest.raises(TypeError, match="ValidationStep subclass"):
-        db.update(search=False, download=False, steps=[object], validate=True)
+        db.validate(steps=[object])
 
 
 def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
@@ -380,7 +380,7 @@ def test_a_failing_readme_does_not_lose_the_results(setup):
     rcsb.add("1abc", "2026-01-10")
     db = make()
     try:
-        db.update("beginning", "2026-01-31", file_types=["cif"], download=True, validate=True, steps=["fake"], readme=True)
+        db.update(steps=["fake"], start="beginning", end="2026-01-31", file_types=["cif"], readme=True)
     except Exception as exc:
         print("update raised", type(exc).__name__)
     summary = json.loads((root / "q/1abc/validation/validation_summary.json").read_text())
@@ -396,8 +396,8 @@ def test_reindex_rebuilds_records_from_the_folders(setup, tmp_path):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
-    db.update(search=False, download=False, **VALIDATE, validate=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    db.validate(**VALIDATE)
     db.close()
 
     fresh = Database(tmp_path / "fresh.sqlite", data_root=root,
@@ -407,7 +407,7 @@ def test_reindex_rebuilds_records_from_the_folders(setup, tmp_path):
     fresh.layout()
     assert fresh.reindex() == {"files": 2, "results": 1}
     assert fresh.store.validations("1abc")["fake"]["result"] == {"value": 42}
-    assert fresh.update(search=False, download=False, **VALIDATE, validate=True)["up_to_date"] == 1
+    assert fresh.validate(**VALIDATE)["up_to_date"] == 1
     assert FakeStep.calls == ["1abc"]  # nothing ran again
 
 
@@ -421,7 +421,7 @@ def test_reindex_keeps_the_step_version_of_each_result(setup, tmp_path):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, download=True, validate=True, steps=["fake"], readme=False)
+    db.update(steps=["fake"], start="beginning", end="2026-01-31", file_types=FILES, readme=False)
     db.close()
     FakeStep.version = 2          # the step's results changed since
     fresh = Database(tmp_path / "fresh.sqlite", data_root=root, queries={"q": tmp_path / "q.json"},
@@ -429,5 +429,28 @@ def test_reindex_keeps_the_step_version_of_each_result(setup, tmp_path):
     fresh.select("beginning", "2026-01-31")
     fresh.layout()
     fresh.reindex()
-    fresh.update(search=False, validate=True, steps=["fake"], readme=False)
+    fresh.validate(steps=["fake"], readme=False)
     assert FakeStep.calls == ["1abc", "1abc"], FakeStep.calls
+
+
+def test_update_downloads_only_what_the_steps_read(setup, monkeypatch):
+    """``update`` downloads the file types its steps read, unless given ``file_types``.
+
+    Protects against downloading maps and structure factors nobody asked for.
+    Example: a step reading only the mmCIF model gets ``1abc.cif`` and no PDB
+    file; ``file_types=FILES`` downloads all of them."""
+    from tfvp.validate import registry
+
+    class CifOnly(FakeStep):
+        name = "cif_only"
+        file_types = ("cif",)
+        calls: list = []
+
+    monkeypatch.setitem(registry.STEPS, "cif_only", CifOnly)
+    make, rcsb, downloader, root = setup
+    rcsb.add("1abc", "2026-01-10")
+    db = make()
+    counts = db.update(steps=["cif_only"], start="beginning", end="2026-01-31", readme=False)
+    assert counts["files"]["ok"] == 1 and CifOnly.calls == ["1abc"]
+    assert [url.rsplit("/", 1)[-1] for url in downloader.calls] == ["1abc.cif.gz"]
+    assert db.update(steps=["cif_only"], file_types=FILES, end="2026-01-31", readme=False)["files"]["ok"] == 1

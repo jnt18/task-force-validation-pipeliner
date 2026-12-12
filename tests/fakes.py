@@ -260,8 +260,8 @@ def validated_database(setup):
     rcsb.entry_data["1abc"].update(r_work=0.19, r_free=0.24)
     db = make(attributes={"protein": RcsbAttribute("rcsb_polymer_entity.pdbx_description")},
                    layout="{protein}/{query}/{entry}")
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
-    db.update(search=False, download=False, **VALIDATE, validate=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    db.validate(**VALIDATE)
     return db, root
 
 
@@ -354,7 +354,7 @@ def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", **
     db = Database(root / "db.sqlite", data_root=root, queries={"q": {"query": {"type": "terminal", "service": "text"}}},
                   attributes=attributes or {"protein": RcsbAttribute(DESCRIPTION_PATH)}, layout=layout,
                   rcsb=lambda: rcsb, downloader=lambda connections: downloader)
-    db.update("beginning", "2026-01-31", file_types=["cif"], download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"])
     return db, root
 
 

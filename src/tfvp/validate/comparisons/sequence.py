@@ -55,6 +55,7 @@ class SequenceStep(ValidationStep):
     """
 
     name = "sequence"
+    file_types = ("cif",)
     version = 3  # 2: glycosylated asparagines; 3: tags at construct ends are not mutations
     metrics = {
         "identity": Metric("Lowest sequence identity of an entity to its reference", better="higher", unit="%"),

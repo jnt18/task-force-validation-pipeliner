@@ -97,22 +97,22 @@ def test_start_must_be_explicit_for_a_query_never_searched(setup, tmp_path):
 
     Protects against a new query silently being searched only from "last update"
     (missing all earlier structures). Example: adding query ``r`` and running
-    ``update()`` raises "'r' has never been searched"; ``start="beginning"`` works,
+    ``search()`` raises "'r' has never been searched"; ``start="beginning"`` works,
     and the next run searches from the last day covered."""
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
     with pytest.raises(ValueError, match="never been searched.*start='beginning'"):
-        db.update(file_types=FILES, validate=False, download=True)
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
-    db.update(end="2026-02-28", file_types=FILES, validate=False, download=True)  # last_update
+        db.update(file_types=FILES)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    db.update(end="2026-02-28", file_types=FILES)  # last_update
     assert rcsb.searches == [(None, "2026-01-31"), ("2026-01-31", "2026-02-28")]
 
     (tmp_path / "r.json").write_text(json.dumps(QUERY))
     db = make(queries={"q": tmp_path / "q.json", "r": tmp_path / "r.json"})  # adding a query is fine
     with pytest.raises(ValueError, match="'r' has never been searched"):
-        db.update(end="2026-02-28", file_types=FILES, validate=False, download=True)
-    db.update("beginning", "2026-02-28", queries=["r"], file_types=FILES, validate=False, download=True)
+        db.update(end="2026-02-28", file_types=FILES)
+    db.update(start="beginning", end="2026-02-28", queries=["r"], file_types=FILES)
     assert db.coverage() == {"q": [(None, "2026-02-28")], "r": [(None, "2026-02-28")]}
 
 
@@ -124,10 +124,10 @@ def test_gap_between_requested_ranges_warns(setup):
     February then fills the gap without a warning."""
     make, _, _, _ = setup
     db = make()
-    db.update("2026-01-01", "2026-02-01", file_types=FILES, validate=False, download=True)
+    db.update(start="2026-01-01", end="2026-02-01", file_types=FILES)
     with pytest.warns(UserWarning, match="2026-02-02 to 2026-02-28"):
-        db.update("2026-03-01", "2026-04-01", file_types=FILES, validate=False, download=True)
+        db.update(start="2026-03-01", end="2026-04-01", file_types=FILES)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        db.update("2026-02-02", "2026-02-28", file_types=FILES, validate=False, download=True)  # fills the gap
+        db.update(start="2026-02-02", end="2026-02-28", file_types=FILES)  # fills the gap
     assert db.coverage() == {"q": [("2026-01-01", "2026-04-01")]}

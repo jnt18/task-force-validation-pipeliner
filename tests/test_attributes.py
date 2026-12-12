@@ -47,20 +47,24 @@ def test_attributes_are_stored_used_in_layout_and_backfilled(setup):
 
     Protects against recomputing everything when one attribute is added, and
     against typos in paths or layouts going unnoticed. Example: adding
-    ``journal`` computes 1 value (not the organism again); ``RcsbAttribute("entry.struct.titlex")``
+    ``journal`` computes 1 value (not the organism again) and is listed by
+    ``entries()``, the entity's organism by ``entities()``; ``RcsbAttribute("entry.struct.titlex")``
     and a layout ``{organsim}`` are refused."""
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     organism = {"organism": RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")}
     db = make(attributes=organism, layout="{organism}/{entry}")
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert (root / "organism_of_1abc/1abc/1abc.cif").is_file()
     assert db.entries()["organism"].to_list() == [["organism of 1abc"]]
 
     both = {**organism, "journal": RcsbAttribute("entry.rcsb_primary_citation.journal_abbrev")}
     db = make(attributes=both, layout="{organism}/{entry}")  # adding is fine
-    assert db.update(end="2026-01-31", file_types=FILES, validate=False, download=True)["attributes"] == 1  # backfilled: only the new attribute
+    assert db.update(end="2026-01-31", file_types=FILES)["attributes"] == 1  # backfilled: only the new attribute
     assert db.entries()["journal"].to_list() == ["journal of 1abc"]  # one value per entry
+    entities = db.entities()  # entity-level attributes, one row per entity; entry-level ones are not here
+    assert entities.columns == ["id", "entry_id", "queries", "organism"]
+    assert entities.row(0) == ("1abc_1", "1abc", ["q"], ["organism of 1abc"])  # a list: one per source organism
 
     with pytest.raises(SettingsChanged, match="attribute 'journal' was removed"):
         make(attributes=organism, layout="{organism}/{entry}")
@@ -84,7 +88,7 @@ def test_attributes_have_levels_and_see_the_ones_before_them(setup):
     attributes = {**DESCRIPTION, "journal": RcsbAttribute("rcsb_primary_citation.journal_abbrev"),
                   "shout": Shout(), "summary": Journals()}
     db = make(attributes=attributes, layout="{journal}/{entry}")
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert ("entry", ["1abc"]) in rcsb.requests  # the entry attribute is fetched per entry
     assert Journals.seen == [{"id": "1abc", "description": ["fab", "spike"], "journal": "journal of 1abc",
                               "shout": ["FAB", "SPIKE"]}]
@@ -98,7 +102,7 @@ def test_attributes_have_levels_and_see_the_ones_before_them(setup):
     with pytest.raises(SettingsChanged, match="attributes after it are computed again"):
         make(attributes=changed, layout="{journal}/{entry}")
     db = make(attributes=changed, layout="{journal}/{entry}", accept_changes=True)
-    db.update(end="2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(end="2026-01-31", file_types=FILES)
     assert Shout.calls == 1 and db.entries()["shout"].to_list() == [["ORGANISM OF 1ABC", "VIRUS"]]
     reordered = {name: attributes[name] for name in ("journal", "description", "shout", "summary")}
     with pytest.raises(SettingsChanged, match="order of the attributes"):
@@ -124,10 +128,10 @@ def test_computed_attribute_is_stored_rebuilt_or_must_be_passed_again(setup):
     rcsb.add("1abc", "2026-01-10", description="spike")
     Shout.calls = 0
     db = make(attributes={**DESCRIPTION, "shout": Shout("!")}, layout="{shout}/{entry}")
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert (root / "SPIKE/1abc/1abc.cif").is_file()  # "!" is not kept in folder names
     assert db.entries()["shout"].to_list() == [["SPIKE!"]]
-    db.update(end="2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(end="2026-01-31", file_types=FILES)
     assert Shout.calls == 1  # computed once per entity
     assert db.store.get_meta("definition")["attributes"]["shout"]["class"] == "fakes:Shout"
 
@@ -160,7 +164,7 @@ def test_own_category_and_combined_folder_names(setup):
     rcsb.add("1abc", "2026-01-10", description="Fab heavy chain")
     rcsb.add("2def", "2026-01-10", description="Spike")
     db = make(attributes={**DESCRIPTION, "kind": Antibody()}, layout="{query}_{kind}/{entry}")
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert db.entries()["path"].to_list() == ["q_antibody/1abc", "q_other/2def"]
     with pytest.raises(TypeError, match="RcsbAttribute"):
         make(attributes={"protein": "rcsb_polymer_entity.pdbx_description"})
@@ -177,7 +181,7 @@ def test_defaults_name_folders_after_the_uniprot_protein(setup, fake_uniprot):
     rcsb.alignments["1abc_1"] = [{"accession": "P1", "start": 70, "end": 138}]
     db = make(attributes=Database.__init__.__kwdefaults__["attributes"],
                    layout=Database.__init__.__kwdefaults__["layout"])
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert db.layout_template == "{query}/{protein}/{entry}"
     assert (root / "q/nsp2/1abc/1abc.cif").is_file()
     assert db.entries()["protein"].to_list() == [["nsp2"]]

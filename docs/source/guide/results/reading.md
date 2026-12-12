@@ -92,9 +92,9 @@ polars writes any of the DataFrames as CSV, Parquet or JSON, for example
 
 ## Entry READMEs
 
-`update()` writes each validated entry's `README.md`: an overview (title,
+`validate()` and `update()` write each validated entry's `README.md`: an overview (title,
 attributes, queries), the validation results and links to RCSB, PDBe and
-EMDB that were checked to exist. `db.update(search=False, readme="all")`
+EMDB that were checked to exist. `db.write_readmes()`
 rewrites all of them, for example after adding an attribute.
 
 The [weekly reports](reports.md), [the protein folders' pages](protein_folders.md) and

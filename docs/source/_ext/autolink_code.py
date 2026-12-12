@@ -80,7 +80,7 @@ FALLBACKS = [
     (r"TFVP_CACHE|\.cache/tfvp", "tfvp.install.cache_dir"),
     (r"^uv (sync|run pytest)", "doc:api/tests/index"),
     (r"^validation/licensed", "doc:validation/licensed/index#where-results-go"),
-    (r"^tfvp\.presets", "doc:guide/quickstart#10-presets"),
+    (r"^tfvp\.presets", "doc:guide/quickstart#11-presets"),
     (r"^deposited\.", "doc:database/attributes"),
 ]
 

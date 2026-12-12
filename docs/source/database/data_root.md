@@ -7,13 +7,12 @@ database is defined, or later, before the first download:
 
 ```python
 db = tfvp.Database.open("influenza.sqlite", data_root="data")
-db.update(search=False, download=True, validate=True, steps=["molprobity"])
+db.download(file_types=["cif", "pdb", "mtz"])
 ```
 
 It is stored in the database (relative to the database file), so later
-sessions need not repeat it. Without one, `update(download=True)`,
-`update(validate=True)`, `update(readme="all")` and `reindex()` stop before
-doing anything and say how to set it:
+sessions need not repeat it. Without one, `download()`, `validate()`, `update()`,
+`write_readmes()` and `reindex()` stop before doing anything and say how to set it:
 
 ```text
 tfvp.MissingDataRoot: This database has no data_root, the folder for downloads and
@@ -33,11 +32,12 @@ For example `data/pdb/Neuraminidase/H3N2/9z45/`:
 | `9z45.cif`, `9z45.pdb` | The model (file types `cif` and `pdb`; very large entries have no `.pdb`) |
 | `9z45-sf.cif`, `9z45.mtz` | Deposited structure factors and the MTZ converted from them (file type `mtz`, X-ray entries with deposited data) |
 | `emd_1234.map`, `emd-1234.xml` | Map and header of each EMDB entry (file type `em_map`, cryo-EM entries) |
-| `README.md` | Overview, the validation results and links, written by `update()` |
+| `README.md` | Overview, the validation results and links, written by `validate()` and `update()` |
 | `validation/` | Every validation tool's output (see [Validation](../validation/index.md)) and `validation_summary.json`, the findings of all steps |
 
-`update(file_types=[...])` chooses which files are downloaded; types that
-do not apply to an entry (a map of a crystal structure) are skipped.
+`download(file_types=[...])` chooses which files are downloaded, and
+`update` downloads those its steps read; types that do not apply to an
+entry (a map of a crystal structure) are skipped.
 
 - **Only the results.** `update(..., keep_files=False)` deletes the input
   files a run downloaded once their entry is validated, so only a few

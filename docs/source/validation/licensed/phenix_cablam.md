@@ -24,7 +24,7 @@ db.check_tools(["phenix_cablam"])     # finds the programs, runs it once on a co
 ```
 
 ```python
-db.update(validate=True, steps=["phenix_cablam"])
+db.validate(steps=["phenix_cablam"])
 ```
 
 ## Checking the command against your version

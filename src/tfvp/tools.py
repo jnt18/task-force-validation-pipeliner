@@ -8,7 +8,7 @@ open-source programs (steps such as ``molprobity``), whose numbers differ
 slightly::
 
     db = tfvp.Database("covid.sqlite", ..., tools={"phenix": "/Applications/phenix-1.21.2-5419"})
-    db.update(validate=True, steps=tfvp.steps.PHENIX)
+    db.update(steps=tfvp.steps.PHENIX)
 
 A licensed step never falls back to an open-source program: if its program
 is missing it is skipped (with the reason), and if the program fails the

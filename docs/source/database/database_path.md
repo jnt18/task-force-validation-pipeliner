@@ -41,7 +41,7 @@ One table per kind of record. `db.tables()` lists them and
 | `rmsd_pair` | pair of entries the `rmsd` step compared | `entry_1`, `entry_2`, `version_1`, `version_2`, `chain_1`, `chain_2`, `rmsd`, `aligned_atoms`, `settings` (JSON), `computed` |
 | `query` | query | `name`, `json` (the RCSB Search API node), `added` |
 | `coverage` | date range a query was searched for | `query`, `start`, `end` |
-| `run` | `update()` run | `id`, `kind`, `started`, `finished`, `start_date`, `end_date`, `summary` (its counts, JSON) |
+| `run` | run of `search()`, `download()`, `validate()` or `update()` | `id`, `kind`, `started`, `finished`, `start_date`, `end_date`, `summary` (its counts, JSON) |
 | `meta` | setting | `key`, `value` (JSON): the definition |
 | `attribute_done` | computed attribute value | `level`, `id`, `name` (bookkeeping, so values are computed once) |
 | `cache` | fetched record | `namespace`, `key`, `value` (JSON), `fetched`: data attributes fetched elsewhere, such as UniProt entries, and what they matched (the reference sequences of the `sequence` step) |

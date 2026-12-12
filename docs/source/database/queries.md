@@ -19,7 +19,7 @@ queries = {
 
 - **Names** are yours. They may contain letters, digits, `-`, `_` and `.`,
   appear as `{query}` in the [layout](layout.md) and in `db.entries()`, and
-  are how `update(queries=[...])` picks some of them.
+  are how `search(queries=[...])` picks some of them.
 - **A query** is any of:
   - an rcsb-api search query, written with its operators: `==` (exact
     match), `<`, `<=`, `>`, `>=`, and methods such as
@@ -34,7 +34,7 @@ queries = {
     Put each comparison in brackets when combining them: `&` binds more
     tightly than `==`. To name particular entries:
     `attrs.rcsb_entry_container_identifiers.entry_id.in_(["5rvt", "6vsb"])`
-    (searched with `update(start="beginning")`; see the
+    (searched with `start="beginning"`; see the
     [quickstart](../guide/quickstart.md), section 2);
   - the JSON from rcsb.org: build the search under **Advanced Search**,
     click **Search API** above the results and save it. The file's path, its
@@ -87,7 +87,7 @@ found with `tfvp`; see [Credits](../api/credits.md).
 The query is stored in the database as the JSON node RCSB's Search API
 takes (`query` table), so a query written with rcsb-api and one copied from
 rcsb.org are the same thing, and reopening the database needs neither the
-code nor the file. When `update()` searches:
+code nor the file. When `search()` (or `update()`) searches:
 
 - it adds a date window to the query: released or revised between `start`
   and `end`;
@@ -109,7 +109,7 @@ searched from the beginning once:
 ```python
 h5n1 = lineage == "H5N1"
 db = tfvp.Database.open("influenza.sqlite", queries={"H5N1": h5n1})
-db.update(start="beginning", queries=["H5N1"])
+db.search(start="beginning", queries=["H5N1"])
 ```
 
 Changing or removing a stored query is a structural change (see

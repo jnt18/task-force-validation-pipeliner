@@ -35,11 +35,11 @@ db = tfvp.Database("influenza.sqlite", queries=queries, attributes=attributes,
   example `"{entry[1:3]}/{entry}"` for the wwPDB's two-letter folders, or
   `"pdb/{protein}/{query}/{year}/{entry}"` to split by year.
 
-`update()` assigns each entry its folder after the search, before anything
+`search()` (and `update()`) assigns each entry its folder after the search, before anything
 is downloaded, so `db.entries()` shows where each entry will go. Changing
 the layout of a database with folders is a structural change (see
 [Changing the definition](accept_changes.md)); the folders are then moved
-to the new layout by `db.layout()` or the next `update()`.
+to the new layout by `db.layout()`, or the next `search()` or `update()`.
 
 ## Protein folders
 

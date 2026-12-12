@@ -1,6 +1,6 @@
-"""The names of the validation steps, as lists to pass to ``Database.update(steps=...)``.
+"""The names of the validation steps, as lists to pass to ``Database.validate`` or ``Database.update``.
 
-``update`` runs no validation step unless you name it: choose them here.
+No validation step runs unless you name it: choose them here.
 Every step's name is a string; the lists group them by the kind of check
 they do, and by the licensed program they run::
 
@@ -8,8 +8,8 @@ they do, and by the licensed program they run::
     from tfvp import steps
 
     steps.describe()                       # a table of every step: what it checks, for what, with what
-    db.update(validate=True, steps=steps.PHENIX + steps.FIT)
-    db.update(validate=True, steps=["phenix_molprobity", "em_map_fit"])
+    db.validate(steps=steps.PHENIX + steps.FIT)
+    db.update(steps=["phenix_molprobity", "em_map_fit"])
 
 Licensed steps (``phenix_*``, ``ccpem_*``, ``ccp4_*``) run the programs the
 task force used, from the database's ``tools``; they are recommended where
@@ -91,7 +91,9 @@ def describe():
     Returns:
         A polars DataFrame with the columns ``step``, ``kind`` (``data``,
         ``fit``, ``geometry``, ``comparisons``), ``software`` (``open
-        source`` or the licensed package), ``applies_to``, ``checks`` and
+        source`` or the licensed package), ``applies_to``, ``checks``,
+        ``file_types`` (the files it reads, which ``update`` downloads for
+        it; for licensed steps, with the default commands) and
         ``counterpart`` (the licensed or open-source step doing the same
         check, if there is one).
     """
@@ -99,13 +101,15 @@ def describe():
 
     from tfvp.tools import PACKAGES
     from tfvp.validate.registry import LICENSED as LICENSED_CLASSES
+    from tfvp.validate.registry import STEPS
 
     rows = []
     for name in ALL:
         kind, applies, checks, counterpart = _TABLE[name]
         software = PACKAGES[LICENSED_CLASSES[name].package].label if name in LICENSED_CLASSES else "open source"
+        cls = LICENSED_CLASSES.get(name) or STEPS[name]
         rows.append({"step": name, "kind": kind, "software": software, "applies_to": applies, "checks": checks,
-                     "counterpart": counterpart})
+                     "file_types": list(cls.needed_file_types()), "counterpart": counterpart})
     return pl.DataFrame(rows)
 
 

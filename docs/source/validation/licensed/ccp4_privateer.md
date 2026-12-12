@@ -24,7 +24,7 @@ db.check_tools(["ccp4_privateer"])     # finds the programs, runs it once on a c
 ```
 
 ```python
-db.update(validate=True, steps=["ccp4_privateer"])
+db.validate(steps=["ccp4_privateer"])
 ```
 
 ## Checking the command against your version

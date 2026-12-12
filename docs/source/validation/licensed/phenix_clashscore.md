@@ -24,7 +24,7 @@ db.check_tools(["phenix_clashscore"])     # finds the programs, runs it once on 
 ```
 
 ```python
-db.update(validate=True, steps=["phenix_clashscore"])
+db.validate(steps=["phenix_clashscore"])
 ```
 
 ## Checking the command against your version

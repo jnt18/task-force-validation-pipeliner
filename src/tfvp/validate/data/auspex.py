@@ -53,6 +53,7 @@ class AuspexStep(ValidationStep):
     """
 
     name = "auspex"
+    file_types = ("mtz",)
     metrics = {
         "ice_ring_score_max": Metric("Highest ice-ring score", better="lower",
                                      extract=lambda r: max((s["score"] for s in r.get("ice_ring_scores") or []),

@@ -36,7 +36,7 @@ class LicensedStep(ValidationStep):
     folder = ""
     #: Empty the output folder before running (for programs that refuse to overwrite their outputs).
     fresh = False
-    #: Not run per entry by ``update``, but by ``write_protein_folders`` per protein folder (NetNGlyc).
+    #: Not run per entry by ``validate``/``update``, but by ``write_protein_folders`` per protein folder (NetNGlyc).
     per_protein = False
 
     def __init__(self, *, tool: Tool | None = None, **options):
@@ -48,6 +48,17 @@ class LicensedStep(ValidationStep):
         """The program for people, e.g. ``"Phenix 1.21.2-5419"``."""
         name = PACKAGES[cls.package].label
         return f"{name} {tool.version}" if tool and tool.version else name
+
+    @classmethod
+    def needed_file_types(cls, tool: Tool | None = None) -> tuple[str, ...]:
+        """The file types the commands' placeholders name (``{model}``: both model formats)."""
+        text = " ".join(cls.templates(tool))
+        found = []
+        for placeholder, types in (("{model}", ("cif", "pdb")), ("{pdb}", ("pdb",)), ("{cif}", ("cif",)),
+                                   ("{mtz}", ("mtz",)), ("{map}", ("em_map",))):
+            if placeholder in text:
+                found += [t for t in types if t not in found]
+        return tuple(found) or cls.file_types
 
     @classmethod
     def templates(cls, tool: Tool | None) -> list[str]:

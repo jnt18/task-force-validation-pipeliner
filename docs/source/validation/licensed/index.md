@@ -73,7 +73,7 @@ db = tfvp.Database.open("covid.sqlite", tools={
     "ccpem": tfvp.Tool("/opt/ccpem-2.0.1", version="2.0.1"),
 })
 db.check_tools()                                   # folders, versions, programs, one trial run each
-db.update(validate=True, steps=steps.PHENIX + steps.CCPEM)
+db.validate(steps=steps.PHENIX + steps.CCPEM)
 ```
 
 The lists are `tfvp.steps.PHENIX`, `CCPEM`, `CCP4` and `LICENSED` (all of

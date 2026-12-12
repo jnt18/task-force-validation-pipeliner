@@ -1,4 +1,4 @@
-"""``update``: search, then per entry download and validate."""
+"""The stages ``search``, ``download`` and ``validate``, and ``update``, which runs them together."""
 
 from __future__ import annotations
 
@@ -14,111 +14,207 @@ from tfvp.database.search import _date_text
 
 
 class RunMixin:
-    """``update``, which runs the stages."""
+    """The stages: ``search``, ``download`` and ``validate``, and ``update``, which runs all three."""
 
-    def update(self, start: str | date = "last_update", end: str | date = "today",
-               queries: Sequence[str] | str = "all", entries: Sequence[str] | str = "all",
-               file_types: Sequence[str] = FILE_TYPES, steps: Sequence = (),
-               step_options: Mapping[str, dict] = NO_OPTIONS, search: bool = True, download: bool = False,
-               validate: bool = False, keep_files: bool = True, readme: bool | str = True, connections: int = 20,
-               prefetch: int = 2, force: bool = False, retry_failed: bool = False) -> dict:
-        """Search, and optionally per entry download its files and validate them.
+    def search(self, start: str | date = "last_update", end: str | date = "today",
+               queries: Sequence[str] | str = "all") -> dict:
+        """Search RCSB for entries released or revised between ``start`` and ``end``.
 
-        The search comes first and is complete before anything is
-        downloaded: every query is searched in batched requests, then the
-        attributes are fetched or computed and the folders assigned. Then
-        downloads run ahead of validation by at most ``prefetch`` entries,
-        in a background thread. Every entry that still needs files or a
-        step is processed, not only those found in this date range, so an
-        interrupted run is finished by the next, and adding a file type or a
-        step is running again with it included.
-
-        By default ``update()`` only searches, so you can look at
-        ``db.entries()`` before downloading anything; ``update(search=False,
-        download=True, validate=True, steps=...)`` then downloads and validates what was
-        found. Downloading and validating need a data root (see
-        ``Database.open``).
+        Every query is searched in batched requests, then the attributes of
+        the entities found are fetched or computed and each entry is given
+        its folder (``select``, ``fetch_attributes`` and ``layout``). Changes
+        the tables ``query``/``coverage`` (the dates searched), ``entry``
+        and ``entity`` (the entries and entities found, with their
+        attributes).
 
         Args:
             start: ``"last_update"`` (the last day each query was searched up
                 to; an error for a query never searched), ``"beginning"``, or
-                a date (``YYYY-MM-DD``). Only used by the search.
+                a date (``YYYY-MM-DD``).
             end: ``"today"`` or a date.
             queries: Names of the queries to search, or ``"all"``.
-            entries: Entry IDs to download and validate, or ``"all"``.
-            file_types: File types to download (see ``tfvp.fetch``).
-            steps: The validation steps to run, required with ``validate``:
-                step names (see ``tfvp.steps``: ``tfvp.steps.describe()``
+
+        Returns:
+            Counts: entries selected, attribute values stored, folders moved.
+        """
+        run_id = self.store.start_run("search", _date_text(start), _date_text(end))
+        counts = self._search(start, end, queries)
+        self.store.finish_run(run_id, counts)
+        return counts
+
+    def download(self, file_types: Sequence[str] = FILE_TYPES, entries: Sequence[str] | str = "all",
+                 connections: int = 20) -> dict:
+        """Download the files of the entries found, into their folders below the data root.
+
+        Files already downloaded and up to date are skipped, so an
+        interrupted download is finished by running it again. Changes the
+        ``file`` table (each file's status and checksum).
+
+        Args:
+            file_types: File types to download (see ``tfvp.fetch``); the
+                validation steps say which they read (``tfvp.steps.describe()``).
+            entries: Entry IDs, or ``"all"``.
+            connections: Concurrent downloads.
+
+        Returns:
+            Counts of the files downloaded, unavailable and failed.
+
+        Raises:
+            MissingDataRoot: If the database has no data root.
+        """
+        self.data_root  # noqa: B018 - raises MissingDataRoot before any work is done
+        run_id = self.store.start_run("download", None, None)
+        counts: dict = {}
+        self._download_and_validate(counts, entries, file_types, {}, NO_OPTIONS, download=True, validate=False,
+                                    keep_files=True, readme=False, connections=connections, prefetch=2,
+                                    force=False, retry_failed=False)
+        self.store.finish_run(run_id, counts)
+        return counts
+
+    def validate(self, steps: Sequence, entries: Sequence[str] | str = "all",
+                 step_options: Mapping[str, dict] = NO_OPTIONS, readme: bool = True, force: bool = False,
+                 retry_failed: bool = False) -> dict:
+        """Run validation steps on the files already downloaded.
+
+        Only steps without an up-to-date result run: a step runs again when
+        its version, its input files or (for licensed steps) the program's
+        version or commands change. Changes the tables ``validation`` (each
+        step's outcome and full result per entry) and ``metric`` (its
+        numbers).
+
+        Args:
+            steps: The steps to run: step names (``tfvp.steps.describe()``
                 lists them, and ``tfvp.steps.GEOMETRY``, ``tfvp.steps.PHENIX``
                 etc. group them) and/or ``ValidationStep`` subclasses. Steps
                 whose tools are not installed are reported and left out.
+            entries: Entry IDs, or ``"all"``.
             step_options: ``{step: {option: value}}`` (see each step's docstring).
-            search: Search RCSB for entries released or revised between
-                ``start`` and ``end``, fetch their attributes and assign
-                folders. ``False`` works on the entries already found.
-            download: Download the files entries need. ``False`` (the
-                default) downloads nothing; with ``validate``, only files
-                already downloaded are validated.
-            validate: Run the validation ``steps``. ``False`` (the default)
-                only searches and/or downloads.
+            readme: Write ``README.md`` for each entry validated, and
+                describe the protein folders they are in (see
+                ``write_protein_folders``).
+            force: Re-run the steps even if they are up to date.
+            retry_failed: Re-run steps that ended with an error.
+
+        Returns:
+            Counts: entries validated, with errors, already up to date and
+            waiting for files.
+
+        Raises:
+            ValueError: If no steps are named.
+            MissingDataRoot: If the database has no data root.
+        """
+        classes = self._steps_to_run(steps)
+        run_id = self.store.start_run("validate", None, None)
+        counts: dict = {}
+        validated = self._download_and_validate(counts, entries, (), classes, step_options, download=False,
+                                                validate=True, keep_files=True, readme=readme, connections=0,
+                                                prefetch=0, force=force, retry_failed=retry_failed)
+        if readme and validated:
+            counts["protein_folders"] = self._write_protein_folders(validated)
+        self.store.finish_run(run_id, counts)
+        return counts
+
+    def update(self, steps: Sequence = (), start: str | date = "last_update", end: str | date = "today",
+               queries: Sequence[str] | str = "all", entries: Sequence[str] | str = "all",
+               file_types: Sequence[str] | None = None, step_options: Mapping[str, dict] = NO_OPTIONS,
+               keep_files: bool = True, readme: bool = True, connections: int = 20, prefetch: int = 2,
+               force: bool = False, retry_failed: bool = False) -> dict:
+        """Search, download and validate: the fastest way to run all three.
+
+        Does what ``search``, ``download`` and ``validate`` do one after the
+        other, faster: validation starts as soon as an entry's files are
+        there, while the next entries download (at most ``prefetch`` ahead,
+        in a background thread), and only the file types the ``steps`` read
+        are downloaded. Every entry that still needs files or a step is
+        processed, not only those found in this date range, so an
+        interrupted run is finished by the next, and adding a step is
+        running again with it included.
+
+        Args:
+            steps: The validation steps to run (as for ``validate``).
+                Without steps, ``update`` searches and downloads
+                ``file_types``.
+            start, end, queries: The search (as for ``search``).
+            entries: Entry IDs to download and validate, or ``"all"``.
+            file_types: File types to download; by default those the steps
+                read (each step's ``file_types``).
+            step_options, readme, force, retry_failed: As for ``validate``.
             keep_files: Keep the downloaded input files. ``False`` deletes
                 the files this run downloaded once the entry is validated
                 (validation outputs are always kept), so only a few entries'
                 files are on disk at a time; they are downloaded again if a
                 later step needs them.
-            readme: ``True``: write ``README.md`` for each entry validated
-                in this run, and describe the protein folders they are in
-                (see ``write_protein_folders``; with a ``protein`` attribute
-                and a layout with a ``{protein}`` folder). ``"all"``: also rewrite the README of every other
-                entry with a folder (e.g. after adding an attribute, since
-                the Overview lists them); ``update(search=False,
-                readme="all")`` does only that. ``False``: write none.
             connections: Concurrent downloads.
             prefetch: Entries downloaded ahead of the one being validated.
-            force: Re-run the steps even if they are up to date.
-            retry_failed: Re-run steps that ended with an error.
 
         Returns:
             Counts from each stage.
 
         Raises:
-            ValueError: If there is nothing to do (``search``, ``download``
-                and ``validate`` all off, and ``readme`` not ``"all"``), or
-                for ``download=True, validate=False, keep_files=False``.
-            MissingDataRoot: If downloading, validating or ``readme="all"``
-                is asked for and the database has no data root.
+            ValueError: If neither ``steps`` nor ``file_types`` is given, or
+                for ``keep_files=False`` without steps.
+            MissingDataRoot: If the database has no data root.
         """
-        if readme not in (True, False, "all"):
-            raise ValueError(f"readme is True, False or 'all', not {readme!r}")
-        if not (search or download or validate or readme == "all"):
-            raise ValueError("Nothing to do: search, download and validate are all False")
-        if download or validate or readme == "all":
-            self.data_root  # noqa: B018 - raises MissingDataRoot before any work is done
-        if download and not (validate or keep_files):
-            raise ValueError("validate=False with keep_files=False would delete what it downloads")
-        if validate and not steps:
+        if not steps and file_types is None:
+            raise ValueError("Name the validation steps to run (steps=...), or the file_types to download; "
+                             "tfvp.steps.describe() lists the steps. To only search, use db.search().")
+        if not steps and not keep_files:
+            raise ValueError("keep_files=False without steps would delete what it downloads")
+        classes = self._steps_to_run(steps) if steps else {}
+        if file_types is None:
+            file_types = self._file_types(classes)
+        run_id = self.store.start_run("update", _date_text(start), _date_text(end))
+        counts = self._search(start, end, queries)
+        validated = self._download_and_validate(counts, entries, file_types, classes, step_options, download=True,
+                                                validate=bool(classes), keep_files=keep_files, readme=readme,
+                                                connections=connections, prefetch=prefetch, force=force,
+                                                retry_failed=retry_failed)
+        if readme and validated:
+            counts["protein_folders"] = self._write_protein_folders(validated)
+        self.store.finish_run(run_id, counts)
+        return counts
+
+    def write_readmes(self, entries: Sequence[str] | str = "all") -> dict:
+        """Rewrite the ``README.md`` of every entry with a folder, and the protein folders.
+
+        ``validate`` writes the READMEs of the entries it validates; this
+        rewrites all of them, e.g. after adding an attribute, which each
+        README's Overview lists.
+
+        Args:
+            entries: Entry IDs, or ``"all"``.
+
+        Returns:
+            Counts: READMEs and protein folders written.
+
+        Raises:
+            MissingDataRoot: If the database has no data root.
+        """
+        self.data_root  # noqa: B018 - raises MissingDataRoot before any work is done
+        counts = {"readmes": self._write_readmes(entries, {}, skip=set())}
+        counts["protein_folders"] = self._write_protein_folders(None)
+        return counts
+
+    def _search(self, start, end, queries) -> dict:
+        return {"select": self.select(start, end, queries), "attributes": self.fetch_attributes(),
+                "moved": self.layout()}
+
+    def _steps_to_run(self, steps: Sequence) -> dict:
+        """The step classes to run, after checking there are some and a data root."""
+        if not steps:
             raise ValueError("Name the validation steps to run, e.g. steps=tfvp.steps.PHENIX or "
                              "steps=['phenix_molprobity', 'em_map_fit']; tfvp.steps.describe() lists every step, and "
                              "tfvp.steps has lists of them by kind (DATA, FIT, GEOMETRY, COMPARISONS) and by "
                              "software (LICENSED, PHENIX, CCPEM, CCP4, OPEN_SOURCE)")
-        classes = self._runnable(self._resolve_steps(steps)) if validate else {}
-        run_id = self.store.start_run("update", _date_text(start) if search else None,
-                                      _date_text(end) if search else None)
-        counts: dict = {}
-        if search:
-            counts.update(select=self.select(start, end, queries), attributes=self.fetch_attributes(),
-                          moved=self.layout())
-        validated: set[str] = set()
-        if download or validate:
-            validated = self._download_and_validate(counts, entries, file_types, classes, step_options, download,
-                                                    validate, keep_files, bool(readme), connections, prefetch,
-                                                    force, retry_failed)
-        if readme == "all":
-            counts["readmes"] = self._write_readmes(entries, classes, skip=validated)
-        if readme == "all" or (readme and validated):
-            counts["protein_folders"] = self._write_protein_folders(None if readme == "all" else validated)
-        self.store.finish_run(run_id, counts)
-        return counts
+        self.data_root  # noqa: B018 - raises MissingDataRoot before any work is done
+        return self._runnable(self._resolve_steps(steps))
+
+    def _file_types(self, classes: dict) -> tuple[str, ...]:
+        """The file types the steps read, in ``FILE_TYPES`` order."""
+        wanted = set()
+        for cls in classes.values():
+            wanted.update(cls.needed_file_types(self.tools.get(getattr(cls, "package", ""))))
+        return tuple(t for t in FILE_TYPES if t in wanted)
 
     def _download_and_validate(self, counts: dict, entries, file_types, classes: dict, step_options, download: bool,
                                validate: bool, keep_files: bool, readme: bool, connections: int, prefetch: int,
@@ -186,10 +282,10 @@ class RunMixin:
         counts["waiting_for_files"] = len(waiting)
         if unplaced:
             counts["without_folder"] = len(unplaced)
-            print(f"{len(unplaced)} entries have no folder yet; run with search=True to finish their search.")
+            print(f"{len(unplaced)} entries have no folder yet; run db.search() to finish their search.")
         if waiting:
             shown = ", ".join(waiting[:10]) + (", ..." if len(waiting) > 10 else "")
-            hint = "their downloads failed; run again to retry" if download else "run with download=True first"
+            hint = "their downloads failed; run again to retry" if download else "download them first (db.download)"
             print(f"{len(waiting)} entries have no finished downloads ({shown}); {hint}.")
         return validated
 

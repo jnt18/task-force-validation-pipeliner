@@ -314,11 +314,12 @@ class ValidationStep:
     (``is_complete`` → skip) → ``prepare`` → ``execute`` → ``format_result``
     → ``summarize`` → record. Optionally they set ``version``, ``metrics``
     (the numbers in their ``summarize`` result worth comparing across
-    entries) and ``missing_requirements`` (tools the step needs).
+    entries), ``file_types`` (the files they read, which ``update``
+    downloads for them) and ``missing_requirements`` (tools the step needs).
 
     Steps that need more than the entry's own files (other entries,
     attribute values, reference sequences) read ``entry.context``, and may
-    implement ``finish``, which ``tfvp.Database.update`` calls once after
+    implement ``finish``, which ``validate`` and ``update`` call once after
     the last entry.
 
     Args:
@@ -332,6 +333,14 @@ class ValidationStep:
     version = 1
     # Numbers the step reports, stored in the database's metric table.
     metrics: Mapping[str, Metric] = NO_METRICS
+    #: The file types the step reads (see ``tfvp.fetch.FILE_TYPES``): ``update`` downloads these for the
+    #: steps it runs. The default is the model in both formats.
+    file_types: tuple[str, ...] = ("cif", "pdb")
+
+    @classmethod
+    def needed_file_types(cls, tool=None) -> tuple[str, ...]:
+        """The file types this step reads; ``tool`` is the licensed program's installation, if any."""
+        return cls.file_types
 
     @classmethod
     def missing_requirements(cls) -> str | None:

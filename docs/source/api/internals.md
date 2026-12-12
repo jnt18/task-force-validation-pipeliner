@@ -20,7 +20,7 @@ This page is for contributors: how `tfvp` is put together and why. Using
 
 | Module | Contents |
 |---|---|
-| `tfvp/database/` | `Database`, one mixin per part: `definition.py` (creating, opening, `config()`, `save()`), `search.py` (search, attributes, folders), `files.py` (downloads), `validation.py` (choosing and running steps, `reindex()`), `run.py` (`update()`), `results.py` (views, `tables()`, `sql()`), `compare.py` (`rmsd()`, `rmsd_heatmap()`), `reports.py` (weekly reports), `protein_folders.py` (each protein folder's README, FASTA and glycosylation table), `website.py`, `readme.py` (each entry's README) and `context.py` (what steps read from the database) |
+| `tfvp/database/` | `Database`, one mixin per part: `definition.py` (creating, opening, `config()`, `save()`), `search.py` (search, attributes, folders), `files.py` (downloads), `validation.py` (choosing and running steps, `reindex()`), `run.py` (`search()`, `download()`, `validate()`, `update()`), `results.py` (views, `tables()`, `sql()`), `compare.py` (`rmsd()`, `rmsd_heatmap()`), `reports.py` (weekly reports), `protein_folders.py` (each protein folder's README, FASTA and glycosylation table), `website.py`, `readme.py` (each entry's README) and `context.py` (what steps read from the database) |
 | `tfvp/store.py` | `Store`, the SQLite file: schema, migrations, reading and writing records |
 | `tfvp/settings.py` | The definition as stored, and which changes are structural |
 | `tfvp/rcsb.py` | RCSB search and data API through rcsb-api; path checks (`resolve_path`, `find_paths`) |
@@ -53,7 +53,7 @@ file is opened; `PRAGMA user_version` records how far a file is.
 
 ## A run
 
-`update()` (`run.py`):
+`update()` (`run.py`); `search()`, `download()` and `validate()` each run one stage:
 
 1. **Search** (`search.py`): each query is wrapped as an rcsb-api query
    (`rcsb.StoredQuery`) with the date window `&`-ed on and run for polymer
@@ -90,7 +90,7 @@ entities, entries by folder, reference sequences and the stored comparisons.
 Reference sequences come from the attribute that named the entities
 (`reference_sequences`); `FastaMatch` and `UniProtMatch` cache, while
 computing, which sequences matched, so the `sequence` step searches nothing.
-After the last entry `update()` calls every step's `finish(context)`; the
+After the last entry `validate()` and `update()` call every step's `finish(context)`; the
 `rmsd` step uses it to update the other entries of the folders it compared
 in (their metrics and `rmsd.csv`) and redraw the heatmaps once per run
 rather than once per entry. Its pairs (table `rmsd_pair`) carry both

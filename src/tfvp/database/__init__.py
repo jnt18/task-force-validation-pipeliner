@@ -8,17 +8,19 @@ definition::
 
     sars2 = attrs.rcsb_entity_source_organism.taxonomy_lineage.name == "Severe acute respiratory syndrome coronavirus 2"
     db = tfvp.Database("sars.sqlite", queries={"SARS-CoV-2": sars2})
-    db.update(start="beginning")   # search only
+    db.search(start="beginning")
     db = tfvp.Database.open("sars.sqlite", data_root="data")
-    db.update(download=True, validate=True, steps=tfvp.steps.GEOMETRY)
+    db.download(file_types=["cif", "pdb"])
+    db.validate(steps=tfvp.steps.GEOMETRY)
+    # later runs, all three at once: db.update(steps=tfvp.steps.GEOMETRY)
 
 Reopen it later with ``tfvp.Database.open("sars.sqlite")``. To change the
 definition, call ``tfvp.Database`` again with the full definition:
 additions (a query, an attribute) just apply; changing or removing what is
 already stored raises ``SettingsChanged`` unless ``accept_changes=True``.
 
-Run options (file types, validation steps, step options) are arguments of
-``update``. Every run can be interrupted and started again: files that were
+The stages are methods: ``search``, ``download`` and ``validate``, and
+``update`` runs all three together, faster. Every run can be interrupted and started again: files that were
 downloaded and steps that were validated (for the entry's current revision)
 are not repeated. Downloads run in a background thread with their own event
 loop, so runs work in Jupyter notebooks as well as in scripts.

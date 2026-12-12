@@ -17,7 +17,7 @@ logger = logging.getLogger("tfvp")
 
 
 class SearchMixin:
-    """The search stage of ``update``; each part is also a method for notebooks."""
+    """The search stage (``search``, and ``update``); each part is also a method."""
 
     def _windows(self, start, end, queries) -> dict[str, tuple[str | None, str]]:
         """Date range to search for each query; checked for all before anything is searched."""
@@ -32,7 +32,7 @@ class SearchMixin:
             if start == "last_update":
                 if not covered:
                     raise ValueError(f"Query {name!r} has never been searched, so there is no last update. Pass "
-                                     f"start='beginning' (or a date), e.g. update(start='beginning', "
+                                     f"start='beginning' (or a date), e.g. search(start='beginning', "
                                      f"queries=[{name!r}]).")
                 first = covered[-1][1]  # repeat the last day: later releases on the same day
             elif start == "beginning":

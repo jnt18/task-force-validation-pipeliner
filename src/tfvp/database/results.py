@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from tfvp.steps import ALL as ALL_STEPS
 from tfvp.rcsb import DEPOSITED_METRICS
+from tfvp.steps import ALL as ALL_STEPS
 
 
 class ResultsMixin:
@@ -74,6 +74,32 @@ class ResultsMixin:
         columns += [pl.Series(name, [r["values"][name] for r in rows], strict=False) for name in self.attributes]
         columns += [pl.Series(name, [r[name] for r in rows], dtype=dtype) for name, dtype in tail.items()]
         return pl.DataFrame(columns).with_columns(pl.col("release_date", "revision_date").str.to_date())
+
+    def entities(self, include_superseded: bool = False):
+        """The polymer entities found, with the queries that matched them and their attributes.
+
+        ``entries()`` lists each entity-level attribute per entry, as the list
+        of its entities' values; this has one row per entity.
+
+        Args:
+            include_superseded: Also list the entities of superseded entries.
+
+        Returns:
+            A polars DataFrame, one row per entity: ``id`` (e.g. ``"9z45_1"``),
+            ``entry_id``, ``queries`` and one column per entity-level attribute.
+        """
+        import polars as pl
+
+        shapes = {name: many for name, (level, many) in self._shapes().items() if level == "entity"}
+        matched = self.store.entity_queries()
+        rows = [{"id": entity_id, "entry_id": entry["id"], "queries": matched.get(entity_id, []), **values}
+                for entry in self._entries(include_superseded=include_superseded)
+                for entity_id, values in self.store.entity_values(entry["id"], shapes).items()]
+        columns = [pl.Series("id", [r["id"] for r in rows], dtype=pl.String),
+                   pl.Series("entry_id", [r["entry_id"] for r in rows], dtype=pl.String),
+                   pl.Series("queries", [r["queries"] for r in rows], dtype=pl.List(pl.String))]
+        columns += [pl.Series(name, [r[name] for r in rows], strict=False) for name in shapes]
+        return pl.DataFrame(columns)
 
     def status(self, steps: Sequence = ALL_STEPS):
         """What is done and what is left, per validation step.

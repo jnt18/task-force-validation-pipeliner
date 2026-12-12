@@ -169,11 +169,11 @@ def test_step_lists_match_the_registered_steps():
 
 
 def test_steps_are_named_lists_and_none_run_unless_chosen(setup):
-    """``tfvp.steps`` lists every step by kind and by software, and ``update`` validates only the steps named.
+    """``tfvp.steps`` lists every step by kind and by software, and ``validate`` runs only the steps named.
 
     Protects against steps running that the user did not choose, and step
-    lists that miss or repeat a step. Example: ``update(validate=True)``
-    without ``steps`` raises and says where the lists are; ``OPEN_SOURCE`` is
+    lists that miss or repeat a step. Example: ``validate(steps=[])``
+    raises and says where the lists are; ``OPEN_SOURCE`` is
     ``DATA + FIT + GEOMETRY + COMPARISONS``; ``describe()`` has one row per
     step, ``molprobity``'s counterpart being ``phenix_molprobity``."""
     from tfvp import steps
@@ -184,10 +184,11 @@ def test_steps_are_named_lists_and_none_run_unless_chosen(setup):
     assert table["step"].to_list() == list(steps.ALL)
     row = table.filter(table["step"] == "molprobity").row(0, named=True)
     assert (row["kind"], row["software"], row["counterpart"]) == ("geometry", "open source", "phenix_molprobity")
+    assert row["file_types"] == ["cif", "pdb", "mtz"]  # what update downloads for it
     assert table.filter(table["step"] == "ccpem_em_map_fit").row(0, named=True)["software"] == "CCP-EM"
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
     with pytest.raises(ValueError, match="Name the validation steps to run.*tfvp.steps.describe"):
-        db.update("beginning", "2026-01-31", validate=True)
-    assert db.update("beginning", "2026-01-31")["select"]["entries"] == 1  # searching needs no steps
+        db.validate(steps=[])
+    assert db.search(start="beginning", end="2026-01-31")["select"]["entries"] == 1  # searching needs no steps

@@ -75,15 +75,22 @@ from rcsbapi.search import search_attributes as attrs
 h3n2 = attrs.rcsb_entity_source_organism.taxonomy_lineage.name == "H3N2"
 db = tfvp.Database("influenza.sqlite", queries={"H3N2": h3n2},
                    layout="pdb/{protein}/{query}/{entry}")
-db.update(start="2026-10-28", end="2026-11-25")   # search
+db.search(start="2026-10-28", end="2026-11-25")
 db.entries()                                      # what was found, as a polars DataFrame
 
 db = tfvp.Database.open("influenza.sqlite", data_root="data",
                         tools={"phenix": "/Applications/phenix-1.21.2-5419"})
 db.check_tools()                                  # is Phenix set up? one trial run per step
-db.update(search=False, download=True, validate=True, steps=tfvp.steps.PHENIX)
+db.download(file_types=["cif", "pdb", "mtz"])
+db.validate(steps=tfvp.steps.PHENIX)
 db.metrics()                                      # one row per entry, one column per number
 ```
+
+`search`, `download` and `validate` are the three stages; `update` runs all
+three in one call, and is the fastest way to: it validates each entry as
+soon as its files are there, while the next ones download, and downloads
+only the file types the steps read. A weekly run is
+`db.update(steps=tfvp.steps.PHENIX)`.
 
 No step runs unless you name it. `tfvp.steps.describe()` lists them all:
 the licensed steps (`phenix_molprobity`, `ccpem_em_map_fit`, ...),
@@ -101,7 +108,7 @@ query them by ID:
 ```python
 entry_id = attrs.rcsb_entry_container_identifiers.entry_id
 db = tfvp.Database(queries={"mine": entry_id.in_(["5rvt", "6vsb"])}, data_root="checks")
-db.update(start="beginning", download=True, validate=True, steps=tfvp.steps.GEOMETRY)
+db.update(steps=tfvp.steps.GEOMETRY, start="beginning")
 db.metrics()
 ```
 

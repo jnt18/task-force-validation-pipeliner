@@ -1,4 +1,4 @@
-"""``README.md`` in each entry folder, written by ``update()`` for every validated entry."""
+"""``README.md`` in each entry folder, written by ``validate`` and ``update`` for every validated entry, and by ``write_readmes``."""
 
 from __future__ import annotations
 

@@ -46,6 +46,7 @@ class PDBRedoStep(ValidationStep):
     """
 
     name = "pdb_redo"
+    file_types = ()  # downloads from PDB-REDO itself
     version = 2  # 2: R values before and after re-refinement
     metrics = {
         "r_free_deposited": Metric("R-free in the deposited header", better="lower"),

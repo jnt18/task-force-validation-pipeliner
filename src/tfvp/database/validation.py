@@ -15,7 +15,7 @@ from tfvp.fetch import FILE_TYPES
 
 
 class ValidationMixin:
-    """The validation stage of ``update``, and ``reindex``."""
+    """The validation stage (``validate``, and ``update``), and ``reindex``."""
 
     @staticmethod
     def _resolve_steps(steps: Sequence) -> dict[str, type]:
@@ -97,7 +97,7 @@ class ValidationMixin:
           the placeholders they use;
         - **version** (licensed packages): the version the program reports
           is the one the database was defined with;
-        - **run:** the step on one entry, as ``update`` would run it, but on a
+        - **run:** the step on one entry, as ``validate`` would run it, but on a
           copy of the entry in ``<data_root>/.tfvp-check/`` (hard links, so
           no data is copied). Nothing is stored and no result changes.
 

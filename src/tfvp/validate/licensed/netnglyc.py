@@ -10,7 +10,7 @@ on the folder's ``sequence_info.fasta`` in ``<protein folder>/licensed/netnglyc/
 and lists the predictions in the folder's README, labelled with NetNGlyc's
 version, next to the open-source sequon table. It runs again only when the
 sequences, the version or the command change. ``netnglyc`` is not run per
-entry by ``update``.
+entry by ``validate``.
 """
 
 from __future__ import annotations

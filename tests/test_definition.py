@@ -56,8 +56,7 @@ def test_definition_is_stored_in_the_database_and_survives_moving(setup, tmp_pat
     ``elsewhere/`` and keeps its searched date ranges."""
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
-    make(layout="{year}/{entry}", queries={"q": {"query": QUERY}}).update(
-        "beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    make(layout="{year}/{entry}", queries={"q": {"query": QUERY}}).update(start="beginning", end="2026-01-31", file_types=FILES)
     db = reopen(root, rcsb)
     assert db.layout_template == "{year}/{entry}" and db.queries == {"q": QUERY}
     assert db.store.get_meta("definition")["data_root"] == "."
@@ -82,7 +81,7 @@ def test_database_in_memory_runs_and_can_be_saved(setup, tmp_path):
     rcsb.add("1abc", "2026-01-10")
     db = make(database=None, attributes=DESCRIPTION)
     assert db.database_path is None and db.config()["database_path"] is None
-    db.update(start="beginning", end="2026-02-01", download=True, validate=True, steps=["fake", "needs_pdb"])
+    db.update(steps=["fake", "needs_pdb"], start="beginning", end="2026-02-01")
     assert db.entries()["id"].to_list() == ["1abc"]
     saved = db.save(tmp_path / "copy" / "saved.sqlite")
     with pytest.raises(FileExistsError):
@@ -99,23 +98,24 @@ def test_data_root_is_needed_only_to_download_and_validate(setup):
 
     Protects against forcing a folder on users who only want the metadata, and
     against losing the data root when the definition is passed again. Example:
-    ``update(download=True)`` on a database without data root raises
+    ``download()`` on a database without data root raises
     MissingDataRoot; ``Database.open(path, data_root=...)`` then works."""
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make(data_root=None)
     assert db.config()["data_root"] is None
-    counts = db.update(start="beginning", end="2026-02-01")  # searches only, by default
+    counts = db.search(start="beginning", end="2026-02-01")  # searches only, by default
     assert "files" not in counts and db.entries()["path"].to_list() == ["q/1abc"]
     with pytest.raises(MissingDataRoot, match="data_root"):
-        db.update(search=False, download=True)
+        db.download()
     with pytest.raises(MissingDataRoot):
         db.data_root
     db.close()
     assert not (root / "q").exists()  # no folders without a data root
     opened = Database.open(root / "db.sqlite", data_root=root, rcsb=lambda: rcsb,
                            downloader=lambda connections: downloader)  # the first data root is no change
-    opened.update(search=False, download=True, validate=True, **VALIDATE)
+    opened.download()
+    opened.validate(**VALIDATE)
     assert (root / "q/1abc/1abc.cif").is_file()
     opened.close()
     again = make(data_root=None)  # the full definition without a data root keeps the stored one
@@ -162,8 +162,7 @@ def test_structural_changes_need_accept_changes(setup, tmp_path):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     protein = {"protein": RcsbAttribute("rcsb_polymer_entity.pdbx_description")}
-    make(attributes=protein, layout="{protein}/{query}/{entry}").update(
-        "beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
+    make(attributes=protein, layout="{protein}/{query}/{entry}").update(start="beginning", end="2026-01-31", file_types=FILES)
     assert (root / "protein_of_1abc/q/1abc/1abc.cif").is_file()
 
     with pytest.raises(SettingsChanged, match="the layout changed"):

@@ -44,7 +44,7 @@ how to check its command against your version.
 
 ## Choosing the steps
 
-`update(validate=True)` runs only the steps you name. Every step has a name,
+`validate` and `update` run only the steps you name. Every step has a name,
 a string; `tfvp.steps` lists them all and groups them:
 
 ```python
@@ -52,8 +52,8 @@ import tfvp
 from tfvp import steps
 
 steps.describe()            # a table: step, kind, software, applies to, what it checks, counterpart
-db.update(validate=True, steps=steps.PHENIX + steps.FIT)
-db.update(validate=True, steps=["phenix_molprobity", "phenix_cablam", "ccpem_em_map_fit", "auspex"])
+db.validate(steps=steps.PHENIX + steps.FIT)
+db.validate(steps=["phenix_molprobity", "phenix_cablam", "ccpem_em_map_fit", "auspex"])
 ```
 
 | List | Steps |

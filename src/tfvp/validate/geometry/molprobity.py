@@ -31,6 +31,7 @@ class MolprobityStep(ValidationStep):
     """Run aggregate MolProbity validation and save its report."""
 
     name = "molprobity"
+    file_types = ("cif", "pdb", "mtz")  # the mtz for R-work and R-free
     version = 2  # 2: free set from _refln.status; no protein numbers without protein
 
     def check_input(self, entry: Entry):

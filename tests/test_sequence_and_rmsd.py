@@ -34,7 +34,7 @@ def test_sequence_step_finds_mutations_and_unmodelled_residues(setup, tmp_path, 
     match = fasta_match(tmp_path, monkeypatch, {REFERENCE: {"1abc_1"}})
     models = {"1abc": ([(MUTANT, {"A": range(3, 18), "B": range(1, 21)})], 0.0)}
     db, root = database(setup, models, {"1abc": "Spike"}, layout="{query}/{entry}", protein=match)
-    db.update(search=False, validate=True, steps=["sequence"], readme=False)
+    db.validate(steps=["sequence"], readme=False)
     result = db.store.validations("1abc")["sequence"]["result"]
     entity = result["entities"][0]
     assert entity["reference"] == "Spike" and entity["mutations"] == ["F5Y"] and entity["identity"] == 95.0
@@ -92,8 +92,8 @@ def test_rmsd_compares_within_the_folder_once_and_draws_a_heatmap(setup, monkeyp
     one = [(REFERENCE, {"A": range(1, 21)})]
     models = {"1abc": (one, 0.0), "2abc": (one, 0.0), "3abc": (one, 0.6), "4xyz": (one, 0.0)}
     db, root = database(setup, models, {"1abc": "Spike", "2abc": "Spike", "3abc": "Spike", "4xyz": "Other"})
-    run = dict(search=False, validate=True, steps=["rmsd"], readme=False)
-    db.update(**run)
+    run = dict(steps=["rmsd"], readme=False)
+    db.validate(**run)
 
     pairs = db.rmsd("q/Spike")
     assert pairs.height == 3 and set(pairs["entry_1"]) | set(pairs["entry_2"]) == {"1abc", "2abc", "3abc"}
@@ -112,15 +112,15 @@ def test_rmsd_compares_within_the_folder_once_and_draws_a_heatmap(setup, monkeyp
     counted = []
     real = rmsd_module.compare
     monkeypatch.setattr(rmsd_module, "compare", lambda *a: counted.append(a[0]) or real(*a))
-    db.update(**run, force=True)
+    db.validate(force=True, **run)
     assert counted == []  # every pair is stored for these versions
 
     # One folder up, other proteins are in reach, but only chains of the same protein are compared...
-    db.update(**run, force=True, step_options={"rmsd": {"depth": 1}})
+    db.validate(step_options={"rmsd": {"depth": 1}}, force=True, **run)
     assert db.rmsd("q").height == 6 and db.rmsd("q").filter(entry_2="4xyz")["rmsd"].null_count() == 3
     assert (root / "q/heatmap.png").is_file()
     # ... unless the match attribute is switched off, which recomputes the pairs.
-    db.update(**run, force=True, step_options={"rmsd": {"depth": 1, "match": ""}})
+    db.validate(step_options={"rmsd": {"depth": 1, "match": ""}}, force=True, **run)
     assert db.rmsd("q").filter(entry_2="4xyz")["rmsd"].null_count() == 0
     assert db.metrics(["compared"]).sort("id")["compared"].to_list() == [3.0, 3.0, 3.0, 3.0]
     db.close()
@@ -134,7 +134,7 @@ def test_rmsd_needs_the_other_models_on_disk(setup):  # noqa: F811
     one = [(REFERENCE, {"A": range(1, 21)})]
     db, root = database(setup, {"1abc": (one, 0.0), "2abc": (one, 0.0)}, {"1abc": "Spike", "2abc": "Spike"})
     (root / "q/Spike/2abc/2abc.cif").unlink()
-    db.update(search=False, validate=True, steps=["rmsd"], readme=False, entries=["1abc"])
+    db.validate(steps=["rmsd"], entries=["1abc"], readme=False)
     assert db.store.validations("1abc")["rmsd"]["result"]["unavailable"] == 1
     assert db.rmsd().height == 0
     db.close()
@@ -153,11 +153,11 @@ def test_rmsd_pairs_use_the_partners_current_revision(setup, monkeypatch):
     monkeypatch.setattr(rmsd_module, "compare", lambda a, b, c: (read.append((a[0], b[0])) or
                         {"chain": "A", "other_chain": "A", "rmsd": 1.0, "aligned_atoms": 3}))
     monkeypatch.setattr(rmsd_module.RmsdStep, "missing_requirements", classmethod(lambda cls: None))
-    kw = dict(file_types=["cif"], download=True, validate=True, steps=["rmsd"], readme=False,
+    kw = dict(file_types=["cif"], steps=["rmsd"], readme=False,
               step_options={"rmsd": {"heatmap": False}})
     rcsb.add("2def", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", **kw)
+    db.update(start="beginning", end="2026-01-31", **kw)
     (root / "q/2def/2def.cif").write_text("2def OLD coordinates")
     # 2def revised; 1abc released; 2def's new cif fails to download this run
     rcsb.add("2def", "2026-01-10", revision="2026-02-05", version="1.1")
@@ -180,11 +180,11 @@ def test_rmsd_updates_earlier_entries_results_when_new_ones_arrive(setup, monkey
     monkeypatch.setattr(rmsd_module, "load_chains", lambda path, eid, ents, match: [path.read_text()])
     monkeypatch.setattr(rmsd_module, "compare", lambda a, b, c: {"chain": "A", "other_chain": "A", "rmsd": 1.0, "aligned_atoms": 3})
     monkeypatch.setattr(rmsd_module.RmsdStep, "missing_requirements", classmethod(lambda cls: None))
-    kw = dict(file_types=["cif"], download=True, validate=True, steps=["rmsd"], readme=False,
+    kw = dict(file_types=["cif"], steps=["rmsd"], readme=False,
               step_options={"rmsd": {"heatmap": False}})
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    db.update("beginning", "2026-01-31", **kw)
+    db.update(start="beginning", end="2026-01-31", **kw)
     rcsb.add("2def", "2026-02-05")
     db.update(end="2026-02-28", **kw)
     metric = db.store.metric_values([("rmsd", "compared")])["1abc"][("rmsd", "compared")]

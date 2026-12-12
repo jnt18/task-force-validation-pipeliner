@@ -25,7 +25,7 @@ db.check_tools(["ccpem_em_map_fit"])     # finds the programs, runs it once on a
 ```
 
 ```python
-db.update(validate=True, steps=["ccpem_em_map_fit"])
+db.validate(steps=["ccpem_em_map_fit"])
 ```
 
 ## Checking the command against your version

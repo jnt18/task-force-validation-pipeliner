@@ -48,8 +48,8 @@ def test_metrics_are_stored_and_tabulated(setup):
     rcsb.add("1abc", "2026-01-10")
     rcsb.add("2def", "2026-01-11")
     db = make()
-    db.update("beginning", "2026-01-31", file_types=FILES, validate=False, download=True)
-    db.update(search=False, download=False, steps=["fake", CustomStep], entries=["1abc"], readme=False, validate=True)
+    db.update(start="beginning", end="2026-01-31", file_types=FILES)
+    db.validate(steps=["fake", CustomStep], entries=["1abc"], readme=False)
     table = db.metrics()
     assert table.columns == ["id", "custom.value", "deposited.resolution", "fake.half", "fake.value"]
     assert table.rows() == [("1abc", 7.0, 2.0, 21.0, 42.0), ("2def", None, 2.0, None, None)]
@@ -194,7 +194,7 @@ def test_readme_credits_the_programs_whose_results_it_shows(tmp_path):
 
 
 def test_update_can_rewrite_every_readme(setup, monkeypatch):
-    """``update(readme="all")`` rewrites every entry's README and the protein folders.
+    """``write_readmes()`` rewrites every entry's README and the protein folders.
 
     Protects against READMEs missing a newly added attribute. Example: 2 READMEs
     and 2 protein folders are written; ``readme="some"`` is refused."""
@@ -203,12 +203,8 @@ def test_update_can_rewrite_every_readme(setup, monkeypatch):
     written = []
     monkeypatch.setattr(readme.Readme, "write", lambda self, db, entry: written.append(entry["id"]) or entry["id"])
     db, _ = validated_database(setup)
-    counts = db.update(search=False, download=False, validate=False, readme="all")
+    counts = db.write_readmes()
     assert counts == {"readmes": 2, "protein_folders": 2} and written == ["1abc", "2def"]
-    with pytest.raises(ValueError, match="readme is True, False or 'all'"):
-        db.update(readme="some", download=True, validate=True)
-    with pytest.raises(ValueError, match="Nothing to do"):
-        db.update(search=False, download=False, validate=False)
 
 
 def test_weekly_reports_list_new_and_revised_entries_per_week(setup, tmp_path):  # noqa: F811
@@ -220,11 +216,11 @@ def test_weekly_reports_list_new_and_revised_entries_per_week(setup, tmp_path): 
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-07", description="Spike")
     db = make(attributes={"protein": RcsbAttribute(DESCRIPTION_PATH)})
-    db.update("beginning", "2026-01-10")
+    db.search(start="beginning", end="2026-01-10")
     rcsb.add("1abc", "2026-01-07", revision="2026-01-14", version="1.1", description="Spike")
     rcsb.add("2abc", "2026-01-14", description="Nucleoprotein")
     rcsb.add("3abc", "2026-01-14", description="Spike")
-    db.update("2026-01-10", "2026-01-20")
+    db.search(start="2026-01-10", end="2026-01-20")
 
     table = db.report("2026-01-01", "2026-01-20")
     assert table.select("week", "entry", "change", "version").rows() == [
@@ -263,7 +259,7 @@ def test_protein_folders_describe_references_glycans_and_structures(setup, tmp_p
     chain = [(GLYCOPROTEIN, {"A": range(1, 21)})]
     models = {"1abc": (chain, 0.0, [("A", 3)]), "2abc": (chain, 0.0), "3abc": (chain, 0.0, [("A", 3)])}
     db, root = database(setup, models, {e: "x" for e in models}, layout="pdb/{protein}/{query}/{entry}", protein=match)
-    db.update(search=False, validate=True, steps=["sequence"], readme=False)
+    db.validate(steps=["sequence"], readme=False)
     assert db.store.validations("1abc")["sequence"]["result"]["entities"][0]["glycans"] == [3]
 
     assert db.write_protein_folders() == [root / "pdb/prot/README.md"]
@@ -281,7 +277,7 @@ def test_protein_folders_describe_references_glycans_and_structures(setup, tmp_p
     from tfvp.database import readme as entry_readme
 
     monkeypatch.setattr(entry_readme.Readme, "write", lambda self, db, entry: None)
-    assert db.update(search=False, readme="all")["protein_folders"] == 1
+    assert db.write_readmes()["protein_folders"] == 1
     with pytest.raises(ValueError, match="named after 'organism'"):
         db.write_protein_folders(by="organism")
     db.close()

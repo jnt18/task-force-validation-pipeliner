@@ -598,6 +598,17 @@ class Store:
                                        else row.get(name)) for name, many in attributes.items()}
         return found
 
+    def entity_queries(self) -> dict[str, list[str]]:
+        """The queries that matched each entity.
+
+        Returns:
+            ``{entity_id: [query, ...]}``, queries sorted.
+        """
+        found: dict[str, list[str]] = {}
+        for r in self.db.execute("SELECT entity_id, query FROM entity_query ORDER BY query"):
+            found.setdefault(r[0], []).append(r[1])
+        return found
+
     def set_path(self, entry_id: str, path: str) -> None:
         """Store an entry's folder (relative to the data root).
 
@@ -806,7 +817,7 @@ class Store:
         """Record the start of a run.
 
         Args:
-            kind: ``update``.
+            kind: ``search``, ``download``, ``validate`` or ``update``.
             start: First day of the date range, if any.
             end: Last day of the date range, if any.
 

@@ -8,15 +8,15 @@ owns:
 # Defining a database
 
 Everything in `tfvp` goes through one object, `tfvp.Database`. Its arguments
-define what the database holds and where it puts it; `update()` then
-searches, downloads and validates:
+define what the database holds and where it puts it; `search()`,
+`download()` and `validate()` then fill it, or `update()` all three at once:
 
 ```python
 import tfvp
 
 db = tfvp.Database("influenza.sqlite", queries=queries, attributes=attributes,
                    layout="pdb/{protein}/{query}/{entry}", data_root="data")
-db.update(start="beginning", download=True, validate=True, steps=tfvp.steps.GEOMETRY)
+db.update(steps=tfvp.steps.GEOMETRY, start="beginning")
 ```
 
 The arguments are stored in the database file, so later sessions only need
