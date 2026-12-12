@@ -1,3 +1,9 @@
+---
+# API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
+owns:
+  - tfvp.Database.remove_query#removing-a-query-and-what-it-found
+---
+
 # Queries (`queries`)
 
 `queries` says which structures belong in the database: a dict of
@@ -116,6 +122,28 @@ Changing or removing a stored query is a structural change (see
 [Changing the definition](accept_changes.md)): a changed query is searched
 again from the beginning; a removed one forgets its searched dates, and its
 entries stay.
+
+## Removing a query and what it found
+
+`db.remove_query(name)` removes a query together with everything only it
+found:
+
+```python
+db.remove_query("H5N8")                       # the database only
+db.remove_query("H5N8", delete_folders=True)  # and the entries' folders in the data root
+```
+
+It deletes the query and its searched dates, the entities only it matched,
+and the entries left without entities, with their attribute values, file
+records, validation results and metrics (the tables `query`, `coverage`,
+`entity`, `entity_query`, `entry`, `attribute_done`, `file`, `validation`,
+`metric`, `revision` and `rmsd_pair`). An entry another query also found
+stays, with only that query's entities; if the layout has a `{query}`
+folder, its folder moves (from `H5N1-H5N8/…` to `H5N1/…`). The entry
+folders stay on disk unless `delete_folders=True`. Afterwards,
+`db.write_protein_folders()` and `db.write_reports()` bring the protein
+folder READMEs and the weekly reports up to date. It returns the numbers of
+entries and entities removed and of folders deleted.
 
 The Coronavirus Structural Task Force's queries are presets:
 `tfvp.presets.covid()["queries"]` and `tfvp.presets.influenza()["queries"]`.

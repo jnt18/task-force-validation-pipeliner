@@ -33,7 +33,7 @@ Either way, the new definition is compared with the stored one:
 | Change | With `accept_changes=True` |
 |---|---|
 | A query changed | Its searched dates are reset; it is searched again from the beginning |
-| A query removed | Its searched dates are forgotten; its entries stay |
+| A query removed | Its searched dates are forgotten; its entries stay (`db.remove_query(name)` removes them too; see [Queries](queries.md#removing-a-query-and-what-it-found)) |
 | An attribute changed, removed or moved | It and the attributes after it are computed again (they may use it); a removed one's column is dropped |
 | The layout changed | The entry folders move to the new layout (`db.layout()`, or the next `search()` or `update()`) |
 | The data root changed | The folders are not moved; move them yourself |

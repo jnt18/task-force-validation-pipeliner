@@ -131,3 +131,33 @@ def test_gap_between_requested_ranges_warns(setup):
         warnings.simplefilter("error")
         db.update(start="2026-02-02", end="2026-02-28", file_types=FILES)  # fills the gap
     assert db.coverage() == {"q": [("2026-01-01", "2026-04-01")]}
+
+
+def test_remove_query_removes_what_only_it_found(setup, tmp_path):
+    """``remove_query`` deletes a query and the entries only it found, with their files and results.
+
+    Protects against a dropped query leaving its structures, numbers or
+    folders behind, and against it taking entries another query also found.
+    Example: ``q`` found 1abc, ``r`` found 1abc and 2def; removing ``r``
+    removes 2def (its metrics and, with ``delete_folders``, its folder) and
+    keeps 1abc, whose folder moves from ``q-r/1abc`` to ``q/1abc``."""
+    make, rcsb, _, root = setup
+    rcsb.add("1abc", "2026-01-10")
+    rcsb.add("2def", "2026-02-10")
+    (tmp_path / "r.json").write_text(json.dumps(QUERY))
+    db = make(queries={"q": tmp_path / "q.json", "r": tmp_path / "r.json"})
+    db.update(steps=["fake"], start="beginning", end="2026-01-31", queries=["q"], readme=False)
+    db.update(steps=["fake"], start="beginning", end="2026-02-28", queries=["r"], readme=False)
+    assert db.entities()["queries"].to_list() == [["q", "r"], ["r"]]
+    assert db.entries()["path"].to_list() == ["q-r/1abc", "r/2def"] and (root / "r/2def").is_dir()
+
+    with pytest.raises(KeyError, match="No query 'x'"):
+        db.remove_query("x")
+    counts = db.remove_query("r", delete_folders=True)
+    assert counts == {"entries": 1, "entities": 1, "folders_deleted": 1}
+    assert db.entries()["id"].to_list() == ["1abc"] and db.entities()["queries"].to_list() == [["q"]]
+    assert db.metrics()["id"].to_list() == ["1abc"] and set(db.coverage()) == {"q"}
+    assert not (root / "r/2def").exists()
+    assert db.entries()["path"].to_list() == ["q/1abc"] and (root / "q/1abc").is_dir()  # moved: {query} is now q
+    db.close()
+    assert list(Database.open(root / "db.sqlite").queries) == ["q"]  # gone from the file too

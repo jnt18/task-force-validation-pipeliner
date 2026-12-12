@@ -235,6 +235,50 @@ class DefinitionMixin:
             {name: (level_of(value), column_type(value)) for name, value in self.attributes.items()}, stale)
         self.store.set_meta("definition", new)
 
+    def remove_query(self, name: str, delete_folders: bool = False) -> dict:
+        """Remove a query and everything only it found from the database.
+
+        Deletes the query, the dates it was searched for, the entities only
+        it matched and the entries left without entities, with their
+        attribute values, file records, validation results and metrics.
+        Entries another query also found stay, without this query's entities
+        (their folder moves if the layout uses ``{query}``). The entry
+        folders in the data root stay unless ``delete_folders``.
+
+        Passing the full definition without this query
+        (``accept_changes=True``) only forgets the query and its dates; this
+        removes what it found too. Protein folder READMEs and weekly reports
+        are rewritten by ``write_protein_folders`` and ``write_reports``.
+
+        Args:
+            name: The query's name.
+            delete_folders: Also delete the removed entries' folders (downloads
+                and validation outputs) from the data root.
+
+        Returns:
+            Counts: ``entries`` and ``entities`` removed, ``folders_deleted``.
+
+        Raises:
+            KeyError: If the database has no such query.
+        """
+        import shutil
+
+        if name not in self.queries:
+            raise KeyError(f"No query {name!r}; the queries are {sorted(self.queries)}")
+        if delete_folders:
+            self.data_root  # noqa: B018 - raises MissingDataRoot before anything is removed
+        removed = self.store.remove_query_and_entries(name)
+        del self.queries[name]
+        deleted = 0
+        if delete_folders:
+            for path in removed["paths"]:
+                folder = self.data_root / path if path else None
+                if folder and folder.is_dir():
+                    shutil.rmtree(folder)
+                    deleted += 1
+        self.layout()  # entries another query also found may have a new folder
+        return {"entries": len(removed["entries"]), "entities": len(removed["entities"]), "folders_deleted": deleted}
+
     def save(self, database_path: str | Path) -> Path:
         """Copy the database to a file, e.g. to keep one that lives in memory.
 
