@@ -15,7 +15,7 @@ Licensed steps (``phenix_*``, ``ccpem_*``, ``ccp4_*``) run the programs the
 task force used, from the database's ``tools``; they are recommended where
 you have the programs. Open-source steps (unprefixed names) reimplement them
 with open-source software, to try ``tfvp`` out or to work without licences;
-their numbers differ (see the documentation's "Agreement" pages).
+their numbers differ (see "Differences from the licensed programs" in the documentation).
 
 Lists:
 

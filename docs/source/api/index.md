@@ -1,7 +1,7 @@
 # API reference
 
 Every public class and function, with its docstring. How to use them is in
-the [user guide](../database/index.md); this reference is mostly for looking
+the user guide and the [Database](../database/index.md) and [Validation](../validation/index.md) sections; this reference is mostly for looking
 up arguments and for contributors.
 
 ```{toctree}

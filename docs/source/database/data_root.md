@@ -34,7 +34,7 @@ For example `data/pdb/Neuraminidase/H3N2/9z45/`:
 | `9z45-sf.cif`, `9z45.mtz` | Deposited structure factors and the MTZ converted from them (file type `mtz`, X-ray entries with deposited data) |
 | `emd_1234.map`, `emd-1234.xml` | Map and header of each EMDB entry (file type `em_map`, cryo-EM entries) |
 | `README.md` | Overview, the validation results and links, written by `update()` |
-| `validation/` | Every validation tool's output (see [Validation steps](../validation/index.md)) and `validation_summary.json`, the findings of all steps |
+| `validation/` | Every validation tool's output (see [Validation](../validation/index.md)) and `validation_summary.json`, the findings of all steps |
 
 `update(file_types=[...])` chooses which files are downloaded; types that
 do not apply to an entry (a map of a crystal structure) are skipped.

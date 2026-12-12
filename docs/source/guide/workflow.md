@@ -16,7 +16,7 @@ owns:
    search finishes before anything is downloaded.
 2. **Download.** For each entry that needs files, the chosen file types are
    downloaded into its folder (see [Data root](../database/data_root.md)).
-3. **Validate.** For each entry, the [validation steps](../validation/index.md) it
+3. **Validate.** For each entry, the [Validation](../validation/index.md) it
    still needs are run, and each entry's `README.md` is written.
 
 Downloads run in a background thread, a couple of entries ahead of
@@ -45,7 +45,7 @@ the counts of each stage.
 | `download` | `False` | `True`: download the files the entries need |
 | `validate` | `False` | `True`: run the validation `steps`; without `download`, on the files already downloaded |
 | `file_types` | `("cif", "pdb", "mtz", "em_map")` | Files to download (see [Data root](../database/data_root.md)) |
-| `steps` | all built-in steps | Built-in step names and your own step classes (see [Validation steps](../validation/index.md)) |
+| `steps` | none | The steps to run, required with `validate=True`: step names (`tfvp.steps` has lists of them) and your own step classes (see [Choosing the steps](../validation/index.md#choosing-the-steps)) |
 | `step_options` | `{}` | `{step: {option: value}}`, e.g. `{"em_map_fit": {"resolution": 3.5}}` |
 | `keep_files` | `True` | `False`: delete the input files this run downloaded once the entry is validated |
 | `readme` | `True` | Write `README.md` for each entry validated; `"all"` also rewrites every other entry's (e.g. after adding an attribute, which the README's overview lists); `False` none |

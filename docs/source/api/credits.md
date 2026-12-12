@@ -33,9 +33,9 @@ The reference sequences in `tfvp/fasta/` are the task force's (see
 | NumPy, SciPy, mrcfile, Pillow, zstandard | numeric work, maps, images | BSD-3-Clause; Pillow: MIT-CMU | PyPI packages, `validate` extra | — |
 
 Phenix, CCP-EM and the legacy `reduce`/`probe` programs, which the task
-force ran, are not used by the default steps: their validations are
-reproduced with the programs above (see the
-[validation steps](../validation/index.md)) [7] [26]. The optional
+force ran, are not used by the open-source steps: these reproduce their
+validations with the programs above (see
+[Validation](../validation/index.md)) [7] [26]. The optional
 [licensed steps](../validation/licensed/index.md) (`phenix_*`, `ccpem_*`,
 `ccp4_*`, NetNGlyc) run programs that you install and license yourself;
 `tfvp` does not distribute them. READMEs credit them where their results
@@ -49,7 +49,7 @@ Symp. Biocomput. 310–322).
 
 | Service | Used by | Terms | Cite |
 |---|---|---|---|
-| RCSB PDB Search and Data APIs, file downloads (through rcsb-api, MIT) | search, metadata, downloads | PDB data are free of copyright restrictions (CC0 1.0); <https://www.rcsb.org/pages/usage-policy>, <https://www.wwpdb.org/about/usage-policies> | [27] [28] |
+| RCSB PDB Search and Data APIs, file downloads (through rcsb-api, MIT) | search, metadata, downloads | PDB data are free of copyright restrictions (CC0 1.0); <https://www.rcsb.org/pages/usage-policy>, <https://www.wwpdb.org/about/usage-policies> | [27] [28] [38] [39] |
 | RCSB sequence search (MMseqs2) | `FastaMatch` | as above | [29] |
 | RCSB/SIFTS UniProt mappings | `UniProtMatch`, `sequence` | as above | [30] |
 | UniProt REST API | `UniProtMatch` (entries cached in the database) | CC BY 4.0, <https://www.uniprot.org/help/license> | [31] |
@@ -60,9 +60,15 @@ Symp. Biocomput. 310–322).
 
 ## Python libraries
 
-Searching, downloading and the database use aiohttp (Apache 2.0 and MIT),
-polars (MIT), rcsb-api (MIT), requests (Apache 2.0) and tqdm (MPL 2.0 and
-MIT); building the documentation uses Sphinx and its extensions (BSD and
+**rcsb-api** (MIT), the RCSB PDB's Python toolkit for its APIs [38], is
+how `tfvp` talks to RCSB: queries are written with it, and `tfvp` uses it
+for every search, its field checks and the Data API requests behind
+attributes. Please cite it, and the RCSB APIs it uses [39], when you
+publish results found with `tfvp`. Its documentation is at
+<https://rcsbapi.readthedocs.io/en/latest/>.
+
+Searching, downloading and the database also use aiohttp (Apache 2.0 and
+MIT), polars (MIT), requests (Apache 2.0) and tqdm (MPL 2.0 and MIT); building the documentation uses Sphinx and its extensions (BSD and
 MIT licences).
 
 ## Data
@@ -130,3 +136,5 @@ MIT licences).
 35. Zheng, H. et al. (2017). CheckMyMetal: a macromolecular metal-binding validation tool. *Acta Cryst.* D73, 223–233. <https://doi.org/10.1107/S2059798317001061>
 36. Gucwa, M., Bijak, V., Zheng, H., Murzyn, K. & Minor, W. (2024). CheckMyMetal (CMM): validating metal-binding sites in X-ray and cryo-EM data. *IUCrJ* 11, 871–877. <https://doi.org/10.1107/S2052252524007073>
 37. Gupta, R. & Brunak, S. (2002). Prediction of glycosylation across the human proteome and the correlation to protein function. *Pac. Symp. Biocomput.* 2002, 310–322. NetNGlyc 1.0: <https://services.healthtech.dtu.dk/services/NetNGlyc-1.0/>
+38. Piehl, D. W., Vallat, B., Truong, I., Morsy, H., Bhatt, R., Blaumann, S., Biswas, P., Rose, Y., Bittrich, S., Duarte, J. M., Segura, J., Bi, C., Myers-Turnbull, D., Hudson, B. P., Zardecki, C. & Burley, S. K. (2025). rcsb-api: Python toolkit for streamlining access to RCSB Protein Data Bank APIs. *J. Mol. Biol.* <https://doi.org/10.1016/j.jmb.2025.168970>
+39. Rose, Y. et al. (2021). RCSB Protein Data Bank: architectural advances towards integrated searching and efficient access to macromolecular structure data from the PDB archive. *J. Mol. Biol.* 433, 166704. <https://doi.org/10.1016/j.jmb.2020.11.003>

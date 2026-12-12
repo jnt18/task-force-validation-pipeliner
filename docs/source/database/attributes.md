@@ -87,7 +87,11 @@ kept in the database, for the `sequence` validation step.
 
 ### `RcsbAttribute(path)`: any field of RCSB's data API
 
-The fields are listed at <https://data.rcsb.org/data-attributes.html>.
+The values come from RCSB's Data API through rcsb-api's `DataQuery`
+([Data API quickstart](https://rcsbapi.readthedocs.io/en/latest/data_api/quickstart.html),
+[query construction](https://rcsbapi.readthedocs.io/en/latest/data_api/query_construction.html)).
+Its fields differ from the search fields of [queries](queries.md); they are
+listed at <https://data.rcsb.org/data-attributes.html>.
 The path says where the values are stored: a path from a polymer entity
 (`rcsb_entity_source_organism.scientific_name`) gives one value per
 entity, a path to an entry field (`rcsb_entry_info.resolution_combined`, or
@@ -106,6 +110,12 @@ find_paths("scientific_name")
 RcsbAttribute("rcsb_entity_source_organism.scientific_name").level   # 'entity'
 RcsbAttribute("rcsb_entry_info.resolution_combined").level           # 'entry'
 ```
+
+`find_paths` wraps rcsb-api's `DataSchema`, whose other
+[helpful methods](https://rcsbapi.readthedocs.io/en/latest/data_api/query_construction.html#helpful-methods)
+explore the schema further, for example `DataSchema().find_field_names("scientific_name")`.
+rcsb-api's [GraphiQL editor link](https://rcsbapi.readthedocs.io/en/latest/data_api/query_construction.html#get-editor-link)
+shows a field's values for an entry before you add it.
 
 ## Your own attribute classes
 

@@ -12,7 +12,8 @@ Coronavirus Structural Task Force did for SARS-CoV and SARS-CoV-2
 ([Croll et al. 2021](https://doi.org/10.1038/s41594-021-00593-7)). It works
 for any query, any folder layout and any set of validation steps:
 
-* **Search:** rcsb-api queries, or the JSON from rcsb.org's Advanced Search,
+* **Search:** queries written with [rcsb-api](https://rcsbapi.readthedocs.io/en/latest/),
+  the RCSB PDB's Python toolkit, or the JSON from rcsb.org's Advanced Search,
   run in batches for any date range; later runs continue where the last
   one ended.
 * **Names and folders:** each polymer entity is named after its UniProt
@@ -104,16 +105,24 @@ db.update(start="beginning", download=True, validate=True, steps=tfvp.steps.GEOM
 db.metrics()
 ```
 
+Queries are [rcsb-api](https://rcsbapi.readthedocs.io/en/latest/) search
+queries: its [query construction](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html)
+and [attribute search](https://rcsbapi.readthedocs.io/en/latest/search_api/attributes.html)
+pages are the best guide to writing them and finding the fields you need.
+
 The task force's own definitions are presets:
 `tfvp.Database("covid.sqlite", **tfvp.presets.covid())`.
 
 ## Documentation
 
 The documentation is at
-<https://coronavirus-structural-task-force.readthedocs.io/en/latest/>: a user
-guide (installation, a quickstart, one page per `Database` argument, the
-search-download-validate workflow, the validation steps and the results)
-and a reference (the API, and how `tfvp` works under the hood). 
+<https://coronavirus-structural-task-force.readthedocs.io/en/latest/>, in
+four sections: the user guide (installation, a quickstart, the
+search-download-validate workflow and the results), Database (one page per
+`Database` argument), Validation (choosing the steps, a page per step, the
+licensed programs and how the open-source steps differ from them) and the
+reference (the API, how `tfvp` works under the hood, the tests and the
+credits).
 
 ## Credits and licences
 
@@ -137,13 +146,14 @@ the tools whose results you use:
 | gemmi | `sequence`, `rmsd`, file conversion | MPL 2.0 | Wojdyr (2022) *J. Open Source Softw.* 7, 4200 |
 | Biopython | `sequence`, FASTA | Biopython / BSD-3-Clause | Cock et al. (2009) *Bioinformatics* 25, 1422–1423 |
 | matplotlib, PyVista | charts, heatmaps, Haruspex image | PSF-based, MIT | Hunter (2007); Sullivan & Kaszynski (2019) |
+| rcsb-api | queries, search, metadata (attributes) | MIT | Piehl et al. (2025) *J. Mol. Biol.*, [doi:10.1016/j.jmb.2025.168970](https://doi.org/10.1016/j.jmb.2025.168970); Rose et al. (2021) *J. Mol. Biol.* 433, 166704 |
 | RCSB PDB / wwPDB, EMDB | search, metadata, structures, maps | CC0 | Berman et al. (2000) *Nucleic Acids Res.* 28, 235–242 |
 | UniProt | `UniProtMatch`, H3N2 reference sequences | CC BY 4.0 | UniProt Consortium (2023) *Nucleic Acids Res.* 51, D523–D531 |
 | NCBI RefSeq | SARS-CoV and SARS-CoV-2 reference sequences | no restrictions | NC_004718.3, NC_045512.2 |
 
 The [credits page](https://coronavirus-structural-task-force.readthedocs.io/en/latest/api/credits.html)
 lists every dependency with its licence and full references, and each
-validation step's page in the user guide cites its sources. The bundled
+validation step's page in the documentation cites its sources. The bundled
 reference sequences are attributed in [`src/tfvp/fasta/README.md`](src/tfvp/fasta/README.md),
 and every entry's `README.md` credits the programs whose results it holds.
 

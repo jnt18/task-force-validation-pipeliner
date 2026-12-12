@@ -25,8 +25,9 @@ then the API reference, so:
 Code that names no API object links to the closest related thing:
 - a step whose name it contains (``molprobity.out``, ``phenix.molprobity``)
   or one of whose metrics it is (``rama_outliers_percent``);
-- a page for its kind of text (``FALLBACKS``: query operators to the queries
-  page, ``{model}`` to the licensed commands, ...);
+- a page for its kind of text (``FALLBACKS``): rcsb-api's documentation for
+  query syntax, attribute search and its classes (``TextQuery``), RCSB's
+  field list for field paths, the licensed commands for ``{model}``, ...;
 - otherwise, the nearest linked code in the same section, or the object the
   page explains.
 
@@ -55,20 +56,31 @@ PYTHON = {"True", "False", "None"}
 # Base classes: a method named without its class (``compute``, ``check_input``) means theirs.
 BASES = ("tfvp.validate.base.ValidationStep.", "tfvp.validate.base.Metric.", "tfvp.attributes.Attribute.")
 
-# (pattern, target): a target is an API object or "doc:<page>[#<section>]".
+RCSBAPI = "https://rcsbapi.readthedocs.io/en/latest/"
+# (pattern, target): a target is an API object, "doc:<page>[#<section>]", "url:<address>" or
+# "inv:<name>" (an object in another project's documentation, through intersphinx; {0} is the match).
 FALLBACKS = [
     (r"^tfvp$", "doc:api/index"),
     (r"^(\[validate\]|tfvp\[validate\])$", "doc:guide/installation"),
     (r"^chem_data$", "tfvp.install.install_chem_data"),
     (r"^\{(model|pdb|cif|mtz|map|id|resolution|contour|fasta)\}$", "doc:validation/licensed/index#commands"),
     (r"phenix|ccp4|ccpem|pipeliner|privateer|netnglyc", "doc:validation/licensed/index#versions"),
-    (r"^(==|!=|<=|>=|<|>|&|\||~)$|^\(?attrs\.|^rcsb_|\.contains_|\.in_\(", "doc:database/queries"),
+    # rcsb-api, which writes the queries: its own documentation
+    (r"^(rcsbapi|rcsb-api)$", "url:" + RCSBAPI),
+    (r"^(TextQuery|AttributeQuery|NestedAttributeQuery|Attr|SeqSimilarityQuery|StructSimilarityQuery)\b",
+     "inv:rcsbapi.search.{0}"),
+    (r"^(DataQuery|DataSchema)\b", "inv:rcsbapi.data.{0}"),
+    (r"^(search_attributes|attrs)$|^attrs\.(search|get_attribute)", "url:" + RCSBAPI + "search_api/attributes.html"),
+    (r"^(==|!=|<=|>=|<|>|&|\||~)$|^\(?attrs\.|\.contains_|\.in_\(|\.exists\(|^\(lineage",
+     "url:" + RCSBAPI + "search_api/query_construction.html#operator-syntax"),
+    (r"^results_content_type|^return_type", "url:" + RCSBAPI + "search_api/query_construction.html#request-options"),
+    (r"^(rcsb_|uniprots\.|exptl\.|struct\.|entry\.rcsb_)", "url:https://data.rcsb.org/data-attributes.html"),
     (r"\{(query|protein|entry|taxonomy)\}|<(query|protein|entry|taxonomy)>|^pdb/|^data/pdb/", "doc:database/layout"),
     (r"^\.(sqlite|db)$", "doc:database/database_path"),
     (r"TFVP_CACHE|\.cache/tfvp", "tfvp.install.cache_dir"),
     (r"^uv (sync|run pytest)", "doc:api/tests/index"),
     (r"^validation/licensed", "doc:validation/licensed/index#where-results-go"),
-    (r"^tfvp\.presets", "doc:guide/quickstart#9-presets"),
+    (r"^tfvp\.presets", "doc:guide/quickstart#10-presets"),
     (r"^deposited\.", "doc:database/attributes"),
 ]
 
@@ -157,7 +169,8 @@ class AutolinkCode(SphinxPostTransform):
         for literal in literals:
             uri = resolved.get(id(literal))
             if uri:
-                link = nodes.reference("", "", internal=True, refuri=uri[0], reftitle=uri[1])
+                external = "://" in uri[0] and not uri[0].startswith(".")
+                link = nodes.reference("", "", internal=not external, refuri=uri[0], reftitle=uri[1])
                 link += literal.deepcopy()
                 literal.replace_self(link)
 
@@ -209,8 +222,8 @@ class AutolinkCode(SphinxPostTransform):
         ``self`` is the class the page explains. The link goes to the deepest part that is documented.
         """
         first, *rest = name.split(".")
-        if not rest or not first.islower():
-            return None
+        if not rest or not first.islower() or rest[0].startswith("rcsb_"):
+            return None  # entry.rcsb_entry_info...: an RCSB field path, not tfvp's Entry
         if first == "self":
             classes = [key for key, (page, _) in getattr(self, "owners", {}).items()
                        if page == docname and self.objects.get(key) and self.objects[key].objtype == "class"]
@@ -249,8 +262,8 @@ class AutolinkCode(SphinxPostTransform):
             if text.endswith("." + metric) and text.split(".")[0] in STEPS:
                 return STEPS[text.split(".")[0]]
         for pattern, target in FALLBACKS:
-            if re.search(pattern, text):
-                return target
+            if m := re.search(pattern, text):
+                return target.format(m.group(0)) if target.startswith("inv:") else target
         return None
 
     # -- where the link goes ----------------------------------------------------------------------
@@ -294,10 +307,13 @@ class AutolinkCode(SphinxPostTransform):
         if key.startswith("doc:"):
             page, _, section = key[4:].partition("#")
             return builder.get_relative_uri(docname, page) + ("#" + section if section else ""), page
-        if key.startswith("python:"):
-            ref = addnodes.pending_xref("", refdomain="py", reftype="obj", reftarget=key[7:], refexplicit=False)
-            found = missing_reference(self.app, self.env, ref, nodes.literal(key[7:], key[7:]))
-            return (found["refuri"], key[7:]) if found is not None else None
+        if key.startswith("url:"):
+            return key[4:], key[4:]
+        if key.startswith(("python:", "inv:")):
+            name = key.partition(":")[2]
+            ref = addnodes.pending_xref("", refdomain="py", reftype="obj", reftarget=name, refexplicit=False)
+            found = missing_reference(self.app, self.env, ref, nodes.literal(name, name))
+            return (found["refuri"], name) if found is not None else None
         owner = self.owners.get(key)
         if owner and owner[0] != docname and not in_api:
             page, section = owner

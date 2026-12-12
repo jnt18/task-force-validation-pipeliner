@@ -25,7 +25,9 @@ queries = {
     match), `<`, `<=`, `>`, `>=`, and methods such as
     `.contains_phrase(...)`, `.in_([...])` and `.exists()` on a field of
     `search_attributes`; combined with `&` (and), `|` (or) and `~` (not)
-    (see <https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html>).
+    (see rcsb-api's [query construction](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html)).
+    Other rcsb-api queries work too, such as `TextQuery` (full text) or a
+    [sequence or structure similarity search](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#search-service-types);
     For example `(lineage == "H3N2") & TextQuery("neuraminidase")`,
     `(lineage == "SARS-CoV") & ~(lineage == "SARS-CoV-2")` or
     `(lineage == "H3N2") & (attrs.rcsb_entry_info.resolution_combined <= 3.0)`.
@@ -33,7 +35,7 @@ queries = {
     tightly than `==`. To name particular entries:
     `attrs.rcsb_entry_container_identifiers.entry_id.in_(["5rvt", "6vsb"])`
     (searched with `update(start="beginning")`; see the
-    [quickstart](../guide/quickstart.md), section 10);
+    [quickstart](../guide/quickstart.md), section 2);
   - the JSON from rcsb.org: build the search under **Advanced Search**,
     click **Search API** above the results and save it. The file's path, its
     text or the parsed dict all work.
@@ -41,6 +43,44 @@ queries = {
   <https://search.rcsb.org/structure-search-attributes.html>; taxonomy
   lineage names (as above) or IDs (`taxonomy_lineage.id`, e.g. `"2697049"`
   for SARS-CoV-2) select an organism with all its strains.
+
+## Learning rcsb-api
+
+Queries are rcsb-api objects, so rcsb-api's documentation
+([rcsbapi.readthedocs.io](https://rcsbapi.readthedocs.io/en/latest/)) is the
+place to learn writing them. `tfvp` adds nothing to its query language; it
+stores the query and adds the date window (below). Most useful:
+
+- [Search API quickstart](https://rcsbapi.readthedocs.io/en/latest/search_api/quickstart.html):
+  attribute queries, full-text search and combining queries.
+- [Query construction](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html):
+  the [operator](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#operator-syntax)
+  and [fluent](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#fluent-syntax)
+  syntax, [grouping](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#grouping-sub-queries),
+  [nested attributes](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#nested-attributes)
+  and the other [search services](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#search-service-types)
+  (sequence, structure and chemical similarity, motifs).
+- [Exploring schema attributes](https://rcsbapi.readthedocs.io/en/latest/search_api/attributes.html):
+  finding a field by part of its name, with its description:
+
+  ```python
+  for attr in attrs.search("taxonomy_lineage"):
+      print(attr)
+  ```
+
+- [Additional examples](https://rcsbapi.readthedocs.io/en/latest/search_api/additional_examples.html)
+  and the [API reference](https://rcsbapi.readthedocs.io/en/latest/search_api/api.html).
+- A query rcsb-api builds can be opened in RCSB's
+  [query editor](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#query-editor-link)
+  or [Advanced Search](https://rcsbapi.readthedocs.io/en/latest/search_api/query_construction.html#advanced-search-query-builder-link)
+  to check what it finds.
+
+Attributes use the other half of rcsb-api, the Data API, whose fields
+differ from the search fields; see [Attributes](attributes.md).
+
+Please cite rcsb-api (Piehl et al., 2025,
+<https://doi.org/10.1016/j.jmb.2025.168970>) when you publish results
+found with `tfvp`; see [Credits](../api/credits.md).
 
 ## How a query is used
 
