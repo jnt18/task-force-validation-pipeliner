@@ -107,9 +107,11 @@ def install_chem_data(path: str | Path | None = None, *, yes: bool = False) -> P
         _check_sha256(archive, CHEM_DATA_SHA256)
         _unpack_chem_data(archive, path)
     _link_into_site_packages(path)
-    print("Building CaBLAM's cache...")
-    subprocess.run([sys.executable, "-m", "mmtbx.command_line.rebuild_cablam_cache"], check=True,
-                   stdout=subprocess.DEVNULL)
+    # The package holds only the .data tables; MolProbity's rotamer and Ramachandran checks and CaBLAM
+    # read pickled caches of them, built here (and rebuilt if out of date).
+    for name, module in (("rotamer and Ramachandran", "rebuild_rotarama_cache"), ("CaBLAM", "rebuild_cablam_cache")):
+        print(f"Building the {name} cache...")
+        subprocess.run([sys.executable, "-m", f"mmtbx.command_line.{module}"], check=True, stdout=subprocess.DEVNULL)
     from tfvp.validate.base import chem_data_missing
 
     reason = chem_data_missing()

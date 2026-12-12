@@ -31,6 +31,10 @@ tfvp.build_containers(auspex=True, haruspex="cpu")  # auspex, haruspex: Docker i
 Downloads go to `~/.cache/tfvp`, or the folder in the environment variable
 `TFVP_CACHE`. `install_chem_data(path)` uses chem_data already unpacked in
 `path` without downloading; run it once in every new Python environment.
+It also builds the caches MolProbity and CaBLAM read (the pickled rotamer,
+Ramachandran and CaBLAM tables). If a step reports these caches missing or
+out of date, for example after updating cctbx, run `install_chem_data()`
+again: it downloads nothing and only rebuilds them.
 The extra `render` (pyvista, which brings VTK) adds pictures of the
 Haruspex maps; the step works without them. A step whose requirements are
 missing is skipped with the reason and the command that fixes it.

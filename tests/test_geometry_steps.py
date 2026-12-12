@@ -61,3 +61,24 @@ def test_metal_elements(tmp_path):
     model = tmp_path / "1abc.pdb"
     model.write_text(PDB)
     assert metal_elements(model) == {"Zn"}
+
+
+def test_missing_rotarama_cache_is_reported(tmp_path, monkeypatch):
+    """A chem_data without the pickled rotamer/Ramachandran tables is reported before the steps run.
+
+    Protects against molprobity and charts failing on every entry with cctbx's
+    "rotarama_data/*.pickle files are missing or out of date" error, as they
+    did after a fresh ``install_chem_data`` (which built only CaBLAM's cache).
+    Example: a folder holding ``rota8000-arg.data`` but no ``.pickle``."""
+    import pytest
+
+    pytest.importorskip("mmtbx")
+    import mmtbx.rotamer.rotamer_eval as rotamer_eval
+
+    from tfvp.validate.base import _rotarama_cache_missing
+
+    (tmp_path / "rota8000-arg.data").write_text("# table\n")
+    monkeypatch.setattr(rotamer_eval, "find_rotarama_data_dir", lambda optional=False: str(tmp_path))
+    assert "run tfvp.install_chem_data()" in _rotarama_cache_missing()
+    (tmp_path / "NO_UPDATE").touch()  # cctbx's own switch to skip the check
+    assert _rotarama_cache_missing() is None

@@ -101,7 +101,8 @@ def chem_data_missing() -> str | None:
 
     Returns:
         A reason, or ``None`` if the monomer library, Ramachandran/rotamer
-        and CaBLAM data are installed.
+        and CaBLAM data are installed, with the rotamer/Ramachandran caches
+        built and up to date.
     """
     reason = cctbx_missing()
     if reason:
@@ -112,6 +113,26 @@ def chem_data_missing() -> str | None:
     for part in ("geostd", "mon_lib", "rotarama_data", "cablam_data"):
         if not libtbx.env.find_in_repositories(relative_path=f"chem_data/{part}", optional=True):
             return f"cctbx's chem_data ({part}) is not installed; run tfvp.install_chem_data()"
+    return _rotarama_cache_missing()
+
+
+def _rotarama_cache_missing() -> str | None:
+    """Why the pickled rotamer/Ramachandran tables cannot be used, if they cannot (the check cctbx makes)."""
+    import os
+
+    from mmtbx.rotamer.rotamer_eval import find_rotarama_data_dir, open_rotarama_dlite
+
+    folder = find_rotarama_data_dir()
+    if os.path.exists(os.path.join(folder, "NO_UPDATE")):
+        return None
+    database = open_rotarama_dlite(rotarama_data_dir=folder)
+    tables = [f for f in os.listdir(folder) if f.startswith(("rota8000-", "rama8000-")) and f.endswith(".data")]
+    for data in sorted(tables):
+        pickle = data[:-len(".data")] + ".pickle"
+        stale = database.pair_info(source_path=data, target_path=pickle, path_prefix=folder).needs_update
+        if stale or not os.path.exists(os.path.join(folder, pickle)):
+            return ("cctbx's rotamer and Ramachandran caches (chem_data/rotarama_data/*.pickle) are missing or "
+                    "out of date; run tfvp.install_chem_data() to build them")
     return None
 
 
