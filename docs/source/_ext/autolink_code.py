@@ -129,6 +129,9 @@ METRICS = step_metrics(STEPS)
 DATABASE_ARGUMENTS = {name for name in arguments(SRC / "database" / "definition.py", "__init__")
                       if (DOCS / "database" / f"{name}.md").exists()}
 UPDATE_ARGUMENTS = set(arguments(SRC / "database" / "run.py", "update"))
+# Database methods whose bare name (`search`) means the method; other one-word names (`metrics`, `entries`)
+# are also arguments, columns or step members, so they link only as db.<name> or <name>().
+DATABASE_VERBS = {"search", "download", "validate", "update", "remove"}
 
 
 class AutolinkCode(SphinxPostTransform):
@@ -191,8 +194,8 @@ class AutolinkCode(SphinxPostTransform):
             return None
         name, call = m.group(1), m.group(2)
         objects = self.objects
-        if not call and "tfvp.Database." + name in objects and (name == "update" or "_" in name):
-            return "tfvp.Database." + name  # a Database method named on its own: update, check_tools
+        if not call and "tfvp.Database." + name in objects and (name in DATABASE_VERBS or "_" in name):
+            return "tfvp.Database." + name  # a Database method named on its own: search, update, check_tools
         if name.startswith("db."):
             name = "tfvp.Database." + name[3:]
         if name in objects:

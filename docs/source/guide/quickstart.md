@@ -316,6 +316,10 @@ Without `found`, `db.entries()` and `db.entities()` show everything in the
 database, from every search so far. Here that is the same, as this is the
 first search.
 
+If the search found entries you do not want, `db.remove(entries=found)`
+takes the database back to before it; change the queries and search again
+(see [Removing what a search found](workflow.md#removing-what-a-search-found)).
+
 ## 7. Download
 
 ```python

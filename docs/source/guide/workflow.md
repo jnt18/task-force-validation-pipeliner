@@ -6,6 +6,7 @@ owns:
   - tfvp.Database.download
   - tfvp.Database.validate
   - tfvp.Database.write_readmes
+  - tfvp.Database.remove#removing-what-a-search-found
 ---
 
 # Search, download, validate
@@ -115,6 +116,35 @@ db.update(steps=["xtriage", "cablam", "clashscore"], keep_files=False)
 It deletes only files it downloaded itself, so files from earlier runs are
 kept. If you later add a step that needs the deleted files, `update()`
 downloads them again.
+
+## Removing what a search found
+
+If a search found entries you do not want, for example because a query
+was too broad, pass what it returned to `remove`:
+
+```python
+found = db.search(start="2026-11-01")
+db.entries(found)                          # not what you wanted
+db.remove(entries=found)                   # the database as before the search
+db.remove(entries=found, delete_folders=True)  # also deletes their folders, if downloaded
+```
+
+`remove` deletes the entries with their entities, attribute values, file
+records, validation results and metrics (the tables `entry`, `entity`,
+`entity_query`, `attribute_done`, `file`, `validation`, `metric`,
+`revision` and `rmsd_pair`). Entries found by an earlier search too are
+removed as well, as are the files and results they had. The folders in the
+data root stay unless `delete_folders=True`.
+
+The dates searched are kept, so the next search from `"last_update"` does
+not find the entries again. Change the query first (a changed query is
+searched again from the beginning; see
+[Changing the definition](../database/accept_changes.md)), or search the
+dates again with `start` and `end` to find them on purpose.
+`db.remove(queries=[...])` removes whole queries with what only they found
+(see [Queries](../database/queries.md#removing-a-query-and-what-it-found)).
+Afterwards, `db.write_protein_folders()` and `db.write_reports()` bring the
+protein folder READMEs and weekly reports up to date.
 
 ## What is done again, and what is not
 

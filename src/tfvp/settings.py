@@ -63,7 +63,7 @@ def structural_changes(old: dict | None, new: dict, old_queries: dict, new_queri
     for name, node in old_queries.items():
         if name not in new_queries:
             changes.append(f"query {name!r} was removed (its searched dates are forgotten; its entries stay; "
-                           f"db.remove_query({name!r}) removes them too)")
+                           f"db.remove(queries={name!r}) removes them too)")
         elif new_queries[name] != node:
             changes.append(f"query {name!r} changed (it will be searched again from the beginning)")
     if old is None:

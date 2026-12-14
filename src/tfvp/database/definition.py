@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -235,23 +235,30 @@ class DefinitionMixin:
             {name: (level_of(value), column_type(value)) for name, value in self.attributes.items()}, stale)
         self.store.set_meta("definition", new)
 
-    def remove_query(self, name: str, delete_folders: bool = False) -> dict:
-        """Remove a query and everything only it found from the database.
+    def remove(self, entries: Sequence[str] | str = (), queries: Sequence[str] | str = (),
+               delete_folders: bool = False) -> dict:
+        """Remove entries, or queries with everything only they found, from the database.
 
-        Deletes the query, the dates it was searched for, the entities only
-        it matched and the entries left without entities, with their
-        attribute values, file records, validation results and metrics.
+        ``entries`` removes those entries with all their entities, attribute
+        values, file records, validation results and metrics; passing what
+        ``search`` returned undoes that search's entries. The dates searched
+        are kept, so a later search from ``"last_update"`` does not find
+        them again; searching their dates again (``start``/``end``) does.
+
+        ``queries`` removes each query, the dates it was searched for, the
+        entities only it matched and the entries left without entities.
         Entries another query also found stay, without this query's entities
-        (their folder moves if the layout uses ``{query}``). The entry
-        folders in the data root stay unless ``delete_folders``.
+        (their folder moves if the layout uses ``{query}``). Passing the full
+        definition without a query (``accept_changes=True``) only forgets
+        the query and its dates; this removes what it found too.
 
-        Passing the full definition without this query
-        (``accept_changes=True``) only forgets the query and its dates; this
-        removes what it found too. Protein folder READMEs and weekly reports
-        are rewritten by ``write_protein_folders`` and ``write_reports``.
+        The entry folders in the data root stay unless ``delete_folders``.
+        Protein folder READMEs and weekly reports are rewritten by
+        ``write_protein_folders`` and ``write_reports``.
 
         Args:
-            name: The query's name.
+            entries: Entry IDs, e.g. those ``search`` returned, or one ID.
+            queries: Query names, or one name.
             delete_folders: Also delete the removed entries' folders (downloads
                 and validation outputs) from the data root.
 
@@ -259,25 +266,40 @@ class DefinitionMixin:
             Counts: ``entries`` and ``entities`` removed, ``folders_deleted``.
 
         Raises:
-            KeyError: If the database has no such query.
+            ValueError: If neither entries nor queries are given.
+            KeyError: For an entry or query the database does not have; then
+                nothing is removed.
         """
         import shutil
 
-        if name not in self.queries:
-            raise KeyError(f"No query {name!r}; the queries are {sorted(self.queries)}")
+        entries = [entries] if isinstance(entries, str) else list(entries)
+        queries = [queries] if isinstance(queries, str) else list(queries)
+        if not entries and not queries:
+            raise ValueError("Name the entries or queries to remove: remove(entries=[...]) or remove(queries=[...])")
+        if unknown := [name for name in queries if name not in self.queries]:
+            raise KeyError(f"No query {', '.join(map(repr, unknown))}; the queries are {sorted(self.queries)}")
+        entries = [e.lower() for e in entries]
+        known = {e["id"] for e in self.store.entries(entries, include_superseded=True)}
+        if unknown := [e for e in entries if e not in known]:
+            raise KeyError(f"No entry {', '.join(map(repr, unknown))} in this database")
         if delete_folders:
             self.data_root  # noqa: B018 - raises MissingDataRoot before anything is removed
-        removed = self.store.remove_query_and_entries(name)
-        del self.queries[name]
+        removed = [self.store.remove_query_and_entries(name) for name in queries]
+        if entries:
+            removed.append(self.store.remove_entries(entries))
+        for name in queries:
+            del self.queries[name]
         deleted = 0
         if delete_folders:
-            for path in removed["paths"]:
+            for path in (path for r in removed for path in r["paths"]):
                 folder = self.data_root / path if path else None
                 if folder and folder.is_dir():
                     shutil.rmtree(folder)
                     deleted += 1
-        self.layout()  # entries another query also found may have a new folder
-        return {"entries": len(removed["entries"]), "entities": len(removed["entities"]), "folders_deleted": deleted}
+        if queries:
+            self.layout()  # entries another query also found may have a new folder
+        return {"entries": sum(len(r["entries"]) for r in removed),
+                "entities": sum(len(r["entities"]) for r in removed), "folders_deleted": deleted}
 
     def save(self, database_path: str | Path) -> Path:
         """Copy the database to a file, e.g. to keep one that lives in memory.

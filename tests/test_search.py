@@ -133,8 +133,8 @@ def test_gap_between_requested_ranges_warns(setup):
     assert db.coverage() == {"q": [("2026-01-01", "2026-04-01")]}
 
 
-def test_remove_query_removes_what_only_it_found(setup, tmp_path):
-    """``remove_query`` deletes a query and the entries only it found, with their files and results.
+def test_remove_queries_removes_what_only_they_found(setup, tmp_path):
+    """``remove(queries=...)`` deletes a query and the entries only it found, with their files and results.
 
     Protects against a dropped query leaving its structures, numbers or
     folders behind, and against it taking entries another query also found.
@@ -152,8 +152,8 @@ def test_remove_query_removes_what_only_it_found(setup, tmp_path):
     assert db.entries()["path"].to_list() == ["q-r/1abc", "r/2def"] and (root / "r/2def").is_dir()
 
     with pytest.raises(KeyError, match="No query 'x'"):
-        db.remove_query("x")
-    counts = db.remove_query("r", delete_folders=True)
+        db.remove(queries="x")
+    counts = db.remove(queries=["r"], delete_folders=True)
     assert counts == {"entries": 1, "entities": 1, "folders_deleted": 1}
     assert db.entries()["id"].to_list() == ["1abc"] and db.entities()["queries"].to_list() == [["q"]]
     assert db.metrics()["id"].to_list() == ["1abc"] and set(db.coverage()) == {"q"}
@@ -161,3 +161,34 @@ def test_remove_query_removes_what_only_it_found(setup, tmp_path):
     assert db.entries()["path"].to_list() == ["q/1abc"] and (root / "q/1abc").is_dir()  # moved: {query} is now q
     db.close()
     assert list(Database.open(root / "db.sqlite").queries) == ["q"]  # gone from the file too
+
+
+def test_remove_entries_undoes_a_search(setup):
+    """``remove(entries=found)`` removes what a search found, with its files and results; the dates stay searched.
+
+    Protects against an unwanted search leaving entries, numbers or folders
+    behind, against removing entries the search did not find, and against a
+    typo removing nothing silently. Example: a January search finds 1abc, a
+    February one 2def; removing the February IDs leaves 1abc only; the next
+    search from "last_update" does not find 2def again, searching February
+    again does."""
+    make, rcsb, _, root = setup
+    rcsb.add("1abc", "2026-01-10")
+    rcsb.add("2def", "2026-02-10")
+    db = make()
+    db.update(steps=["fake"], start="beginning", end="2026-01-31", readme=False)
+    found = db.search(end="2026-02-28")
+    db.update(steps=["fake"], end="2026-02-28", readme=False)
+    assert found == ["2def"] and (root / "q/2def").is_dir()
+
+    with pytest.raises(ValueError, match="Name the entries or queries"):
+        db.remove()
+    with pytest.raises(KeyError, match="No entry '9zzz'"):
+        db.remove(entries=["2def", "9zzz"])
+    assert db.entries()["id"].to_list() == ["1abc", "2def"]  # nothing removed after the error
+    assert db.remove(entries=found, delete_folders=True) == {"entries": 1, "entities": 1, "folders_deleted": 1}
+    assert db.entries()["id"].to_list() == ["1abc"] and db.entities()["id"].to_list() == ["1abc_1"]
+    assert db.metrics()["id"].to_list() == ["1abc"] and not (root / "q/2def").exists()
+    assert db.sql("SELECT DISTINCT entry_id FROM validation")["entry_id"].to_list() == ["1abc"]
+    assert db.search(end="2026-02-28") == []  # "last_update": only the last day, so 2def is not found again
+    assert db.search(start="2026-02-01", end="2026-02-28") == ["2def"]  # searched again on purpose

@@ -329,26 +329,47 @@ class Store:
             name: Query name.
 
         Returns:
-            ``{"entities": [...], "entries": [...], "paths": [...]}``: the IDs
-            removed and the folders of the entries removed (relative to the
-            data root; ``None`` for entries without one).
+            As ``remove_entries``.
         """
         with self.db:
             entities = [r[0] for r in self.db.execute(
                 "SELECT entity_id FROM entity_query WHERE query = ? AND entity_id NOT IN "
                 "(SELECT entity_id FROM entity_query WHERE query != ?) ORDER BY entity_id", (name, name))]
-            candidates = sorted({e.rsplit("_", 1)[0] for e in entities})
-            self.db.executemany("DELETE FROM entity WHERE id = ?", [(e,) for e in entities])
-            entries = [r[0] for r in self.db.execute(
-                f"SELECT id FROM entry WHERE id IN ({','.join('?' * len(candidates))}) AND NOT EXISTS "
-                "(SELECT 1 FROM entity WHERE entity.entry_id = entry.id) ORDER BY id", candidates)]
-            paths = [r[0] for r in self.db.execute(
-                f"SELECT path FROM entry WHERE id IN ({','.join('?' * len(entries))}) ORDER BY id", entries)]
-            # files, validation results, metrics, revisions and RMSD pairs go with the entry (ON DELETE CASCADE)
-            self.db.executemany("DELETE FROM entry WHERE id = ?", [(e,) for e in entries])
-            self.db.executemany("DELETE FROM attribute_done WHERE level = 'entity' AND id = ?", [(e,) for e in entities])
-            self.db.executemany("DELETE FROM attribute_done WHERE level = 'entry' AND id = ?", [(e,) for e in entries])
+            removed = self._remove(entities, sorted({e.rsplit("_", 1)[0] for e in entities}))
             self.db.execute("DELETE FROM query WHERE name = ?", (name,))  # and its coverage and matches
+        return removed
+
+    def remove_entries(self, ids: Iterable[str]) -> dict:
+        """Forget entries with their entities, attribute values, files and results.
+
+        The dates searched stay, so a search over them does not find the
+        entries again unless it is told to (``start``/``end`` covering them).
+
+        Args:
+            ids: Entry IDs (lowercase).
+
+        Returns:
+            ``{"entities": [...], "entries": [...], "paths": [...]}``: the IDs
+            removed and the folders of the entries removed (relative to the
+            data root; ``None`` for entries without one).
+        """
+        ids = sorted(set(ids))
+        with self.db:
+            entities = [r[0] for r in self.db.execute(
+                f"SELECT id FROM entity WHERE entry_id IN ({','.join('?' * len(ids))}) ORDER BY id", ids)]
+            return self._remove(entities, ids)
+
+    def _remove(self, entities: list[str], candidates: list[str]) -> dict:
+        """Delete entities, then those of the candidate entries left without entities (inside a transaction)."""
+        self.db.executemany("DELETE FROM entity WHERE id = ?", [(e,) for e in entities])
+        rows = self.db.execute(
+            f"SELECT id, path FROM entry WHERE id IN ({','.join('?' * len(candidates))}) AND NOT EXISTS "
+            "(SELECT 1 FROM entity WHERE entity.entry_id = entry.id) ORDER BY id", candidates).fetchall()
+        entries, paths = [r[0] for r in rows], [r[1] for r in rows]
+        # files, validation results, metrics, revisions and RMSD pairs go with the entry (ON DELETE CASCADE)
+        self.db.executemany("DELETE FROM entry WHERE id = ?", [(e,) for e in entries])
+        self.db.executemany("DELETE FROM attribute_done WHERE level = 'entity' AND id = ?", [(e,) for e in entities])
+        self.db.executemany("DELETE FROM attribute_done WHERE level = 'entry' AND id = ?", [(e,) for e in entries])
         return {"entities": entities, "entries": entries, "paths": paths}
 
     def coverage(self, query: str) -> list[tuple[str | None, str]]:
