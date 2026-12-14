@@ -55,19 +55,24 @@ import tfvp
 from rcsbapi.search import search_attributes as attrs
 
 entry_id = attrs.rcsb_entry_container_identifiers.entry_id
-db = tfvp.Database(queries={"mine": entry_id.in_(["5rvt", "6vsb"])}, data_root="checks")
-db.update(steps=tfvp.steps.GEOMETRY, start="beginning")
-db.metrics()
+db = tfvp.Database(queries={"mine": entry_id.in_(["5rvt", "5rvu"])}, data_root="checks")
+db.update(steps=["reduce", "clashscore", "cablam"], start="beginning")
+db.metrics(["clashscore.clashscore", "cablam.outliers_percent", "deposited.resolution"])
 ```
 
 ```text
-┌──────┬─────────────────────────────┬───────────────────────┬─────┐
-│ id   ┆ molprobity.molprobity_score ┆ clashscore.clashscore ┆ …   │
-╞══════╪═════════════════════════════╪═══════════════════════╪═════╡
-│ 5rvt ┆ 0.951938                    ┆ 1.888931              ┆ …   │
-│ 6vsb ┆ …                           ┆ …                     ┆ …   │
-└──────┴─────────────────────────────┴───────────────────────┴─────┘
+┌──────┬───────────────────────┬─────────────────────────┬──────────────────────┐
+│ id   ┆ clashscore.clashscore ┆ cablam.outliers_percent ┆ deposited.resolution │
+╞══════╪═══════════════════════╪═════════════════════════╪══════════════════════╡
+│ 5rvt ┆ 1.888931              ┆ 0.609756                ┆ 1.26                 │
+│ 5rvu ┆ 2.808989              ┆ 0.609756                ┆ 1.2                  │
+└──────┴───────────────────────┴─────────────────────────┴──────────────────────┘
 ```
+
+This takes about half a minute: 5rvt and 5rvu are small crystal structures
+(the macrodomain of SARS-CoV-2 nsp3 with bound fragments), and these three
+steps are quick. Large structures and the slower steps take longer; for the
+full spike protein (6vsb), MolProbity alone takes a few minutes.
 
 `queries` is a dict of `{name: query}`; the name (`mine`) is yours.
 `entry_id.in_([...])` is an rcsb-api attribute query
@@ -86,9 +91,12 @@ its files are there, while the next ones download, and it downloads only
 the file types the steps read (here the models, not the maps or structure
 factors).
 
-`steps` names the validation steps; none runs unless named.
-`tfvp.steps.describe()` lists every step, and `tfvp.steps` groups them
-(`tfvp.steps.GEOMETRY`, `tfvp.steps.PHENIX`, ...). The steps here are
+`steps` names the validation steps; none runs unless named. Here: `reduce`
+adds hydrogens, `clashscore` counts clashes between atoms and `cablam`
+checks the backbone. `tfvp.steps.describe()` lists every step, and
+`tfvp.steps` groups them (`tfvp.steps.GEOMETRY`, `tfvp.steps.PHENIX`, ...).
+`db.metrics()` has one column per number, named `step.metric`; the
+deposited resolution and R values are always there. The steps here are
 open-source ones, so this works without any licensed software; they need
 the chemical data from section 1 (`tfvp.install_chem_data()`). Where you
 have Phenix, CCP-EM or CCP4, the licensed steps are recommended: they run
@@ -232,18 +240,20 @@ database file, so later sessions need not repeat it):
 ```python
 db = tfvp.Database("influenza.sqlite", queries=queries, attributes=attributes,
                    layout="pdb/{protein}/{query}/{entry}", data_root="data")
-db.search(start="2026-10-28", end="2026-11-25")
+found = db.search(start="2026-10-28", end="2026-11-25")
+found
 ```
 
 ```text
 Creating new database at /…/influenza.sqlite
-{'select': {'entities': 7, 'entries': 7, 'new_or_revised': 7, 'superseded': 0}, 'attributes': 42, 'moved': 7}
+['32qc', '9umy', '9un0', '9z45', '9z46', '9z47', '9z48']
 ```
 
 `search` finds the polymer entities released or revised between `start`
 and `end` (dates as `"YYYY-MM-DD"`; `start="beginning"` searches
 everything), computes their attributes and gives each entry a folder name.
-It downloads nothing, so you can look at what it found first. In the
+It returns the IDs of the entries found and downloads nothing, so you can
+look at what it found first. In the
 database it changes:
 
 - `query` and `coverage`: the queries and the dates searched;
@@ -254,11 +264,12 @@ database it changes:
 - `attribute_done` and `cache`: which values are computed, and RCSB's
   answers, so nothing is fetched twice.
 
-`db.entries()` has one row per entry. Entity-level attributes are listed
-there as the list of the entry's entities' values:
+`db.entries(found)` shows the entries found, one row per entry, with their
+attributes. Entity-level attributes are listed there as the list of the
+entry's entities' values:
 
 ```python
-db.entries().select("id", "title", "method", "version", "gene", "chains", "path")
+db.entries(found).select("id", "title", "method", "version", "gene", "chains", "path")
 ```
 
 ```text
@@ -273,11 +284,11 @@ db.entries().select("id", "title", "method", "version", "gene", "chains", "path"
 └──────┴─────────────────────────────────┴─────────────────────┴─────────┴────────┴─────────────────┴──────────────────────────────────────┘
 ```
 
-`db.entities()` has one row per entity, with the queries that matched it
-and its attributes:
+`db.entities(found)` has one row per entity, with the queries that matched
+it and its attributes:
 
 ```python
-db.entities().select("id", "entry_id", "queries", "protein", "gene", "chains")
+db.entities(found).select("id", "entry_id", "queries", "protein", "gene", "chains")
 ```
 
 ```text
@@ -301,18 +312,26 @@ entities have several proteins goes in one folder, such as
 `Hemagglutinin-Neuraminidase`. Superseded entries are marked
 (`superseded_by` in `db.entries()`) and left out of the results.
 
+Without `found`, `db.entries()` and `db.entities()` show everything in the
+database, from every search so far. Here that is the same, as this is the
+first search.
+
 ## 7. Download
 
 ```python
-db.download(file_types=["cif", "pdb", "mtz"])
+db.download(file_types=["cif", "pdb", "mtz"], entries=found)
 ```
 
-`download` fetches the chosen file types (`em_map` adds the EM maps) into
-each entry's folder below the data root, such as
+`download` fetches the chosen file types (`em_map` adds the EM maps) of the
+entries found into each entry's folder below the data root, such as
 `data/pdb/Neuraminidase/H3N2/9z45/`. Files already downloaded are skipped,
 so an interrupted download continues where it stopped. In the database it
 changes the `file` table: each file's status (downloaded, unavailable) and
 checksum. `tfvp.steps.describe()` says which file types each validation step reads.
+
+`entries=found` limits the download to the entries of this search. Without
+it, `download` fetches the files of every entry in the database that still
+lacks them, which is what a database followed over time needs (section 10).
 
 Without a data root, `download` stops before doing anything and says how
 to set it:
@@ -328,11 +347,13 @@ Paths are relative to the current working directory.
 ## 8. Validate
 
 ```python
-db.validate(steps=["xtriage", "cablam", "clashscore"])
+db.validate(steps=["xtriage", "cablam", "clashscore"], entries=found)
+db.metrics(entries=found)
 ```
 
 `validate` runs the steps on the files downloaded, with a progress bar per
-entry. `steps` names them as in section 2; the steps here are open-source
+entry; as for `download`, `entries=found` limits it to this search's entries,
+and without it every entry that still needs a step is validated. `steps` names them as in section 2; the steps here are open-source
 ones, and with Phenix `steps=tfvp.steps.PHENIX` runs the licensed
 equivalents. Each tool's output goes in the entry's `validation/` folder,
 next to a `README.md` with the results. In the database it changes:
@@ -445,9 +466,11 @@ db.update(steps=["xtriage", "cablam", "clashscore"])
 ```
 
 It is the same as `db.search()`, `db.download(file_types=["cif", "pdb",
-"mtz"])` and `db.validate(steps=[...])` one after the other, except that
-validation starts while the next entries download and only the file types
-the steps read are downloaded. `start` defaults to `"last_update"`: each
+"mtz"])` and `db.validate(steps=[...])` one after the other, without
+`entries`, except that validation starts while the next entries download
+and only the file types the steps read are downloaded. Without `entries`,
+downloading and validating cover every entry that still needs it, not only
+those found this time; so nothing an earlier run left undone is missed. `start` defaults to `"last_update"`: each
 query continues from the last day it was searched up to, today. Only new or
 revised entries are downloaded, and only entries without an up-to-date
 result are validated. If a run is interrupted, by a crash, Ctrl-C or a lost

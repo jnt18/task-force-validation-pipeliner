@@ -42,8 +42,7 @@ def test_update_can_search_first_and_download_later(setup):
     make, rcsb, downloader, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
-    counts = db.search(start="beginning", end="2026-01-31")
-    assert counts["select"]["entries"] == 1 and set(counts) == {"select", "attributes", "moved"}
+    assert db.search(start="beginning", end="2026-01-31") == ["1abc"]  # the IDs of the entries found
     assert db.entries()["path"].to_list() == ["q/1abc"] and downloader.calls == []
     assert not (root / "q/1abc").exists()
     counts = db.download(file_types=FILES)
@@ -454,3 +453,30 @@ def test_update_downloads_only_what_the_steps_read(setup, monkeypatch):
     assert counts["files"]["ok"] == 1 and CifOnly.calls == ["1abc"]
     assert [url.rsplit("/", 1)[-1] for url in downloader.calls] == ["1abc.cif.gz"]
     assert db.update(steps=["cif_only"], file_types=FILES, end="2026-01-31", readme=False)["files"]["ok"] == 1
+
+
+def test_search_returns_the_ids_that_scope_the_other_methods(setup):
+    """``search`` returns the entries it found; passing them on limits every other method to them.
+
+    Protects against ``download``/``validate`` after a second search also
+    working on entries from an earlier one, and against the views showing
+    more than asked for. Example: a search up to January finds 1abc; a search
+    of February finds 2def; ``download(entries=found)``, ``validate`` and the
+    views then cover 2def only (IDs in any case), while ``"all"`` still means
+    every entry that needs it."""
+    make, rcsb, downloader, root = setup
+    rcsb.add("1abc", "2026-01-10")
+    rcsb.add("2def", "2026-02-10")
+    db = make()
+    assert db.search(start="beginning", end="2026-01-31") == ["1abc"]
+    found = db.search(start="2026-02-01", end="2026-02-28")
+    assert found == ["2def"]
+    assert db.entries(found)["id"].to_list() == ["2def"] and db.entities(["2DEF"])["id"].to_list() == ["2def_1"]
+    assert db.entries("1abc")["id"].to_list() == ["1abc"] and db.entries()["id"].to_list() == ["1abc", "2def"]
+
+    assert db.download(file_types=FILES, entries=found)["files"]["ok"] == 2
+    assert not list((root / "q/1abc").glob("*.*")) and (root / "q/2def").is_dir()
+    db.validate(steps=["fake"], entries=found, readme=False)
+    assert db.metrics(entries=found)["id"].to_list() == ["2def"]
+    assert db.sql("SELECT entry_id FROM validation")["entry_id"].to_list() == ["2def"]
+    assert db.download(file_types=FILES)["files"]["ok"] == 2  # "all": 1abc, still missing its files

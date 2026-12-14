@@ -104,8 +104,8 @@ def test_data_root_is_needed_only_to_download_and_validate(setup):
     rcsb.add("1abc", "2026-01-10")
     db = make(data_root=None)
     assert db.config()["data_root"] is None
-    counts = db.search(start="beginning", end="2026-02-01")  # searches only, by default
-    assert "files" not in counts and db.entries()["path"].to_list() == ["q/1abc"]
+    assert db.search(start="beginning", end="2026-02-01") == ["1abc"]  # searching needs no data root
+    assert db.entries()["path"].to_list() == ["q/1abc"]
     with pytest.raises(MissingDataRoot, match="data_root"):
         db.download()
     with pytest.raises(MissingDataRoot):

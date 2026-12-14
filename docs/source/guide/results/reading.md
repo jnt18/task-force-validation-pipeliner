@@ -20,10 +20,12 @@ DataFrames:
 
 ```python
 db.entries()   # one row per entry: title, method, dates, version, queries, one column per attribute, folder
+db.entities()  # one row per polymer entity: its entry, the queries that matched it, entity-level attributes
 db.metrics()   # one row per entry, one column per number, e.g. "molprobity.r_free"
 db.metrics(["deposited.resolution", "molprobity.r_free"])   # selected numbers
 db.status()    # per step: how many entries are done, failed, not applicable or still to do, and why a step was skipped
 db.coverage()  # the date ranges each query has been searched for
+db.entries(found), db.entities(found), db.metrics(entries=found)  # only these entries, e.g. found = db.search(...)
 db.config()    # the definition: database_path, data_root, queries, attributes, layout
 ```
 

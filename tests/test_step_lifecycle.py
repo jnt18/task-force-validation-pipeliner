@@ -191,4 +191,4 @@ def test_steps_are_named_lists_and_none_run_unless_chosen(setup):
     db = make()
     with pytest.raises(ValueError, match="Name the validation steps to run.*tfvp.steps.describe"):
         db.validate(steps=[])
-    assert db.search(start="beginning", end="2026-01-31")["select"]["entries"] == 1  # searching needs no steps
+    assert db.search(start="beginning", end="2026-01-31") == ["1abc"]  # searching needs no steps

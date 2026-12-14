@@ -61,9 +61,12 @@ class SearchMixin:
             queries: Names of the queries to search, or ``"all"``.
 
         Returns:
-            Counts: ``{"entities", "entries", "new_or_revised", "superseded"}``.
+            Counts: ``{"entities", "entries", "new_or_revised", "superseded"}``,
+            and ``"entry_ids"``, the entries found (sorted, without
+            superseded ones).
         """
         counts = {"entities": 0, "entries": 0, "new_or_revised": 0, "superseded": 0}
+        found: set[str] = set()
         for name, (first, last) in self._windows(start, end, queries).items():
             logger.info("Searching %s from %s to %s", name, first or "the beginning", last)
             entities = [{"id": i, "entry_id": i.rsplit("_", 1)[0]} for i in self.rcsb.search(self.queries[name],
@@ -82,6 +85,8 @@ class SearchMixin:
             counts["entries"] += len(entries)
             counts["new_or_revised"] += len(changed)
             counts["superseded"] += len(superseded)
+            found |= known
+        counts["entry_ids"] = [e["id"] for e in self._entries(sorted(found))]  # superseded ones left out
         return counts
 
 
@@ -137,8 +142,7 @@ class SearchMixin:
         return changed
 
     def _entries(self, ids: Sequence[str] | str = "all", include_superseded: bool = False) -> list[dict]:
-        return self.store.entries(None if ids == "all" else list(ids), include_superseded=include_superseded,
-                                  attributes=self._shapes())
+        return self.store.entries(_entry_ids(ids), include_superseded=include_superseded, attributes=self._shapes())
 
 
     def coverage(self) -> dict[str, list[tuple[str | None, str]]]:
@@ -149,6 +153,13 @@ class SearchMixin:
         """
         return {name: merge_ranges(self.store.coverage(name)) for name in self.queries}
 
+
+
+def _entry_ids(ids: Sequence[str] | str) -> list[str] | None:
+    """Entry IDs as stored (lowercase), from a list, one ID, or ``"all"`` (``None``)."""
+    if isinstance(ids, str):
+        return None if ids == "all" else [ids.lower()]
+    return [i.lower() for i in ids]
 
 
 def _shape(name: str, key: str, value, many: bool):

@@ -36,11 +36,18 @@ only the file types the steps read are downloaded (each step's
 to validate files you already have:
 
 ```python
-db.search(start="beginning")                            # search everything
-db.entries()                                            # what was found, and where it would go
-db.download(file_types=["cif", "pdb"])                  # download it
-db.validate(steps=["phenix_molprobity", "phenix_cablam"])
+found = db.search(start="beginning")                    # search everything; the IDs of the entries found
+db.entries(found)                                       # what was found, its attributes, where it would go
+db.download(file_types=["cif", "pdb"], entries=found)   # download it
+db.validate(steps=["phenix_molprobity", "phenix_cablam"], entries=found)
+db.metrics(entries=found)
 ```
+
+`search` returns the IDs of the entries it found. Passed as `entries` to
+`download`, `validate`, `entries()`, `entities()` and `metrics()`, they
+limit each to this search's entries. Without `entries`, `download` and
+`validate` work on every entry in the database that still needs it, from
+whichever search found it, which is what `update` does.
 
 and later, all at once:
 
@@ -61,7 +68,7 @@ example after adding an attribute, which the README's overview lists.
 | `start`, `end` | `search`, `update` | `"last_update"`, `"today"` | The dates to search (see below) |
 | `queries` | `search`, `update` | `"all"` | Names of the queries to search |
 | `file_types` | `download`, `update` | all (`download`); those the steps read (`update`) | Files to download (see [Data root](../database/data_root.md)) |
-| `entries` | `download`, `validate`, `update` | `"all"` | Entry IDs to download and validate |
+| `entries` | `download`, `validate`, `update` | `"all"` | Entry IDs to download and validate, e.g. those `search` returned; `"all"`: every entry that still needs it |
 | `steps` | `validate`, `update` | — | The steps to run: step names (`tfvp.steps` has lists of them) and your own step classes (see [Choosing the steps](../validation/index.md#choosing-the-steps)) |
 | `step_options` | `validate`, `update` | `{}` | `{step: {option: value}}`, e.g. `{"em_map_fit": {"resolution": 3.5}}` |
 | `readme` | `validate`, `update` | `True` | Write `README.md` for each entry validated; `False` none |

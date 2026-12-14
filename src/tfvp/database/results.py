@@ -51,10 +51,11 @@ class ResultsMixin:
         return pl.DataFrame([tuple(r) for r in cursor.fetchall()], schema=columns, orient="row",
                             infer_schema_length=None)
 
-    def entries(self, include_superseded: bool = False):
+    def entries(self, entries: Sequence[str] | str = "all", include_superseded: bool = False):
         """Entries with their queries, attributes and folders.
 
         Args:
+            entries: Entry IDs (e.g. those ``search`` returned), or ``"all"``.
             include_superseded: Also list superseded entries.
 
         Returns:
@@ -65,7 +66,7 @@ class ResultsMixin:
         """
         import polars as pl
 
-        rows = self._entries(include_superseded=include_superseded)
+        rows = self._entries(entries, include_superseded=include_superseded)
         fixed = {"id": pl.String, "title": pl.String, "method": pl.String, "release_date": pl.Date, "revision_date": pl.Date,
                  "version": pl.String, "queries": pl.List(pl.String)}
         tail = {"emdb_ids": pl.List(pl.String), "path": pl.String, "superseded_by": pl.String}
@@ -75,13 +76,14 @@ class ResultsMixin:
         columns += [pl.Series(name, [r[name] for r in rows], dtype=dtype) for name, dtype in tail.items()]
         return pl.DataFrame(columns).with_columns(pl.col("release_date", "revision_date").str.to_date())
 
-    def entities(self, include_superseded: bool = False):
+    def entities(self, entries: Sequence[str] | str = "all", include_superseded: bool = False):
         """The polymer entities found, with the queries that matched them and their attributes.
 
         ``entries()`` lists each entity-level attribute per entry, as the list
         of its entities' values; this has one row per entity.
 
         Args:
+            entries: Entry IDs (e.g. those ``search`` returned), or ``"all"``.
             include_superseded: Also list the entities of superseded entries.
 
         Returns:
@@ -93,7 +95,7 @@ class ResultsMixin:
         shapes = {name: many for name, (level, many) in self._shapes().items() if level == "entity"}
         matched = self.store.entity_queries()
         rows = [{"id": entity_id, "entry_id": entry["id"], "queries": matched.get(entity_id, []), **values}
-                for entry in self._entries(include_superseded=include_superseded)
+                for entry in self._entries(entries, include_superseded=include_superseded)
                 for entity_id, values in self.store.entity_values(entry["id"], shapes).items()]
         columns = [pl.Series("id", [r["id"] for r in rows], dtype=pl.String),
                    pl.Series("entry_id", [r["entry_id"] for r in rows], dtype=pl.String),
@@ -131,7 +133,8 @@ class ResultsMixin:
                 table[name][kind] += 1
         return pl.DataFrame([{"step": name, **values} for name, values in table.items()])
 
-    def metrics(self, names: Sequence[str] | str = "all", include_superseded: bool = False):
+    def metrics(self, names: Sequence[str] | str = "all", entries: Sequence[str] | str = "all",
+                include_superseded: bool = False):
         """The validation numbers, one row per entry and one column per metric.
 
         Metrics are named ``"step.metric"`` (e.g. ``"molprobity.r_free"``);
@@ -144,6 +147,7 @@ class ResultsMixin:
         Args:
             names: Metric names, or ``"all"`` (every metric with values, as
                 ``"step.metric"`` columns).
+            entries: Entry IDs (e.g. those ``search`` returned), or ``"all"``.
             include_superseded: Also list superseded entries.
 
         Returns:
@@ -178,7 +182,7 @@ class ResultsMixin:
         values = self.store.metric_values(columns.values())
         rows = [{"id": entry["id"], **{column: values.get(entry["id"], {}).get(key)
                                        for column, key in columns.items()}}
-                for entry in self.store.entries(include_superseded=include_superseded)]
+                for entry in self._entries(entries, include_superseded=include_superseded)]
         return pl.DataFrame(rows, schema={"id": pl.String, **{column: pl.Float64 for column in columns}})
 
     def _update_metric_definitions(self) -> None:

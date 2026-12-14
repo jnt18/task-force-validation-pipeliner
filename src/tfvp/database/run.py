@@ -17,7 +17,7 @@ class RunMixin:
     """The stages: ``search``, ``download`` and ``validate``, and ``update``, which runs all three."""
 
     def search(self, start: str | date = "last_update", end: str | date = "today",
-               queries: Sequence[str] | str = "all") -> dict:
+               queries: Sequence[str] | str = "all") -> list[str]:
         """Search RCSB for entries released or revised between ``start`` and ``end``.
 
         Every query is searched in batched requests, then the attributes of
@@ -27,6 +27,13 @@ class RunMixin:
         and ``entity`` (the entries and entities found, with their
         attributes).
 
+        The IDs it returns pick out this search's entries everywhere else:
+        ``entries(found)`` and ``entities(found)`` show their attributes,
+        ``download(entries=found)`` and ``validate(entries=found)`` work on
+        them only, and ``metrics(entries=found)`` shows their numbers. The
+        counts (entries found, new or revised, superseded, attribute values
+        stored, folders moved) are in the ``run`` table.
+
         Args:
             start: ``"last_update"`` (the last day each query was searched up
                 to; an error for a query never searched), ``"beginning"``, or
@@ -35,12 +42,14 @@ class RunMixin:
             queries: Names of the queries to search, or ``"all"``.
 
         Returns:
-            Counts: entries selected, attribute values stored, folders moved.
+            The IDs of the entries found, sorted, e.g. ``["9umy", "9z45"]``:
+            every entry the queries matched in the date range (also those
+            already searched before), without superseded ones.
         """
         run_id = self.store.start_run("search", _date_text(start), _date_text(end))
-        counts = self._search(start, end, queries)
+        counts, found = self._search(start, end, queries)
         self.store.finish_run(run_id, counts)
-        return counts
+        return found
 
     def download(self, file_types: Sequence[str] = FILE_TYPES, entries: Sequence[str] | str = "all",
                  connections: int = 20) -> dict:
@@ -53,7 +62,8 @@ class RunMixin:
         Args:
             file_types: File types to download (see ``tfvp.fetch``); the
                 validation steps say which they read (``tfvp.steps.describe()``).
-            entries: Entry IDs, or ``"all"``.
+            entries: Entry IDs, e.g. those ``search`` returned, to work on only
+                them; ``"all"``: every entry that still needs it.
             connections: Concurrent downloads.
 
         Returns:
@@ -87,7 +97,8 @@ class RunMixin:
                 lists them, and ``tfvp.steps.GEOMETRY``, ``tfvp.steps.PHENIX``
                 etc. group them) and/or ``ValidationStep`` subclasses. Steps
                 whose tools are not installed are reported and left out.
-            entries: Entry IDs, or ``"all"``.
+            entries: Entry IDs, e.g. those ``search`` returned, to work on only
+                them; ``"all"``: every entry that still needs it.
             step_options: ``{step: {option: value}}`` (see each step's docstring).
             readme: Write ``README.md`` for each entry validated, and
                 describe the protein folders they are in (see
@@ -135,7 +146,8 @@ class RunMixin:
                 Without steps, ``update`` searches and downloads
                 ``file_types``.
             start, end, queries: The search (as for ``search``).
-            entries: Entry IDs to download and validate, or ``"all"``.
+            entries: Entry IDs to download and validate, or ``"all"`` (every
+                entry that still needs it, not only those found now).
             file_types: File types to download; by default those the steps
                 read (each step's ``file_types``).
             step_options, readme, force, retry_failed: As for ``validate``.
@@ -164,7 +176,7 @@ class RunMixin:
         if file_types is None:
             file_types = self._file_types(classes)
         run_id = self.store.start_run("update", _date_text(start), _date_text(end))
-        counts = self._search(start, end, queries)
+        counts, _ = self._search(start, end, queries)
         validated = self._download_and_validate(counts, entries, file_types, classes, step_options, download=True,
                                                 validate=bool(classes), keep_files=keep_files, readme=readme,
                                                 connections=connections, prefetch=prefetch, force=force,
@@ -195,9 +207,11 @@ class RunMixin:
         counts["protein_folders"] = self._write_protein_folders(None)
         return counts
 
-    def _search(self, start, end, queries) -> dict:
-        return {"select": self.select(start, end, queries), "attributes": self.fetch_attributes(),
-                "moved": self.layout()}
+    def _search(self, start, end, queries) -> tuple[dict, list[str]]:
+        """Counts of the search stages, and the IDs of the entries found."""
+        selected = self.select(start, end, queries)
+        found = selected.pop("entry_ids")
+        return {"select": selected, "attributes": self.fetch_attributes(), "moved": self.layout()}, found
 
     def _steps_to_run(self, steps: Sequence) -> dict:
         """The step classes to run, after checking there are some and a data root."""

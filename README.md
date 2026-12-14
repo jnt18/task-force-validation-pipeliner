@@ -75,14 +75,14 @@ from rcsbapi.search import search_attributes as attrs
 h3n2 = attrs.rcsb_entity_source_organism.taxonomy_lineage.name == "H3N2"
 db = tfvp.Database("influenza.sqlite", queries={"H3N2": h3n2},
                    layout="pdb/{protein}/{query}/{entry}")
-db.search(start="2026-10-28", end="2026-11-25")
-db.entries()                                      # what was found, as a polars DataFrame
+found = db.search(start="2026-10-28", end="2026-11-25")  # the IDs of the entries found
+db.entries(found)                                 # their attributes, as a polars DataFrame
 
 db = tfvp.Database.open("influenza.sqlite", data_root="data",
                         tools={"phenix": "/Applications/phenix-1.21.2-5419"})
 db.check_tools()                                  # is Phenix set up? one trial run per step
-db.download(file_types=["cif", "pdb", "mtz"])
-db.validate(steps=tfvp.steps.PHENIX)
+db.download(file_types=["cif", "pdb", "mtz"], entries=found)
+db.validate(steps=tfvp.steps.PHENIX, entries=found)
 db.metrics()                                      # one row per entry, one column per number
 ```
 
@@ -107,8 +107,8 @@ query them by ID:
 
 ```python
 entry_id = attrs.rcsb_entry_container_identifiers.entry_id
-db = tfvp.Database(queries={"mine": entry_id.in_(["5rvt", "6vsb"])}, data_root="checks")
-db.update(steps=tfvp.steps.GEOMETRY, start="beginning")
+db = tfvp.Database(queries={"mine": entry_id.in_(["5rvt", "5rvu"])}, data_root="checks")
+db.update(steps=["reduce", "clashscore", "cablam"], start="beginning")   # about half a minute
 db.metrics()
 ```
 

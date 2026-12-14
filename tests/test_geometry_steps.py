@@ -67,7 +67,7 @@ def test_missing_rotarama_cache_is_reported(tmp_path, monkeypatch):
     """A chem_data without the pickled rotamer/Ramachandran tables is reported before the steps run.
 
     Protects against molprobity and charts failing on every entry with cctbx's
-    "rotarama_data/*.pickle files are missing or out of date" error, as they
+    ``rotarama_data/*.pickle files are missing or out of date`` error, as they
     did after a fresh ``install_chem_data`` (which built only CaBLAM's cache).
     Example: a folder holding ``rota8000-arg.data`` but no ``.pickle``."""
     import pytest
