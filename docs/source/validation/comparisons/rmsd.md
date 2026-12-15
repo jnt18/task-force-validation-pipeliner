@@ -26,7 +26,7 @@ superposed; superpositions covering less than half of the shorter chain do
 not count. (The task force's script kept the highest RMSD of the chain
 pairs, although it meant the best.)
 
-- Each pair is computed once per pair of revisions and kept in the
+- Each pair is computed once per pair of models (major versions) and kept in the
   database (table `rmsd_pair`), so weekly runs stay quick.
 - `validation/rmsd.csv` lists the entry's comparisons, closest first.
 - After each run, `heatmap.png` (matplotlib [5]) is redrawn in

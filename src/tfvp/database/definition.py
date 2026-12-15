@@ -40,11 +40,11 @@ class MissingDataRoot(ValueError):
 class DefinitionMixin:
     """Defining a database and opening it again (see ``Database``)."""
 
-    def __init__(self, database_path: str | Path | None = None, *, queries: Mapping[str, object],
+    def __init__(self, database_path: str | Path | None = None, *, queries: Mapping[str, object] = NO_OPTIONS,
                  data_root: str | Path | None = None, attributes: Mapping[str, object] = DEFAULT_ATTRIBUTES,
                  layout: str = DEFAULT_LAYOUT, tools: Mapping[str, object] = NO_OPTIONS,
-                 accept_changes: bool = False, rcsb: Callable[[], RcsbClient] = RcsbClient,
-                 downloader: Callable[..., Downloader] = Downloader):
+                 accept_changes: bool = False, read_existing: bool | None = None,
+                 rcsb: Callable[[], RcsbClient] = RcsbClient, downloader: Callable[..., Downloader] = Downloader):
         self.database_path = Path(database_path).resolve() if database_path else None
         self.layout_template = layout
         self.attributes = dict(attributes)
@@ -77,20 +77,19 @@ class DefinitionMixin:
         try:
             stored_definition = self.store.get_meta("definition") or {}
             stored_root = stored_definition.get("data_root")
+            base = self.database_path.parent if self.database_path else Path.cwd()
+            stored_root = (base / stored_root).resolve() if stored_root else None
             self.tools = _tools(tools, stored_definition.get("tools") or {})
-            if data_root:
-                self._data_root = Path(data_root).resolve()
-            elif stored_root:  # keep the stored one
-                base = self.database_path.parent if self.database_path else Path.cwd()
-                self._data_root = (base / stored_root).resolve()
-            else:
-                self._data_root = None
+            self._data_root = Path(data_root).resolve() if data_root else stored_root  # else keep the stored one
             self._apply_definition(accept_changes)
+            if self._data_root is not None:
+                self._data_root.mkdir(parents=True, exist_ok=True)
+                # A new database, or a new data root: read what is already there (asking first).
+                if read_existing or (read_existing is None and self._data_root != stored_root):
+                    self._read_existing(ask=read_existing is None)
         except Exception:
             self.store.close()
             raise
-        if self._data_root is not None:
-            self._data_root.mkdir(parents=True, exist_ok=True)
 
     @property
     def data_root(self) -> Path:
@@ -110,7 +109,7 @@ class DefinitionMixin:
     def open(cls, database_path: str | Path, *, data_root: str | Path | None = None,
              queries: Mapping[str, object] = NO_OPTIONS, attributes: Mapping[str, object] = NO_OPTIONS,
              layout: str = "", tools: Mapping[str, object] = NO_OPTIONS, accept_changes: bool = False,
-             rcsb: Callable[[], RcsbClient] = RcsbClient,
+             read_existing: bool | None = None, rcsb: Callable[[], RcsbClient] = RcsbClient,
              downloader: Callable[..., Downloader] = Downloader) -> "Database":
         """Open an existing database, optionally adding to its definition.
 
@@ -137,6 +136,10 @@ class DefinitionMixin:
             tools: Licensed programs to add or update, e.g. a new path for
                 the stored Phenix on this computer (see ``tfvp.tools``).
             accept_changes: Apply structural changes.
+            read_existing: Read entry folders already in the data root (see
+                ``tfvp.Database``): ``None`` asks when the data root is new
+                to the database, ``True`` reads without asking (also to read
+                folders added later), ``False`` leaves them.
             rcsb: Factory for the RCSB client; replaceable for testing.
             downloader: Factory for the downloader; replaceable for testing.
 
@@ -171,7 +174,8 @@ class DefinitionMixin:
                                  f"Database.open(database_path, attributes={{{name!r}: ...}})") from None
         return cls(database_path, data_root=data_root, queries={**stored_queries, **queries},
                    attributes={**stored_attributes, **attributes}, layout=layout or saved["layout"],
-                   tools=tools, accept_changes=accept_changes, rcsb=rcsb, downloader=downloader)
+                   tools=tools, accept_changes=accept_changes, read_existing=read_existing, rcsb=rcsb,
+                   downloader=downloader)
 
     def config(self) -> dict:
         """The definition, as stored in the database.
@@ -276,8 +280,10 @@ class DefinitionMixin:
         queries = [queries] if isinstance(queries, str) else list(queries)
         if not entries and not queries:
             raise ValueError("Name the entries or queries to remove: remove(entries=[...]) or remove(queries=[...])")
-        if unknown := [name for name in queries if name not in self.queries]:
-            raise KeyError(f"No query {', '.join(map(repr, unknown))}; the queries are {sorted(self.queries)}")
+        labels = self.store.labels()
+        if unknown := [name for name in queries if name not in self.queries and name not in labels]:
+            raise KeyError(f"No query {', '.join(map(repr, unknown))}; the queries are {sorted(self.queries)}"
+                           + (f" and the labels {labels}" if labels else ""))
         entries = [e.lower() for e in entries]
         known = {e["id"] for e in self.store.entries(entries, include_superseded=True)}
         if unknown := [e for e in entries if e not in known]:
@@ -288,7 +294,7 @@ class DefinitionMixin:
         if entries:
             removed.append(self.store.remove_entries(entries))
         for name in queries:
-            del self.queries[name]
+            self.queries.pop(name, None)
         deleted = 0
         if delete_folders:
             for path in (path for r in removed for path in r["paths"]):

@@ -36,6 +36,7 @@ from tfvp.database.results import ResultsMixin
 from tfvp.database.run import RunMixin
 from tfvp.database.search import SearchMixin
 from tfvp.database.validation import ValidationMixin
+from tfvp.database.existing import ExistingDataMixin
 from tfvp.database.website import WebsiteMixin
 
 __all__ = ["DEFAULT_ATTRIBUTES", "DEFAULT_LAYOUT", "NO_OPTIONS", "Database", "MissingDataRoot",
@@ -43,7 +44,7 @@ __all__ = ["DEFAULT_ATTRIBUTES", "DEFAULT_LAYOUT", "NO_OPTIONS", "Database", "Mi
 
 
 class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMixin, ResultsMixin,
-               CompareMixin, ReportsMixin, ProteinFoldersMixin, WebsiteMixin):
+               CompareMixin, ReportsMixin, ProteinFoldersMixin, WebsiteMixin, ExistingDataMixin):
     """Define a database, creating its SQLite file if it does not exist.
 
     The definition is stored in the file; later sessions reopen it with
@@ -58,7 +59,8 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
             rcsb-api search query (``(attrs.rcsb_entry_info.resolution_combined
             <= 3.0) & TextQuery(...)``, with ``attrs`` being
             ``rcsbapi.search.search_attributes``), a JSON file as copied from "Search API" on
-            rcsb.org, or that JSON as a dict.
+            rcsb.org, or that JSON as a dict. None for a database of files you
+            already have (see ``read_existing``).
         data_root: Folder for the downloaded data and validation results:
             one folder per entry, as given by ``layout``. Stored relative to
             the database file. Only downloading and validating need it, so it
@@ -73,6 +75,10 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
             in this order; each sees the values of those before it.
         layout: Folder template over the attributes and ``entry``, ``query``,
             ``method`` and ``year`` (see ``tfvp.layout``).
+        read_existing: Whether to read entry folders already in the data
+            root: ``None`` (the default) lists what it holds and asks when
+            the data root is new to the database; ``True`` reads without
+            asking; ``False`` leaves them. See ``tfvp.database.existing``.
         accept_changes: Apply structural changes to an existing database
             instead of raising ``SettingsChanged``.
         rcsb: Factory for the RCSB client; replaceable for testing.

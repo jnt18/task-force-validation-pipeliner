@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 
 from tfvp.attributes import level_of, many_of
+from tfvp.rcsb import same_model
 
 
 class StepContext:
@@ -48,10 +49,11 @@ class StepContext:
         return found[0] if found else None
 
     def model_file(self, entry_id: str, version: str) -> Path | None:
-        """An entry's mmCIF model, only if it is on disk and was downloaded for ``version``.
+        """An entry's mmCIF model, only if it is on disk and has the coordinates of ``version``.
 
-        A model left on disk from an earlier revision is not used, so results
-        are never stored against a revision whose coordinates were not read.
+        A model left on disk from an earlier model (major version) is not
+        used, so results are never stored against coordinates that were not
+        read; one of an earlier minor version has the same coordinates.
 
         Args:
             entry_id: Entry ID.
@@ -65,7 +67,7 @@ class StepContext:
             return None
         directory = self.data_root / record["path"]
         for name, row in self._db.store.files(entry_id).items():
-            if (row["kind"] == "cif" and row["status"] == "ok" and row["revision"] == version
+            if (row["kind"] == "cif" and row["status"] == "ok" and same_model(row["revision"], version)
                     and (directory / name).is_file()):
                 return directory / name
         return None

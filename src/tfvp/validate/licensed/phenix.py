@@ -106,6 +106,8 @@ class PhenixXtriageStep(LicensedStep):
 
     name = "phenix_xtriage"
     package = "phenix"
+    output_name = "Xtriage_output.log"
+    original_dir = ""
     commands = ("phenix.xtriage {model} {mtz}",)
     metrics = XtriageStep.metrics
 
@@ -127,6 +129,8 @@ class PhenixCablamStep(LicensedStep):
 
     name = "phenix_cablam"
     package = "phenix"
+    output_name = "cablam.out"
+    original_dir = "molprobity"
     folder = "molprobity"
     commands = ("phenix.cablam {model} > cablam.out",)
     metrics = CablamStep.metrics
@@ -141,6 +145,8 @@ class PhenixClashscoreStep(LicensedStep):
 
     name = "phenix_clashscore"
     package = "phenix"
+    output_name = "clashscore.txt"
+    original_dir = "molprobity"
     folder = "molprobity"
     commands = ("phenix.clashscore {model} > clashscore.txt",)
     metrics = {"clashscore": Metric("Clashscore", better="lower")}
@@ -155,6 +161,8 @@ class PhenixReduceStep(LicensedStep):
 
     name = "phenix_reduce"
     package = "phenix"
+    output_name = "{id}.H.pdb"
+    original_dir = "molprobity"
     folder = "molprobity"
     commands = ("phenix.reduce -NOFLIP {model} > {id}.H.pdb",)
 
@@ -167,6 +175,8 @@ class PhenixMolprobityStep(LicensedStep):
 
     name = "phenix_molprobity"
     package = "phenix"
+    output_name = "molprobity.out"
+    original_dir = "molprobity"
     folder = "molprobity"
     commands = ("phenix.molprobity {model}",)
     metrics = MolprobityStep.metrics
@@ -181,6 +191,8 @@ class PhenixChartsStep(LicensedStep):
 
     name = "phenix_charts"
     package = "phenix"
+    output_name = "{id}.H-rama.pdf"
+    original_dir = "molprobity"
     folder = "molprobity"
     commands = ("rama_chart_pdf {id}.H.pdb", "multichart {id}.H.pdb")
 

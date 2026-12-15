@@ -4,7 +4,8 @@
 `{name: query}`. A structure is stored if any of the queries matches one of
 its polymer entities. Only the entities a query matches are stored, so the
 entities of an entry that match none of the queries (an antibody bound to a
-viral protein, say) are not.
+viral protein, say) are not. A database without queries holds only what it
+[reads from its data root](read_existing.md), for example models of your own.
 
 ```python
 from rcsbapi.search import TextQuery
@@ -99,7 +100,7 @@ code nor the file. When `search()` (or `update()`) searches:
 
 Each query remembers the date ranges it has been searched for (`coverage`
 table; `db.coverage()`), so later runs continue where it ended (see
-[Search, download, validate](../guide/workflow.md)).
+[Workflow](../guide/workflow.md)).
 
 ## Adding and changing queries
 
@@ -133,7 +134,7 @@ records, validation results and metrics. An entry another query also found
 stays, with only that query's entities; if the layout has a `{query}`
 folder, its folder moves (from `H5N1-H5N8/…` to `H5N1/…`). To remove
 particular entries instead, such as those one search found, see
-[Removing what a search found](../guide/workflow.md#removing-what-a-search-found).
+[Removing what a search found](../guide/search.md#removing-what-a-search-found).
 
 The Coronavirus Structural Task Force's queries are presets:
 `tfvp.presets.covid()["queries"]` and `tfvp.presets.influenza()["queries"]`.

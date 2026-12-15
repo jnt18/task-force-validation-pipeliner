@@ -64,8 +64,11 @@ class FakeRcsb:
     def entries(self, ids):
         rows = []
         for i in ids:
+            if i not in self.entry_data:  # like RCSB: unknown IDs are left out
+                continue
             row = dict(self.entry_data[i])
             row["deposited"] = {name: row.pop(name, None) for name in ("resolution", "r_work", "r_free")}
+            row["entity_ids"] = sorted(k for k in self.entity_data if k.rsplit("_", 1)[0] == i)
             rows.append(row)
         return rows, {o: n for o, n in self.replacements.items() if n in ids}
 

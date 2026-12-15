@@ -125,7 +125,8 @@ The task force's own definitions are presets:
 The documentation is at
 <https://coronavirus-structural-task-force.readthedocs.io/en/latest/>, in
 four sections: the user guide (installation, a quickstart, the
-search-download-validate workflow and the results), Database (one page per
+workflow, a page each for search, download and validate, also
+usable on their own, and the results), Database (one page per
 `Database` argument), Validation (choosing the steps, a page per step, the
 licensed programs and how the open-source steps differ from them) and the
 reference (the API, how `tfvp` works under the hood, the tests and the

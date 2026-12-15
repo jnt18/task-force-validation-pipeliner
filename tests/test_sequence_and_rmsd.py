@@ -141,12 +141,14 @@ def test_rmsd_needs_the_other_models_on_disk(setup):  # noqa: F811
 
 
 def test_rmsd_pairs_use_the_partners_current_revision(setup, monkeypatch):
-    """RMSD pairs are only computed with a partner's model of its current revision.
+    """RMSD pairs are only computed with a partner's model of its current coordinates (major version).
 
-    Protects against a pair labelled with revision 1.1 but computed from 1.0's
-    coordinates, and then never recomputed. Example: 2def is revised but its new
-    model fails to download; 1abc is not compared with the old file, and the
-    pair is computed once 2def's new model arrives."""
+    Protects against a pair labelled with revision 2.0 but computed from 1.0's
+    coordinates, and then never recomputed, and against a partner dropped
+    after a minor revision. Example: 2def is revised to 2.0 but its new model
+    fails to download; 1abc is not compared with the old file, and the pair
+    is computed once 2def's new model arrives; after 1abc's minor revision
+    1.1, 3ghi is still compared with 1abc's file of 1.0."""
     make, rcsb, downloader, root = setup
     read = []
     monkeypatch.setattr(rmsd_module, "load_chains", lambda path, eid, ents, match: [path.read_text()])
@@ -160,14 +162,18 @@ def test_rmsd_pairs_use_the_partners_current_revision(setup, monkeypatch):
     db.update(start="beginning", end="2026-01-31", **kw)
     (root / "q/2def/2def.cif").write_text("2def OLD coordinates")
     # 2def revised; 1abc released; 2def's new cif fails to download this run
-    rcsb.add("2def", "2026-01-10", revision="2026-02-05", version="1.1")
+    rcsb.add("2def", "2026-01-10", revision="2026-02-05", version="2.0")
     rcsb.add("1abc", "2026-02-05")
     downloader.fail = {"2def.cif"}
     db.update(end="2026-02-28", **kw)
-    assert "2def" not in db.store.pairs("1abc")  # 2def's model of revision 1.1 was not on disk: not compared
+    assert "2def" not in db.store.pairs("1abc")  # 2def's model of revision 2.0 was not on disk: not compared
     downloader.fail = set()
     db.update(end="2026-02-28", **kw)   # 2def's new revision arrives and is validated
     assert "OLD" not in str(read), read
+    rcsb.add("1abc", "2026-02-05", revision="2026-03-02", version="1.1")
+    rcsb.add("3ghi", "2026-03-02")
+    db.update(end="2026-03-31", **kw)
+    assert set(db.store.pairs("3ghi")) == {"1abc", "2def"}
 
 
 def test_rmsd_updates_earlier_entries_results_when_new_ones_arrive(setup, monkeypatch):

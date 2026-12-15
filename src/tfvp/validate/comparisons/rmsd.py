@@ -4,7 +4,7 @@ The original pipeline's ``RMSD.py`` compared each week's new entries with the
 older ones of the same protein and appended to ``RMSD.csv`` and
 ``heatmap.png`` in the protein folder. Here the comparisons are stored in the
 database (table ``rmsd_pair``), so each pair of entries is superposed once
-per pair of revisions:
+per pair of models (major versions):
 
 - each entry is compared with the other entries in the folder its own
   folder is in (``depth=0``), or in the folder ``depth`` levels above;
@@ -24,6 +24,7 @@ import math
 import os
 from pathlib import Path
 
+from tfvp.rcsb import same_model
 from tfvp.validate.base import Entry, Metric, ValidationStep
 
 logger = logging.getLogger(__name__)
@@ -118,7 +119,8 @@ class RmsdStep(ValidationStep):
         rows, unavailable = [], 0
         for other in others:
             stored = known.get(other["id"])
-            if (stored and stored["version"] == me["version"] and stored["other_version"] == other["version"]
+            if (stored and same_model(stored["version"], me["version"])
+                    and same_model(stored["other_version"], other["version"])
                     and stored["settings"] == self.settings):
                 continue
             theirs = self._model(context, other["id"], other["version"])

@@ -74,6 +74,8 @@ class SearchMixin:
             entries, replacements = self.rcsb.entries(sorted({e["entry_id"] for e in entities}))
             known = {e["id"] for e in entries}
             changed = self.store.upsert_entries(entries)
+            for entry in entries:  # an entry read as local files that a search finds is an RCSB entry after all
+                self.store.promote_local(entry["id"])
             for entry in entries:
                 self.store.set_metrics(entry["id"], "deposited", entry["deposited"])
             kept = [e for e in entities if e["entry_id"] in known]
@@ -124,6 +126,8 @@ class SearchMixin:
         """
         changed = 0
         for entry in self._entries():
+            if entry["origin"] and entry["path"]:  # read from a folder already in the data root: it stays there
+                continue
             path = entry_path(self.layout_template, entry)
             if path == entry["path"]:
                 continue

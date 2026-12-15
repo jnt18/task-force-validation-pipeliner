@@ -13,7 +13,7 @@ import shutil
 from pathlib import Path
 
 from tfvp.tools import PACKAGES, Tool, run
-from tfvp.validate.base import Entry, ValidationStep
+from tfvp.validate.base import SUMMARY_NAME, Entry, ValidationStep
 from tfvp.validate.data.haruspex import find_map
 
 
@@ -74,6 +74,24 @@ class LicensedStep(ValidationStep):
         return {"program": PACKAGES[cls.package].label, "version": tool.version if tool else None,
                 "commands": cls.templates(tool)}
 
+    #: The file ``read`` needs (``{id}``: the entry ID), to find existing output.
+    output_name: str = ""
+    #: Where the task force's repository kept this output, relative to ``validation/`` (``None``: nowhere).
+    original_dir: str | None = None
+
+    def existing_output(self, entry: Entry) -> Path | None:
+        if not self.output_name:
+            return None
+        name = self.output_name.format(id=entry.pdb_id)
+        places = [self.output_dir(entry)]
+        if self.original_dir is not None and original_layout(entry):
+            places.append(entry.validation_dir / self.original_dir if self.original_dir else entry.validation_dir)
+        return next((place for place in places if (place / name).is_file()), None)
+
+    def recover(self, entry: Entry, out_dir: Path) -> dict:
+        return {**self.read(entry, out_dir), "directory": entry.rel(out_dir),
+                "provenance": {"recovered": entry.rel(out_dir)}}
+
     def output_dir(self, entry: Entry) -> Path:
         directory = entry.validation_dir / "licensed" / self.package
         return directory / self.folder if self.folder else directory
@@ -124,3 +142,14 @@ class LicensedStep(ValidationStep):
         if not path.is_file():
             raise RuntimeError(f"{name} was not written in {out_dir}; a custom command must write it")
         return path
+
+
+def original_layout(entry: Entry) -> bool:
+    """Whether an entry's ``validation/`` folder may be the task force's original one.
+
+    The original repository kept the programs' output there without a
+    ``validation_summary.json``. tfvp always writes one, and its open-source
+    steps use some of the same places (``validation/molprobity/cablam.out``),
+    so where it exists, output found there is not a licensed program's.
+    """
+    return not (entry.validation_dir / SUMMARY_NAME).is_file()

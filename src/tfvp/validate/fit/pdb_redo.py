@@ -66,6 +66,12 @@ class PDBRedoStep(ValidationStep):
     def is_complete(self, entry: Entry) -> bool:
         return (self.output_dir(entry) / "data.json").is_file()
 
+    def existing_output(self, entry: Entry) -> Path | None:
+        return self.output_dir(entry) if self.is_complete(entry) else None
+
+    def recover(self, entry: Entry, out_dir: Path) -> dict:
+        return {**self.summarize(entry, out_dir), "provenance": {"recovered": entry.rel(out_dir)}}
+
     def execute(self, entry: Entry) -> Path:
         out_dir = self.output_dir(entry)
         archive = out_dir / f"{entry.pdb_id.lower()}.zip"

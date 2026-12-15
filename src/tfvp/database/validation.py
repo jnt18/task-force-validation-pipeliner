@@ -1,21 +1,20 @@
-"""The validation stage: which steps an entry needs, running them, and ``reindex``."""
+"""The validation stage: which steps an entry needs, and running them."""
 
 from __future__ import annotations
 
-import json
 import os
 import logging
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from pathlib import Path
 
-from tqdm.auto import tqdm
+from tfvp.rcsb import same_model
 
-from tfvp.fetch import FILE_TYPES
+
 
 
 class ValidationMixin:
-    """The validation stage (``validate``, and ``update``), and ``reindex``."""
+    """The validation stage (``validate``, and ``update``)."""
 
     @staticmethod
     def _resolve_steps(steps: Sequence) -> dict[str, type]:
@@ -279,7 +278,8 @@ class ValidationMixin:
                       retry_failed: bool) -> dict[str, bool]:
         """Steps an entry needs, mapped to whether earlier output must be redone.
 
-        A step is needed if it has no result, the entry was revised, the step's
+        A step is needed if it has no result, the entry's model was revised
+        (a new major version; see ``tfvp.rcsb.same_model``), the step's
         version went up, it lacked input or did not apply and a file was
         downloaded since, or ``force``/``retry_failed`` asks for it.
         """
@@ -292,7 +292,7 @@ class ValidationMixin:
             if record is None:
                 needed[name] = force
                 continue
-            stale = (record["entry_version"] != entry["version"]
+            stale = (not same_model(record["entry_version"], entry["version"])
                      or record["step_version"] < cls.version
                      or self._other_provenance(cls, record)
                      or (record["status"].startswith(("no_input", "not_applicable")) and downloaded > record["finished"]))
@@ -308,6 +308,8 @@ class ValidationMixin:
         if not (isinstance(cls, type) and issubclass(cls, LicensedStep)) or not record.get("result"):
             return False
         made = {k: v for k, v in (record["result"].get("provenance") or {}).items() if k != "run"}
+        if "recovered" in made:  # read from existing output: the program version is unknown, kept until revised
+            return False
         return made != cls.provenance(self.tools.get(cls.package))
 
     def _validator(self, classes: dict[str, type], stack: ExitStack, step_options: Mapping, readme: bool) -> dict:
@@ -343,7 +345,7 @@ class ValidationMixin:
         # (Entry.record never replaces a success with a failure).
         records = self.store.validations(entry["id"])
         target.forget([name for name in needed
-                       if name in records and records[name]["entry_version"] != entry["version"]])
+                       if name in records and not same_model(records[name]["entry_version"], entry["version"])])
         for name, redo in needed.items():
             step = steps[name]
             if target.model_path is None:
@@ -382,49 +384,6 @@ class ValidationMixin:
                                       entry_version=entry["version"], status=status, result=result)
             self.store.set_metrics(entry["id"], name, {metric: spec.value(metric, result)
                                                        for metric, spec in cls.metrics.items()})
-
-    def reindex(self) -> dict:
-        """Rebuild the database's file and validation records from the entry folders.
-
-        Use it after copying entry folders into a new database, or after the
-        database was lost or out of step. Complete files of the current
-        revision are recorded as downloaded; results in each entry's
-        ``validation/validation_summary.json`` are recorded for steps the
-        database has no result for. Results older than the entry's current
-        revision are recorded as stale, so the next run redoes them.
-
-        Returns:
-            Counts: ``{"files", "results"}`` recorded.
-        """
-        from tfvp.validate.base import SUMMARY_NAME, succeeded
-        from tfvp.validate.registry import LICENSED, STEPS
-        STEPS = {**STEPS, **LICENSED}  # noqa: N806 - every built-in step
-
-        counts = {"files": 0, "results": 0}
-        for entry in tqdm(self._entries(), desc="Reindexing", unit="entry"):
-            counts["files"] += self._adopt_files(entry, FILE_TYPES)
-            summary_path = self.data_root / (entry["path"] or "") / "validation" / SUMMARY_NAME
-            if not entry["path"] or not summary_path.is_file():
-                continue
-            summary = json.loads(summary_path.read_text(encoding="utf-8"))
-            known = self.store.validations(entry["id"])
-            revised = entry["revision_date"] or entry["release_date"] or ""
-            for name, record in summary.items():
-                if name in known or not isinstance(record, dict) or "status" not in record:
-                    continue
-                cls = STEPS.get(name)
-                current = (record.get("updated") or "")[:10] >= revised
-                result = record.get("data") if succeeded(record["status"]) else None
-                # The version that made the result (older summaries lack it: 1, so they are redone).
-                self.store.set_validation(entry["id"], name, step_version=record.get("version") or 1,
-                                          entry_version=entry["version"] if current else None,
-                                          status=record["status"], result=result)
-                if cls is not None:
-                    self.store.set_metrics(entry["id"], name, {metric: spec.value(metric, result)
-                                                               for metric, spec in cls.metrics.items()})
-                counts["results"] += 1
-        return counts
-
 
 
 class _AnyValue(dict):

@@ -34,6 +34,17 @@ from rcsbapi.search import AttributeQuery
 from rcsbapi.search.search_query import SearchQuery
 
 logger = logging.getLogger("tfvp.rcsb")
+
+
+def same_model(version: str | None, other: str | None) -> bool:
+    """Whether two entry versions have the same coordinates: the same major version.
+
+    wwPDB raises the major version when the model changes and the minor
+    version for other changes (citations, annotation, remediation), so
+    results and files of ``"1.3"`` still hold for ``"1.5"``, not for ``"2.0"``.
+    """
+    return bool(version and other) and version.split(".")[0] == other.split(".")[0]
+
 INPUT_TYPES = {"entity": "polymer_entities", "entry": "entries"}  # level -> data API input type
 
 BATCH = 100
@@ -51,6 +62,7 @@ ENTRY_PATHS = [
     "rcsb_accession_info.minor_revision",
     "rcsb_accession_info.has_released_experimental_data",
     "rcsb_entry_container_identifiers.emdb_ids",
+    "rcsb_entry_container_identifiers.polymer_entity_ids",
     "pdbx_database_PDB_obs_spr.id",
     "pdbx_database_PDB_obs_spr.replace_pdb_id",
     "refine.ls_R_factor_R_work",
@@ -270,7 +282,8 @@ class RcsbClient:
 
         Returns:
             ``(entries, replacements)``: dicts with the ``entry`` columns plus
-            ``deposited`` (``{metric: value}`` for ``DEPOSITED_METRICS``), and
+            ``deposited`` (``{metric: value}`` for ``DEPOSITED_METRICS``) and
+            ``entity_ids`` (the polymer entities, e.g. ``["6m0j_1", "6m0j_2"]``), and
             ``{old_id: new_id}`` for entries these ones superseded.
         """
         rows, replacements = [], {}
@@ -288,6 +301,8 @@ class RcsbClient:
                 "version": f"{accession.get('major_revision', 0)}.{accession.get('minor_revision', 0)}",
                 "emdb_ids": (item.get("rcsb_entry_container_identifiers") or {}).get("emdb_ids") or [],
                 "has_experimental_data": {"Y": 1, "N": 0}.get(accession.get("has_released_experimental_data")),
+                "entity_ids": [f"{entry_id}_{n}" for n in
+                               (item.get("rcsb_entry_container_identifiers") or {}).get("polymer_entity_ids") or []],
                 "deposited": {"resolution": resolution[0], "r_work": refine.get("ls_R_factor_R_work"),
                               "r_free": refine.get("ls_R_factor_R_free")},
             })

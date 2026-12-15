@@ -19,8 +19,8 @@ Failures guarded against:
   a missing tool reported as an error for every entry; a flaky server
   failing a run that a retry would have saved.
 - **Lost data:** inputs deleted that the run did not download, results or
-  superseded entries dropped, records lost when the database is rebuilt
-  (``reindex``).
+  superseded entries dropped (rebuilding a database from its folders is in
+  ``test_existing.py``).
 - **Method-dependent downloads:** structure factors never fetched for
   MicroED or neutron entries.
 """
@@ -28,9 +28,7 @@ Failures guarded against:
 import json
 
 import pytest
-from fakes import FILES, PLAIN, VALIDATE, FakeStep, Flaky, NeedsPdbStep, NeedsToolStep
-
-from tfvp import Database
+from fakes import FILES, VALIDATE, FakeStep, Flaky, NeedsPdbStep, NeedsToolStep
 
 
 def test_update_can_search_first_and_download_later(setup):
@@ -178,12 +176,13 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
 
 
 def test_validation_runs_once_and_again_after_revision_or_new_step_version(setup):
-    """A step runs once per entry, and again when the entry is revised or the step's version rises.
+    """A step runs once per entry, and again when the entry's model is revised or the step's version rises.
 
     Protects against redoing hours of validation every week, and against stale
     results after a revision or a changed step. Example: the second run reports
-    1 up to date; revision 1.1 re-downloads both files and reruns the step;
-    ``version = 2`` reruns it once more."""
+    1 up to date; minor revision 1.1 (same coordinates) changes nothing; major
+    revision 2.0 re-downloads both files and reruns the step; ``version = 2``
+    reruns it once more."""
     make, rcsb, downloader, _ = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
@@ -193,10 +192,13 @@ def test_validation_runs_once_and_again_after_revision_or_new_step_version(setup
                                                           "waiting_for_files": 0, "files_deleted": 0}
     assert db.store.validations("1abc")["fake"]["result"] == {"value": 42}
 
-    rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="1.1")
+    rcsb.add("1abc", "2026-01-10", revision="2026-02-01", version="1.1")
     downloader.calls.clear()
+    db.update(file_types=FILES, end="2026-02-02")
+    assert downloader.calls == [] and FakeStep.calls == ["1abc"]  # a minor revision: same model
+    rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="2.0")
     db.update(file_types=FILES)
-    assert len(downloader.calls) == 2  # both files belong to the old revision
+    assert len(downloader.calls) == 2  # both files belong to the old model
     db.validate(**VALIDATE)
     assert FakeStep.calls == ["1abc", "1abc"]
 
@@ -211,7 +213,7 @@ def test_a_failed_rerun_after_a_revision_drops_the_old_result(setup, monkeypatch
 
     Protects against a README showing numbers of a model that no longer exists
     (a failure never replaces a success, so the old result used to stay).
-    Example: revision 1.0 validates, revision 1.1 makes the step fail; the
+    Example: revision 1.0 validates, revision 2.0 makes the step fail; the
     summary then holds the error, not 1.0's value 42."""
     from tfvp.validate import registry as built_in
     monkeypatch.setitem(built_in.STEPS, "fake", Flaky)
@@ -219,7 +221,7 @@ def test_a_failed_rerun_after_a_revision_drops_the_old_result(setup, monkeypatch
     rcsb.add("1abc", "2026-01-10")
     db = make()
     db.update(steps=["fake"], start="beginning", end="2026-01-31", file_types=FILES, readme=False)
-    rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="1.1")
+    rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="2.0")
     Flaky.fail = True
     db.update(steps=["fake"], end="2026-02-28", file_types=FILES, readme=False)
     assert db.store.validations("1abc")["fake"]["status"].startswith("error")
@@ -384,52 +386,6 @@ def test_a_failing_readme_does_not_lose_the_results(setup):
         print("update raised", type(exc).__name__)
     summary = json.loads((root / "q/1abc/validation/validation_summary.json").read_text())
     assert db.store.validations("1abc") != {} , ("summary has", list(summary), "db has nothing")
-
-
-def test_reindex_rebuilds_records_from_the_folders(setup, tmp_path):
-    """``reindex`` rebuilds file and validation records from the entry folders.
-
-    Protects against having to revalidate everything after the database was lost
-    or rebuilt. Example: a fresh database over the same folders finds 2 files and
-    1 result, and the next run has nothing to do."""
-    make, rcsb, _, root = setup
-    rcsb.add("1abc", "2026-01-10")
-    db = make()
-    db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    db.validate(**VALIDATE)
-    db.close()
-
-    fresh = Database(tmp_path / "fresh.sqlite", data_root=root,
-                    queries={"q": tmp_path / "q.json"}, rcsb=lambda: rcsb, downloader=lambda connections: None,
-                    **PLAIN)
-    fresh.select("beginning", "2026-01-31")
-    fresh.layout()
-    assert fresh.reindex() == {"files": 2, "results": 1}
-    assert fresh.store.validations("1abc")["fake"]["result"] == {"value": 42}
-    assert fresh.validate(**VALIDATE)["up_to_date"] == 1
-    assert FakeStep.calls == ["1abc"]  # nothing ran again
-
-
-def test_reindex_keeps_the_step_version_of_each_result(setup, tmp_path):
-    """``reindex`` records which step version made each result, so newer versions still rerun.
-
-    Protects against a reindexed database treating old results as current.
-    Example: results from version 1 are reindexed while the step is at version 2;
-    the next validation run reruns the step."""
-    from tfvp import Database
-    make, rcsb, _, root = setup
-    rcsb.add("1abc", "2026-01-10")
-    db = make()
-    db.update(steps=["fake"], start="beginning", end="2026-01-31", file_types=FILES, readme=False)
-    db.close()
-    FakeStep.version = 2          # the step's results changed since
-    fresh = Database(tmp_path / "fresh.sqlite", data_root=root, queries={"q": tmp_path / "q.json"},
-                     rcsb=lambda: rcsb, downloader=lambda connections: None, attributes={}, layout="{query}/{entry}")
-    fresh.select("beginning", "2026-01-31")
-    fresh.layout()
-    fresh.reindex()
-    fresh.validate(steps=["fake"], readme=False)
-    assert FakeStep.calls == ["1abc", "1abc"], FakeStep.calls
 
 
 def test_update_downloads_only_what_the_steps_read(setup, monkeypatch):

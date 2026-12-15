@@ -12,7 +12,7 @@ db.download(file_types=["cif", "pdb", "mtz"])
 
 It is stored in the database (relative to the database file), so later
 sessions need not repeat it. Without one, `download()`, `validate()`, `update()`,
-`write_readmes()` and `reindex()` stop before doing anything and say how to set it:
+and `write_readmes()` stop before doing anything and say how to set it:
 
 ```text
 tfvp.MissingDataRoot: This database has no data_root, the folder for downloads and
@@ -22,6 +22,13 @@ validation results; give it one with tfvp.Database.open('/…/influenza.sqlite',
 Giving a data root to a database that has none is not a change. Changing it
 later is (see [Changing the definition](accept_changes.md)); the entry
 folders are not moved then, so move them yourself.
+
+## A data root that already holds data
+
+If the data root already holds entry folders, from a database whose file
+was lost, the task force's repository, files downloaded with another tool
+or your own models, the database lists what it can read from them and
+asks whether to read it in: see [Existing data](read_existing.md).
 
 ## An entry folder
 
@@ -44,9 +51,6 @@ entry (a map of a crystal structure) are skipped.
   entries' files are on disk at a time; the `validation/` folders and the
   database are the results. Files from earlier runs are kept, and deleted
   ones are downloaded again if a later step needs them.
-- **Rebuilding the records.** `db.reindex()` reads the entry folders and
-  rebuilds the database's file and validation records from them, for
-  example after copying folders into a new database.
 - **Interrupted downloads** need nothing: files are written to `*.part`
   first, and complete files left on disk are recorded the next time they are
   needed instead of being downloaded again.

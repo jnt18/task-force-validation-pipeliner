@@ -111,6 +111,11 @@ To keep the results, save the database to a file, which
 db.save("checks.sqlite")
 ```
 
+Without it, the files and results stay in `checks`: running the example
+again lists what `checks` holds and asks whether to read it into the new
+database, so nothing is validated twice (see
+[Existing data](../database/read_existing.md)).
+
 The rest of the quickstart builds a database that follows a search over
 time. The same entry-ID query works there too, next to others, to add
 particular structures to a collection. The comparisons between entries
@@ -318,7 +323,7 @@ first search.
 
 If the search found entries you do not want, `db.remove(entries=found)`
 takes the database back to before it; change the queries and search again
-(see [Removing what a search found](workflow.md#removing-what-a-search-found)).
+(see [Removing what a search found](search.md#removing-what-a-search-found)).
 
 ## 7. Download
 
@@ -534,6 +539,9 @@ The rest of the documentation goes further:
 - **Which validation steps there are**, licensed and open source, and
   what each checks, with its sources: [Validation](../validation/index.md).
 - **Keeping only the numbers** (deleting input files after validation),
-  resuming and redoing runs: [Search, download, validate](workflow.md).
+  resuming and redoing runs: [Workflow](workflow.md); each stage on its
+  own: [Search](search.md), [Download](download.md), [Validate](validate.md).
+- **Files you already have**, your own models or the task force's
+  repository, read into a database: [Existing data](../database/read_existing.md).
 - **Reading the results** with SQL or pandas, weekly reports, the protein
   folders and the website table: [Results](results/index.md).

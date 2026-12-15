@@ -67,7 +67,8 @@ class RunMixin:
             connections: Concurrent downloads.
 
         Returns:
-            Counts of the files downloaded, unavailable and failed.
+            ``{"files": {"ok": ..., "unavailable": ..., "error": ...}}``: the
+            files downloaded, those the entries do not have, and failures.
 
         Raises:
             MissingDataRoot: If the database has no data root.
@@ -79,7 +80,7 @@ class RunMixin:
                                     keep_files=True, readme=False, connections=connections, prefetch=2,
                                     force=False, retry_failed=False)
         self.store.finish_run(run_id, counts)
-        return counts
+        return {"files": counts.get("files", {"ok": 0, "unavailable": 0, "error": 0})}
 
     def validate(self, steps: Sequence, entries: Sequence[str] | str = "all",
                  step_options: Mapping[str, dict] = NO_OPTIONS, readme: bool = True, force: bool = False,
@@ -245,7 +246,8 @@ class RunMixin:
                 continue
             needed = self._needed_steps(entry, classes, force, retry_failed) if validate else {}
             groups = []
-            if download:  # deleted inputs only come back (refetch_deleted) for an entry that needs a step
+            if download and entry["origin"] != "local":  # local files are not at RCSB
+                # deleted inputs only come back (refetch_deleted) for an entry that needs a step
                 groups = self._pending_groups(entry, file_types, refetch_deleted=bool(needed))
                 if validate and groups and not needed:
                     # New files are coming (e.g. a file type was added): steps that lacked input run on

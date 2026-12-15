@@ -9,7 +9,8 @@ validation pipeline and its website. ``tfvp`` turns that pipeline into a Python 
 works for any organism, any folder layout and any set of validation steps.
 
 Start with the :doc:`guide/installation` and the :doc:`guide/quickstart`. The user guide also
-explains the :doc:`search-download-validate workflow <guide/workflow>` and the
+explains the :doc:`workflow <guide/workflow>` (:doc:`search <guide/search>`, :doc:`download <guide/download>`,
+:doc:`validate <guide/validate>`, each also usable on its own) and the
 :doc:`results <guide/results/index>`. :doc:`Database <database/index>` explains each argument of
 ``tfvp.Database``, and :doc:`Validation <validation/index>` each validation step: which to
 choose, the licensed programs and their open-source counterparts. The :doc:`api/index` lists every
@@ -23,6 +24,9 @@ class and function, and :doc:`api/internals` explains how ``tfvp`` works, for co
    guide/installation
    guide/quickstart
    guide/workflow
+   guide/search
+   guide/download
+   guide/validate
    guide/results/index
 
 .. toctree::
@@ -33,6 +37,7 @@ class and function, and :doc:`api/internals` explains how ``tfvp`` works, for co
    database/database_path
    database/queries
    database/data_root
+   database/read_existing
    database/attributes
    database/layout
    database/tools

@@ -26,7 +26,7 @@ from pathlib import Path
 from tfvp.validate.base import Entry, Metric
 from tfvp.validate.fit.em_map_fit import EMMapFitStep, sigma_contour
 from tfvp.validate.data.haruspex import find_map
-from tfvp.validate.licensed.base import LicensedStep
+from tfvp.validate.licensed.base import LicensedStep, original_layout
 
 #: ``global_report.txt`` names (both formats, lower case) and the step's metric names.
 _GLOBAL_FIELDS = {
@@ -89,6 +89,7 @@ class CcpemEmMapFitStep(LicensedStep):
     name = "ccpem_em_map_fit"
     file_types = ("cif", "pdb", "em_map")  # the commands name no files: prepare_run writes job.star
     package = "ccpem"
+    original_dir = "ccpem-validation"
     commands = ("pipeliner --new_project", "pipeliner --run_job job.star")
     fresh = True  # a pipeliner project folder cannot be started twice
     metrics = {
@@ -118,6 +119,12 @@ class CcpemEmMapFitStep(LicensedStep):
             "input_model": str(model), "input_map": str(map_path), "resolution": str(resolution),
             "run_molprobity": "Yes", "run_fsc": "Yes", "run_glob": "Yes", "run_smoc": "Yes",
             "input_contour": "Yes", "contourlevel": str(contour)}))
+
+    def existing_output(self, entry: Entry) -> Path | None:
+        places = [self.output_dir(entry)]
+        if original_layout(entry):
+            places.append(entry.validation_dir / self.original_dir)
+        return next((place for place in places if place.is_dir() and any(place.rglob("global_report.txt"))), None)
 
     def read(self, entry: Entry, out_dir: Path) -> dict:
         reports = sorted(out_dir.rglob("global_report.txt"), key=lambda p: p.stat().st_mtime)

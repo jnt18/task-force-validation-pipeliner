@@ -109,10 +109,15 @@ class Downloader:
         self._semaphore = None
 
     async def __aenter__(self):
-        import aiohttp
+        import ssl
 
+        import aiohttp
+        import certifi
+
+        # certifi's certificates, as requests uses: the system's store may lack RCSB's issuer
+        context = ssl.create_default_context(cafile=certifi.where())
         self._session = aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(limit=self.connections),
+            connector=aiohttp.TCPConnector(limit=self.connections, ssl=context),
             timeout=aiohttp.ClientTimeout(total=self.timeout))
         self._semaphore = asyncio.Semaphore(self.connections)
         return self

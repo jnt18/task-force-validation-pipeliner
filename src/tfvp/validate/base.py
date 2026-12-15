@@ -250,7 +250,7 @@ class Entry:
             step_name: ``ValidationStep.name`` of the step.
             status: Status string returned by the step.
             data: JSON-serialisable findings from ``ValidationStep.summarize``.
-            version: The step's ``version``, so ``reindex`` knows which version made it.
+            version: The step's ``version``, so a database reading the summary knows which version made it.
         """
         store = self.load_summary()
         previous = store.get(step_name)
@@ -420,6 +420,32 @@ class ValidationStep:
     def _record(self, entry: Entry, status: str, data: dict | None = None) -> None:
         if self.record_result:
             entry.record(self.name, status, data, version=self.version)
+
+    def existing_output(self, entry: Entry) -> Path | None:
+        """Where output of this step already is for an entry, if it can be read without running the step.
+
+        Used when a database reads folders already in its data root. The
+        default is ``None``: results come only from ``validation_summary.json``.
+
+        Args:
+            entry: The entry.
+
+        Returns:
+            The output folder, or ``None``.
+        """
+        return None
+
+    def recover(self, entry: Entry, out_dir: Path) -> dict:
+        """The step's result read from existing output (see ``existing_output``), as ``summarize`` gives it.
+
+        Args:
+            entry: The entry.
+            out_dir: The folder ``existing_output`` returned.
+
+        Returns:
+            The result, with ``provenance`` ``{"recovered": folder}``.
+        """
+        raise NotImplementedError(f"{self.name} cannot read existing output")
 
     def check_input(self, entry: Entry) -> str | None:
         """Decide whether the step applies to the entry.

@@ -20,7 +20,7 @@ This page is for contributors: how `tfvp` is put together and why. Using
 
 | Module | Contents |
 |---|---|
-| `tfvp/database/` | `Database`, one mixin per part: `definition.py` (creating, opening, `config()`, `save()`), `search.py` (search, attributes, folders), `files.py` (downloads), `validation.py` (choosing and running steps, `reindex()`), `run.py` (`search()`, `download()`, `validate()`, `update()`), `results.py` (views, `tables()`, `sql()`), `compare.py` (`rmsd()`, `rmsd_heatmap()`), `reports.py` (weekly reports), `protein_folders.py` (each protein folder's README, FASTA and glycosylation table), `website.py`, `readme.py` (each entry's README) and `context.py` (what steps read from the database) |
+| `tfvp/database/` | `Database`, one mixin per part: `definition.py` (creating, opening, `config()`, `save()`), `search.py` (search, attributes, folders), `files.py` (downloads), `validation.py` (choosing and running steps), `existing.py` (reading entry folders already in the data root), `run.py` (`search()`, `download()`, `validate()`, `update()`), `results.py` (views, `tables()`, `sql()`), `compare.py` (`rmsd()`, `rmsd_heatmap()`), `reports.py` (weekly reports), `protein_folders.py` (each protein folder's README, FASTA and glycosylation table), `website.py`, `readme.py` (each entry's README) and `context.py` (what steps read from the database) |
 | `tfvp/store.py` | `Store`, the SQLite file: schema, migrations, reading and writing records |
 | `tfvp/settings.py` | The definition as stored, and which changes are structural |
 | `tfvp/rcsb.py` | RCSB search and data API through rcsb-api; path checks (`resolve_path`, `find_paths`) |

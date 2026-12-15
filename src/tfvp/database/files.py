@@ -9,6 +9,7 @@ from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 
 from tfvp.fetch import FileSpec, fetch_group, plan_files
+from tfvp.rcsb import same_model
 
 
 class FilesMixin:
@@ -59,7 +60,7 @@ class FilesMixin:
 
         def needed(spec):
             record = records.get(spec.name)
-            if record is None or record["revision"] != entry["version"] or record["status"] == "error":
+            if record is None or not same_model(record["revision"], entry["version"]) or record["status"] == "error":
                 return True
             if record["status"] == "ok":
                 return not (directory / spec.name).is_file()
@@ -69,7 +70,7 @@ class FilesMixin:
 
     def _files_ready(self, entry: dict) -> bool:
         """Whether the entry's downloads for its current revision finished (none failed or deleted)."""
-        current = [r for r in self.store.files(entry["id"]).values() if r["revision"] == entry["version"]]
+        current = [r for r in self.store.files(entry["id"]).values() if same_model(r["revision"], entry["version"])]
         directory = self.data_root / entry["path"]
         return bool(current) and all(
             r["status"] == "unavailable" or (r["status"] == "ok" and (directory / r["name"]).is_file())

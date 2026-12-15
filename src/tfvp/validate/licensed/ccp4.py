@@ -62,6 +62,7 @@ class Ccp4PrivateerStep(LicensedStep):
     name = "ccp4_privateer"
     package = "ccp4"
     folder = "privateer"
+    output_name = "privateer.log"
     commands = ("privateer -pdbin {model} -mtzin {mtz} > privateer.log",)
     metrics = {
         "issues": Metric("Sugars with an issue (Privateer)", better="lower"),

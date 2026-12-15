@@ -149,13 +149,19 @@ MIGRATIONS = [
         PRIMARY KEY (entry_1, entry_2)
     );
     """,
+    """
+    -- Entries read from folders already in the data root keep their folder (layout() does not move them).
+    -- origin: NULL = found by a search; 'rcsb' = read from a folder, an RCSB entry; 'local' = read from a
+    -- folder, not an RCSB entry (its metadata from the model file; never downloaded or searched).
+    ALTER TABLE entry ADD COLUMN origin TEXT;
+    """,
 ]
 LEVELS = ("entity", "entry")
 # Columns tfvp itself needs; every other column of entity and entry is an attribute.
 FIXED_COLUMNS = {
     "entity": ("id", "entry_id"),
     "entry": ("id", "title", "method", "release_date", "revision_date", "version", "emdb_ids", "has_experimental_data",
-              "path", "superseded_by", "added", "updated"),
+              "path", "superseded_by", "added", "updated", "origin"),
 }
 
 
@@ -292,12 +298,76 @@ class Store:
     # Queries and their coverage -------------------------------------------------
 
     def queries(self) -> dict[str, dict]:
-        """Stored queries.
+        """Stored queries (not labels).
 
         Returns:
             ``{name: search node}``.
         """
-        return {r["name"]: json.loads(r["json"]) for r in self.db.execute("SELECT name, json FROM query")}
+        return {r["name"]: json.loads(r["json"]) for r in self.db.execute("SELECT name, json FROM query")
+                if r["json"] != "null"}
+
+    def labels(self) -> list[str]:
+        """Query names read from folders that name no query of the database; never searched.
+
+        Returns:
+            The names, sorted.
+        """
+        return [r[0] for r in self.db.execute("SELECT name FROM query WHERE json = 'null' ORDER BY name")]
+
+    def add_label(self, name: str) -> None:
+        """Store a label: a query name from a folder, without a search behind it.
+
+        Args:
+            name: The name.
+        """
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO query VALUES (?, 'null', ?)", (name, now()))
+
+    def add_entities(self, entities: Iterable[dict], queries: Iterable[str] = ()) -> None:
+        """Insert entities, linked to queries or labels (if any).
+
+        Args:
+            entities: Dicts with ``id`` and ``entry_id`` (lowercase).
+            queries: Names of stored queries or labels.
+        """
+        queries = list(queries)
+        with self.db:
+            for entity in entities:
+                self.db.execute("INSERT OR IGNORE INTO entity (id, entry_id) VALUES (?, ?)",
+                                (entity["id"], entity["entry_id"]))
+                self.db.executemany("INSERT OR IGNORE INTO entity_query VALUES (?, ?)",
+                                    [(entity["id"], query) for query in queries])
+
+    def set_origin(self, entry_id: str, origin: str | None) -> None:
+        """Mark an entry as read from a folder (``"rcsb"`` or ``"local"``).
+
+        Args:
+            entry_id: Entry ID.
+            origin: ``"rcsb"``, ``"local"`` or ``None``.
+        """
+        with self.db:
+            self.db.execute("UPDATE entry SET origin = ? WHERE id = ?", (origin, entry_id))
+
+    def promote_local(self, entry_id: str) -> None:
+        """Mark a local entry (read from a folder) as an RCSB entry, once a search found it.
+
+        Args:
+            entry_id: Entry ID.
+        """
+        with self.db:
+            self.db.execute("UPDATE entry SET origin = 'rcsb' WHERE id = ? AND origin = 'local'", (entry_id,))
+
+    def mark_attributes_done(self, level: str, ids: Iterable[str], names: Iterable[str]) -> None:
+        """Record attributes as computed for records whose values are set otherwise (or unknown).
+
+        Args:
+            level: ``"entity"`` or ``"entry"``.
+            ids: Record IDs.
+            names: Attribute names.
+        """
+        with self.db:
+            self.db.executemany("INSERT OR IGNORE INTO attribute_done VALUES (?, ?, ?)",
+                                [(level, record, name) for record in ids for name in names])
 
     def save_query(self, name: str, node: dict) -> None:
         """Store a query. Replacing one forgets its coverage and its matches.
