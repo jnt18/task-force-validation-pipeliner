@@ -3,15 +3,19 @@
 Status: proposal, not implemented. It follows from
 [steps_and_files.md](steps_and_files.md), which made steps and file types
 take explicit inputs and gave both stages the same layers (see
-`docs/source/api/internals.md`, "How tfvp runs a stage").
+`docs/source/api/internals.md`, "How tfvp runs a stage"), and is updated
+for the download redesign of PR #2: file types write `download(...)`, run
+one per (entry, file type) by `download_type` in threads.
 
 ## The problem
 
 The work of one entry has the same shape in both stages: small units,
 some waiting for others, in an order known up front.
 
-- **Downloads.** Files come in groups: an `.mtz` is made from the
-  `-sf.cif`, so it waits for it.
+- **Downloads.** One unit per (entry, file type): `download_type` runs
+  the type's `download`. They wait for nothing: `Mtz.download` fetches
+  the `-sf.cif` it is made from itself, and the entry's shared `fetch`
+  downloads it once when `sf_cif` asks for it too.
 - **Validation.** A step waits for the steps whose results it takes
   (`clashscore` reads the model `reduce` wrote). Steps that take `db`
   (comparisons) wait for the other steps of their entry, and
@@ -22,10 +26,10 @@ both it is limited:
 
 | | Within one entry | Across entries |
 |---|---|---|
-| Downloads (`download_entry`) | the entry's groups at the same time | one entry after another, at most `prefetch` ahead |
+| Downloads (`_download_stream`) | the entry's file types at the same time, in a pool of `connections` threads | at most `prefetch` entries ahead of the one being validated |
 | Validation (`validate_entry`, `Workers`) | one step after another | `workers` entries at the same time |
 
-So a download of a few files leaves most of the 20 connections idle. With
+So a download of a few entries ahead leaves most of the 20 connections idle while validation is slow. With
 `workers=4`, a slow step on one entry (MolProbity on a large model) keeps
 that worker busy while its other steps wait, even if they do not depend on
 it. And `update` holds an entry's validation until the whole entry is
@@ -49,7 +53,7 @@ download tasks or only step tasks.
 
 | Task | Runs | Done when |
 |---|---|---|
-| `Download(entry, group)` | as a coroutine on the event loop, limited by `connections` | its files are in the folder, or are `unavailable` or an `error` |
+| `Download(entry, file_type)` | `download_type` in a thread, limited by `connections` | it returned `ok`, `not_applicable`, `unavailable` or `error` |
 | `Step(entry, step)` | in the process pool (or in the main process, see below), limited by `workers` | `validate_step` returned a status |
 | `FinishEntry(entry)` | main thread | summary written, records stored, README written, transient files deleted |
 | `FinishRun` | main thread | every step's `finish(db)` called |
@@ -58,8 +62,10 @@ download tasks or only step tasks.
 
 All of them follow from what exists already:
 
-- `Step(e, s)` depends on `Download(e, g)` for every group `g` that holds
-  a file of a kind `s` reads (`file_kinds(s)` and `plan_entry`).
+- `Step(e, s)` depends on `Download(e, t)` for every file type `t` it
+  reads (`file_kinds(s)`: `cif_path` reads `cif`). No groups: a type
+  that needs another's file fetches it itself (`Mtz`), deduplicated by
+  the entry's shared `fetch`.
 - `Step(e, s)` depends on `Step(e, t)` for every `t` in
   `dependencies(s, steps)` (parameters named after steps, `after`).
 - `Step(e, s)` with `db` depends on every other `Step(e, ·)`, as now.
@@ -75,10 +81,14 @@ like `levels` is now, and then trimmed per entry.
 Before scheduling, from the database alone, as now:
 
 - **which steps an entry needs** (`_needed_steps`);
-- **which files are missing** (`_pending_files`);
-- **what does not apply**: a step whose `applies_to` excludes the entry's
-  method, a file type that plans nothing for it. Such tasks are never
-  created.
+- **which file types are missing** (`_pending_files`, from the `download` table);
+- **which steps do not apply**: a step whose `applies_to` excludes the
+  entry's method. Such tasks are never created.
+
+A file type that does not apply is no longer known up front: its
+`download` decides, and returns `[]` (`not_applicable`) without fetching.
+That is cheap, so its task simply runs; the steps reading it then become
+`no_input`, as they do for `unavailable`.
 
 When a task becomes ready, its runner decides the rest, as now: a step
 whose input was `unavailable` is `no_input`, and a step whose input step
@@ -87,14 +97,16 @@ because they depend on downloads and other steps.
 
 ### One loop drives both
 
-The main process runs one asyncio event loop. Download tasks are
-coroutines on it, as `download_entry`'s groups are now. Step tasks are
-sent to the process pool with `loop.run_in_executor`, so the loop sees
-both kinds as awaitables. A small scheduler keeps the graph's ready
-queue, starts tasks while their kind has capacity (`connections` for
-downloads, `workers` for steps), and records each outcome in the main
-thread as it arrives. The database is still touched only by the main
-thread.
+Both kinds of task are now blocking calls: `download_type` in a thread
+pool (its `fetch` goes through the shared asynchronous `Downloader` on a
+background event loop, as `SharedDownloader` does now), `validate_step`
+in the process pool. So the scheduler needs no event loop of its own: it
+submits ready tasks to the pool of their kind while it has capacity
+(`connections` for downloads, `workers` for steps), waits with
+`concurrent.futures.wait(..., return_when=FIRST_COMPLETED)`, and records
+each outcome in the main thread as it arrives. Tasks that must run in the
+main process (`main`, see below) run there between waits. The database
+is still touched only by the main thread.
 
 ### Which ready task first
 
@@ -148,18 +160,21 @@ downloads from running far ahead of validation.
   graph's edges for a set of steps (`dependencies` exists); `validate_entry`
   stays for running one entry without a pool (`step.run`'s counterpart for
   a whole entry, used in docs and tests).
-- `tfvp/download/runner.py`: `plan_entry` is already per group; a
-  `Download` task is one `download_group` call.
-- A new `tfvp/tasks.py` (or `tfvp/scheduler.py`): `Task`, the graph, the
-  ready queue, resources, and the loop that runs downloads and steps.
+- `tfvp/download/runner.py`: nothing; a `Download` task is one
+  `download_type` call, with a `Fetch` per (entry, file type) sharing the
+  entry's claims, as `_download_stream` makes them now.
+- A new `tfvp/scheduler.py`: `Task`, the graph, the ready queue,
+  resources, and the loop that runs downloads and steps on
+  `concurrent.futures` pools.
   Small and independent of the database, so it can be tested with fake
   tasks.
 - `tfvp/validate/workers.py`: the pool runs one step per call instead of
   all steps of an entry.
-- `tfvp/database/run.py`: `_download_and_validate` builds the tasks from
-  `_needed_steps` and `_pending_files`, hands them to the scheduler, and
-  records outcomes as they come. `prefetch` becomes the window of entries
-  in flight.
+- `tfvp/database/run.py` and `database/files.py`: `_download_and_validate`
+  builds the tasks from `_needed_steps` and `_pending_files`, hands them
+  to the scheduler, and records outcomes as they come (`_record_downloads`
+  per download task); `_download_stream` goes. `prefetch` becomes the
+  window of entries in flight.
 
 `download_entry` and `validate_entry` keep working on their own, so the
 principle "what you write works without the database" is untouched.
@@ -178,8 +193,8 @@ principle "what you write works without the database" is untouched.
    against today's `levels` order.
 4. Validation through the scheduler, downloads unchanged: steps of all
    entries in the pool, the folder lock, affinity for the cache.
-5. Downloads through the scheduler: `Download` tasks, steps depending on
-   them.
+5. Downloads through the scheduler: `Download(entry, file_type)` tasks,
+   steps depending on them.
 6. Per-step recording and `FinishEntry`; `prefetch` becomes the window.
 7. Measure again, and choose the defaults.
 
