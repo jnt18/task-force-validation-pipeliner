@@ -8,8 +8,8 @@ from fakes import (
     QUERY,
     FakeDownloader,
     FakeRcsb,
-    FakeStep,
-    NeedsPdbStep,
+    FakeValidator,
+    NeedsPdb,
     uniprot_entries,
 )
 
@@ -22,10 +22,10 @@ from tfvp.validate import registry as built_in
 
 def setup(tmp_path, monkeypatch):
     """Returns (make, rcsb, downloader, root); make(**definition) defines the database with data in root."""
-    monkeypatch.setitem(built_in.STEPS, "fake", FakeStep)
-    monkeypatch.setitem(built_in.STEPS, "needs_pdb", NeedsPdbStep)
-    FakeStep.calls, NeedsPdbStep.calls = [], []
-    FakeStep.version = 1
+    monkeypatch.setitem(built_in.STEPS, "fake", FakeValidator)
+    monkeypatch.setitem(built_in.STEPS, "needs_pdb", NeedsPdb)
+    FakeValidator.calls, NeedsPdb.calls = [], []
+    FakeValidator.version = 1
     rcsb, downloader = FakeRcsb(), FakeDownloader()
     root = tmp_path / "database"
     query_file = tmp_path / "q.json"
@@ -44,7 +44,7 @@ def setup(tmp_path, monkeypatch):
 
 def fake_uniprot(monkeypatch):
     """UniProt without network; returns the list of fetched accessions."""
-    from tfvp import attributes
+    from tfvp.search import attributes
 
     fetched = []
 

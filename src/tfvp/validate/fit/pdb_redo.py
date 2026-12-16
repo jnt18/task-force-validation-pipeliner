@@ -29,7 +29,7 @@ from tfvp.validate.base import (
     Metric,
     NoInput,
     NotApplicable,
-    ValidationStep,
+    Validator,
     is_diffraction,
 )
 
@@ -40,7 +40,7 @@ CLEANUP_PATTERNS = ("wc/*", "*.dssp", "*.gz", "*.bz2", "*_final.py", "*_final.sc
                     "data.txt", "index.html", "pdbe.json", "versions.txt")
 
 
-class PDBRedoStep(ValidationStep):
+class PDBRedo(Validator):
     """Download and unpack an entry's PDB-REDO databank archive (``validation/pdb-redo``).
 
     PDB-REDO re-refines entries with diffraction data (X-ray, and also

@@ -1,19 +1,28 @@
 # Configuration
 
 The defaults search RCSB PDB, download the model and experimental data of
-each entry and run the built-in validation steps. Each of the three stages
-can be extended with your own code, without changing anything for the
-defaults:
+each entry and run the built-in validators. Each of the three stages can
+be extended with your own class, without changing anything for the
+defaults, and the three classes are built the same way:
 
-| Stage | What you add | Page |
-|---|---|---|
-| Search | Attributes: values stored for every entity or entry, computed by your own class | [Search: your own attributes](search.md) |
-| Download | File types: files from any URL, downloaded next to the entry's model | [Download: your own files](download.md) |
-| Validate | Validation steps: your own checks, run and recorded like the built-in ones | [Validate: your own steps](validate.md) |
+| | Search | Download | Validate |
+|---|---|---|---|
+| You add | an attribute: a value stored for every entity or entry | a file type: files downloaded into each entry folder | a validator: a check run and recorded like the built-in ones |
+| Base class | `tfvp.search.attributes.Attribute` | `tfvp.download.filetypes.FileType` | `tfvp.validate.base.Validator` |
+| You write | `compute(...)`: one value per row | `download(...)`: the entry's files; `find(folder, entry_id)`: the files there | `run(...)`: a dict of findings |
+| Its inputs | named by `compute`'s parameters | named by `download`'s parameters | named by `run`'s parameters |
+| Its name | `name` | `name` | `name` |
+| On its own | `Kind().compute(description=[...])` | `Model("cif").download(id="5rvt", folder="5rvt")` | `ResolutionCheck().run(cif_path=...)` |
+| In a database | `Database(attributes=[...])`, kept in the definition | `Database(file_types=[...])`, kept in the definition | `db.validate(steps=[...])`, chosen per run |
+| Several values | `many = True` | `many = True` | |
+| Cannot work here | `missing_requirements()` | | `missing_requirements()` |
+| Recreated from | `settings()` | `settings()` | |
+| Runner | `tfvp.search.runner` | `tfvp.download.runner` | `tfvp.validate.runner` |
+| Page | [Search: your own attributes](search.md) | [Download: your own file types](download.md) | [Validate: your own validators](validate.md) |
 
-Attributes and file types are part of a database's definition: they are
-stored in its file and come back with `tfvp.Database.open`. Validation
-steps are chosen for each run (`db.validate(steps=[...])`).
+Each page has the same sections: the class, using it on its own, in a
+database, what its method gets and returns, what else a class can set,
+how the database runs it, where its results are used, and reopening.
 
 ## How the stages fit together
 
@@ -24,28 +33,31 @@ and find it by name:
    matched entity in the `entity` table. Each attribute is a column: of
    `entity` (entity-level, the default) or `entry` (`level = "entry"`).
    `db.entries()` shows the entry table, with entity-level attributes as
-   lists.
-2. **Download** gives each file type the entry's row. A field of a
-   `UrlFile` template, such as `{id}` or `{kind}`, is a column of that
-   row. The files go into the entry folder, and the `file` table records
-   them under the file type's name, their `kind`.
-3. **Validate** fills the parameters of each step's `run` by name: a
-   fixed input (`entry_id`, `out_dir`, ...), another step's result,
-   `<kind>_path` for a file the file type `kind` finds in the entry
+   lists. An attribute's `compute` can read other attributes and the
+   entries' columns.
+2. **Download** fills the parameters of each file type's `download` by
+   name from the entry's row: its columns and attribute values. A field
+   of a `UrlFile` template, such as `{id}` or `{kind}`, is one of them.
+   The files go into the entry folder, and the `download` and `file`
+   tables record them under the file type's name.
+3. **Validate** fills the parameters of each validator's `run` by name: a
+   fixed input (`entry_id`, `out_dir`, ...), another validator's result,
+   `<name>_path` for a file the file type `name` finds in the entry
    folder, or any column of `db.entries()`, your attributes included.
 
 So adding an attribute `kind` makes `{kind}` usable in folder names and
-URLs and `kind` usable as a step parameter, and adding a file type
-`assembly` makes `assembly_path` a step parameter that `update` downloads
-for. A name that could mean two things (an attribute named like a step)
-is warned about when validation starts.
+URLs and `kind` usable as a parameter of other attributes and of
+validators, and adding a file type `assembly` makes `assembly_path` a
+validator parameter that `update` downloads for. A name that could mean
+two things (an attribute named like a validator) is warned about when
+validation starts.
 
-Download and validate are built the same way: what you write (a file
-type, a step) works on its own, a runner applies it to one entry
-(`tfvp.download.runner`, `tfvp.validate.runner`), and the database only
-decides what each entry needs and records the outcome. [How tfvp runs a
-stage](../api/internals.md#how-tfvp-runs-a-stage) puts the two side by
-side; search and attributes are in `tfvp.database.search`.
+In each stage, what you write works on its own, a runner applies it
+without a database (`tfvp.search.runner`, `tfvp.download.runner`,
+`tfvp.validate.runner`), and the database only decides what is needed
+and records the outcome. [How tfvp runs a
+stage](../api/internals.md#how-tfvp-runs-a-stage) puts the three side by
+side.
 
 ```{toctree}
 :maxdepth: 1

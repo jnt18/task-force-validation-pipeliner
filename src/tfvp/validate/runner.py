@@ -51,7 +51,7 @@ from pathlib import Path
 from tfvp.validate.base import (
     NoInput,
     NotApplicable,
-    ValidationStep,
+    Validator,
     relative,
     remove_new_files,
     succeeded,
@@ -105,7 +105,7 @@ def file_kind(parameter: str) -> tuple[str, bool] | None:
     return None
 
 
-def file_kinds(step: ValidationStep) -> list[str]:
+def file_kinds(step: Validator) -> list[str]:
     """The file kinds a step reads (from its parameter names), which ``update`` downloads for it."""
     kinds = []
     for name in step.parameters():
@@ -115,13 +115,13 @@ def file_kinds(step: ValidationStep) -> list[str]:
     return kinds
 
 
-def dependencies(step: ValidationStep, step_names: Iterable[str]) -> set[str]:
+def dependencies(step: Validator, step_names: Iterable[str]) -> set[str]:
     """The steps (among ``step_names``) that must run before ``step`` on an entry."""
     names = set(step_names)
     return ({name for name in step.parameters() if name in names} | set(step.after) & names) - {step.name}
 
 
-def compares(step: ValidationStep) -> bool:
+def compares(step: Validator) -> bool:
     """Whether a step reads the database (other entries): it runs after the others, in the main process."""
     return "db" in step.parameters()
 
@@ -151,7 +151,7 @@ def sources(name: str, kinds: Iterable[str], columns: Iterable[str], step_names:
     return found
 
 
-def check_parameters(step: ValidationStep, kinds: Iterable[str], columns: Iterable[str],
+def check_parameters(step: Validator, kinds: Iterable[str], columns: Iterable[str],
                      step_names: Iterable[str]) -> None:
     """Check that the database can give each of a step's parameters a value, and only one.
 
@@ -183,7 +183,7 @@ def check_parameters(step: ValidationStep, kinds: Iterable[str], columns: Iterab
             f"or a column of the entries table ({sorted(columns)})")
 
 
-def levels(steps: Mapping[str, ValidationStep]) -> list[list[str]]:
+def levels(steps: Mapping[str, Validator]) -> list[list[str]]:
     """Steps in dependency order, as levels whose steps do not depend on each other.
 
     Within a level the order of ``steps`` is kept. Steps of one level could
@@ -206,7 +206,7 @@ def levels(steps: Mapping[str, ValidationStep]) -> list[list[str]]:
     return ordered
 
 
-def not_applicable(step: ValidationStep, method: str | None) -> str | None:
+def not_applicable(step: Validator, method: str | None) -> str | None:
     """Why a step does not apply to an entry with this method (its ``applies_to``), if it does not."""
     from tfvp.validate.base import experiment_methods
 
@@ -215,7 +215,7 @@ def not_applicable(step: ValidationStep, method: str | None) -> str | None:
     return None
 
 
-def arguments(step: ValidationStep, data: EntryData, *, out_dir: Path | None = None, cache: dict | None = None,
+def arguments(step: Validator, data: EntryData, *, out_dir: Path | None = None, cache: dict | None = None,
               db=None) -> dict:
     """The values of a step's parameters for an entry.
 
@@ -249,7 +249,7 @@ def arguments(step: ValidationStep, data: EntryData, *, out_dir: Path | None = N
     return values
 
 
-def validate_step(step: ValidationStep, data: EntryData, *, cache: dict | None = None, db=None) -> tuple[str, dict | None]:
+def validate_step(step: Validator, data: EntryData, *, cache: dict | None = None, db=None) -> tuple[str, dict | None]:
     """Run a step on an entry. Never raises.
 
     Creates the step's ``out_dir`` if it takes one, and removes the files a
@@ -288,7 +288,7 @@ def validate_step(step: ValidationStep, data: EntryData, *, cache: dict | None =
     return status, (relative(result or {}, data.entry_dir) if succeeded(status) else None)
 
 
-def validate_entry(steps: Mapping[str, ValidationStep], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
+def validate_entry(steps: Mapping[str, Validator], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
     """Run steps on one entry, in dependency order (see ``levels``).
 
     A step whose results another step takes runs first; if it did not

@@ -1,7 +1,7 @@
 ---
 # API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
 owns:
-  - tfvp.attributes.*
+  - tfvp.search.attributes.*
 ---
 
 # Attributes (`attributes`)
@@ -9,21 +9,24 @@ owns:
 Attributes are what the database stores about each polymer entity (or
 entry) beyond what `tfvp` itself needs, and what names the folders. Each is
 a column: of the `entity` table for an entity-level attribute, of the
-`entry` table for an entry-level one. `attributes` is a dict of
-`{name: attribute}`; the default is `{"protein": UniProtMatch()}`.
+`entry` table for an entry-level one. `attributes` is a list of
+attributes, each with its `name`; the default is `[UniProtMatch()]`, named
+`protein`. `RcsbAttribute` takes the name first,
+`RcsbAttribute("gene", path)`; `UniProtMatch` and `FastaMatch` are named
+`protein` unless given `name=...`.
 
 ```python
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import FastaMatch, RcsbAttribute
 from tfvp.presets import FASTA_DIR
 
-attributes = {
-    "protein": FastaMatch([FASTA_DIR / "H3N2.fasta"]),
-    "gene": RcsbAttribute("uniprots.rcsb_uniprot_protein.gene.name.value"),
-    "source_gene": RcsbAttribute("rcsb_entity_source_organism.rcsb_gene_name.value"),
-    "common_names": RcsbAttribute("rcsb_polymer_entity.rcsb_macromolecular_names_combined.name"),
-    "scientific_name": RcsbAttribute("rcsb_entity_source_organism.scientific_name"),
-    "chains": RcsbAttribute("rcsb_polymer_entity_container_identifiers.auth_asym_ids"),
-}
+attributes = [
+    FastaMatch([FASTA_DIR / "H3N2.fasta"]),
+    RcsbAttribute("gene", "uniprots.rcsb_uniprot_protein.gene.name.value"),
+    RcsbAttribute("source_gene", "rcsb_entity_source_organism.rcsb_gene_name.value"),
+    RcsbAttribute("common_names", "rcsb_polymer_entity.rcsb_macromolecular_names_combined.name"),
+    RcsbAttribute("scientific_name", "rcsb_entity_source_organism.scientific_name"),
+    RcsbAttribute("chains", "rcsb_polymer_entity_container_identifiers.auth_asym_ids"),
+]
 ```
 
 - **Names** must be Python identifiers and not one of the fixed columns
@@ -107,8 +110,8 @@ from tfvp.rcsb import find_paths
 
 find_paths("scientific_name")
 # ['rcsb_entity_host_organism.scientific_name', 'rcsb_entity_source_organism.scientific_name', ...]
-RcsbAttribute("rcsb_entity_source_organism.scientific_name").level   # 'entity'
-RcsbAttribute("rcsb_entry_info.resolution_combined").level           # 'entry'
+RcsbAttribute("organism", "rcsb_entity_source_organism.scientific_name").level   # 'entity'
+RcsbAttribute("resolutions", "rcsb_entry_info.resolution_combined").level        # 'entry'
 ```
 
 `find_paths` wraps rcsb-api's `DataSchema`, whose other
@@ -119,7 +122,8 @@ shows a field's values for an entry before you add it.
 
 ## Your own attribute classes
 
-Any object with a `compute(records)` method that returns `{id: value}` is
-an attribute. [Search: your own attributes](../configuration/search.md)
+Any object with a `compute` method is an attribute: its parameters name
+what it reads (other attributes, columns of the entries table), each as a
+list with one value per entity, and it returns one value per entity. [Search: your own attributes](../configuration/search.md)
 explains what `compute` gets, how `search` runs it, when values are
 computed again and where they are used.

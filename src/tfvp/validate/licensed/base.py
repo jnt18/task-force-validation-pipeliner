@@ -1,4 +1,4 @@
-"""``LicensedStep``: a validation step that runs a licensed program on your computer.
+"""``LicensedValidator``: a validation step that runs a licensed program on your computer.
 
 A licensed step is named after its package (``phenix_molprobity``), writes
 into ``validation/licensed/<package>/``, runs the commands of the database's
@@ -12,7 +12,7 @@ that file is ``no_input: needs cif_path`` and ``update`` downloads ``cif``
 files for it. ``parameters()`` therefore depends on the step's tool (whose
 commands may replace the defaults), and ``run`` takes ``**inputs``::
 
-    step = PhenixMolprobityStep(tool=Tool("/Applications/phenix-1.21.2-5419"))
+    step = PhenixMolprobity(tool=Tool("/Applications/phenix-1.21.2-5419"))
     step.run(entry_id="5rvt", cif_path=Path("5rvt.cif"), entry_dir=Path("."), out_dir=Path("out"))
 """
 
@@ -26,7 +26,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from tfvp.tools import PACKAGES, Tool, placeholders, run
-from tfvp.validate.base import SUMMARY_NAME, ValidationStep, relative
+from tfvp.validate.base import SUMMARY_NAME, Validator, relative
 
 _KEYWORD = inspect.Parameter.KEYWORD_ONLY
 
@@ -34,7 +34,7 @@ _KEYWORD = inspect.Parameter.KEYWORD_ONLY
 COMMON_INPUTS = ("entry_id", "method", "entry_dir", "out_dir")
 
 
-class LicensedStep(ValidationStep):
+class LicensedValidator(Validator):
     """Base class of the licensed steps.
 
     Subclasses set ``name`` (starting with ``package``), ``package``,

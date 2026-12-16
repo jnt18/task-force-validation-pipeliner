@@ -26,10 +26,10 @@ from pathlib import Path
 import pytest
 
 from tfvp.validate.base import NoInput, NotApplicable
-from tfvp.validate.data.auspex import AuspexStep
-from tfvp.validate.data.xtriage import XtriageStep
+from tfvp.validate.data.auspex import Auspex
+from tfvp.validate.data.xtriage import Xtriage
 from tfvp.validate.fit import pdb_redo
-from tfvp.validate.fit.pdb_redo import PDBRedoStep, extract_flat
+from tfvp.validate.fit.pdb_redo import PDBRedo, extract_flat
 from tfvp.validate.runner import EntryData, validate_step
 
 AUSPEX_STDOUT = """\
@@ -143,7 +143,7 @@ def write_sf_cif(path: Path, rows: list[str], columns: str) -> None:
         + "".join(f"_refln.{c}\n" for c in columns.split()) + "\n".join(rows) + "\n")
 
 
-@pytest.mark.parametrize("step", [XtriageStep(), AuspexStep(), PDBRedoStep()], ids=lambda s: s.name)
+@pytest.mark.parametrize("step", [Xtriage(), Auspex(), PDBRedo()], ids=lambda s: s.name)
 def test_xray_steps_do_not_apply_to_nmr_or_em(step, tmp_path):
     """X-ray steps are not applicable to NMR and cryo-EM entries, whatever files they have.
 
@@ -185,7 +185,7 @@ def test_xtriage_analyses_the_merged_intensities(tmp_path):
         "ATOM      1  CA  ALA A   1       1.000   2.000   3.000  1.00 10.00           C\nEND\n")
 
     data = EntryData.from_folder("1abc", tmp_path, "NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
-    status, result = validate_step(XtriageStep(), data)
+    status, result = validate_step(Xtriage(), data)
     assert status == "done", status
     assert result["log"] == "validation/Xtriage_output.log"
     log = (tmp_path / "validation/Xtriage_output.log").read_text()
@@ -204,7 +204,7 @@ def test_xtriage_needs_an_mtz(tmp_path):
     deposited structure factors. Example: a folder with only ``1abc.cif`` gives
     ``no_input: needs mtz_path``."""
     (tmp_path / "1abc.cif").write_text("data_1abc\n")
-    status, result = validate_step(XtriageStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, result = validate_step(Xtriage(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status == "no_input: needs mtz_path" and result is None
 
 
@@ -234,7 +234,7 @@ def test_pdb_redo_unpacks_the_archive_and_reads_the_r_values(tmp_path, monkeypat
         return io.BytesIO(pdb_redo_archive("1abc"))
 
     monkeypatch.setattr(pdb_redo.urllib.request, "urlopen", urlopen)
-    step = PDBRedoStep()
+    step = PDBRedo()
     status, result = validate_step(step, EntryData("1ABC", tmp_path, "ELECTRON CRYSTALLOGRAPHY"))
     assert status == "done", status
     assert requested == ["https://pdb-redo.eu/db/1abc/zipped"]
@@ -263,11 +263,11 @@ def test_pdb_redo_entry_not_in_the_databank_is_no_input(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pdb_redo.urllib.request, "urlopen", urlopen)
     with pytest.raises(NoInput, match="No reflection data available"):
-        PDBRedoStep().run(entry_id="1abc", method="X-RAY DIFFRACTION", out_dir=tmp_path / "direct")
-    status, result = validate_step(PDBRedoStep(), EntryData("1abc", tmp_path, "X-RAY DIFFRACTION"))
+        PDBRedo().run(entry_id="1abc", method="X-RAY DIFFRACTION", out_dir=tmp_path / "direct")
+    status, result = validate_step(PDBRedo(), EntryData("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status == "no_input: not in the PDB-REDO databank (No reflection data available)"
     assert result is None and not (tmp_path / "validation/pdb-redo").exists()
-    assert PDBRedoStep().existing_output(tmp_path, "1abc") is None
+    assert PDBRedo().existing_output(tmp_path, "1abc") is None
 
 
 def test_auspex_keeps_jpeg_plots_and_its_report(tmp_path, monkeypatch):
@@ -292,7 +292,7 @@ def test_auspex_keeps_jpeg_plots_and_its_report(tmp_path, monkeypatch):
 
     monkeypatch.setattr(auspex, "run_tool", run_tool)
     (tmp_path / "1abc.mtz").write_bytes(b"")
-    status, result = validate_step(AuspexStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, result = validate_step(Auspex(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status == "done", status
     assert calls[0][-1] == str((tmp_path / "1abc.mtz").resolve()) and "--single-figure" in calls[0]
     assert result["directory"] == "validation/auspex"

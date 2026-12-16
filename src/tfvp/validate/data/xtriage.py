@@ -22,7 +22,7 @@ from tfvp.methods import DIFFRACTION_METHODS
 from tfvp.validate.base import (
     Metric,
     NotApplicable,
-    ValidationStep,
+    Validator,
     cctbx_missing,
     is_diffraction,
 )
@@ -30,7 +30,7 @@ from tfvp.validate.base import (
 LOG_NAME = "Xtriage_output.log"
 
 
-class XtriageStep(ValidationStep):
+class Xtriage(Validator):
     """Choose the observed data and run the xtriage analysis.
 
     Writes ``validation/Xtriage_output.log`` (in the validation folder itself,

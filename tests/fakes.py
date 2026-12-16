@@ -12,9 +12,10 @@ from pathlib import Path
 import gemmi
 
 from tfvp import Database
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import Attribute, FastaMatch, RcsbAttribute
+from tfvp.search.runner import MemoryCache
 from tfvp.download.downloader import NotAvailable
-from tfvp.validate.base import Metric, ValidationStep
+from tfvp.validate.base import Metric, Validator
 from tfvp.validate.runner import EntryData
 
 #: The search node of the test query ``q`` (any query: the fake RCSB ignores it).
@@ -29,7 +30,7 @@ ATTRIBUTE_PATHS = {"rcsb_entity_source_organism.ncbi_scientific_name": "organism
                    "struct.title": "title"}
 
 #: A definition without attributes, with folders ``{query}/{entry}``.
-PLAIN = dict(attributes={}, layout="{query}/{entry}")
+PLAIN = dict(attributes=[], layout="{query}/{entry}")
 
 #: The file types most tests download.
 FILES = ["cif", "pdb"]
@@ -107,7 +108,7 @@ class FakeDownloader:
         return len(url)
 
 
-class FakeStep(ValidationStep):
+class FakeValidator(Validator):
     """A minimal validation step (``fake``): records its calls and reports ``value`` 42 and its half."""
     name = "fake"
     version = 1
@@ -119,7 +120,7 @@ class FakeStep(ValidationStep):
         return {"value": 42}
 
 
-class NeedsPdbStep(FakeStep):
+class NeedsPdb(FakeValidator):
     """Like the X-ray steps: needs a file type that may not have been downloaded."""
 
     name = "needs_pdb"
@@ -131,8 +132,10 @@ class NeedsPdbStep(FakeStep):
         return {"value": 42}
 
 
-class Shout:
+class Shout(Attribute):
     """A computed attribute defined at module level, so it can be rebuilt."""
+
+    name = "shout"
 
     calls = 0
 
@@ -142,16 +145,15 @@ class Shout:
     def settings(self):
         return {"suffix": self.suffix}
 
-    def compute(self, records):
+    def compute(self, description: list) -> list:
         Shout.calls += 1
-        text = {r["id"]: r["description"] for r in records}
-        return {key: (" ".join(v) if isinstance(v, list) else v or "").upper() + self.suffix for key, v in text.items()}
+        return [(" ".join(v) if isinstance(v, list) else v or "").upper() + self.suffix for v in description]
 
 class _Attributes:
-    """A dict of attributes made on first use, for ``{**DESCRIPTION, ...}``.
+    """A list of attributes made on first use, for ``[*DESCRIPTION, ...]``.
 
-    Not a ``Mapping``: the docs build imports this module without rcsb-api,
-    where making an RcsbAttribute fails, and logging inspects Mappings.
+    Lazy: the docs build imports this module without rcsb-api, where making
+    an RcsbAttribute fails.
     """
 
     def __init__(self, make):
@@ -168,15 +170,15 @@ class _Attributes:
     def __iter__(self):
         return iter(self._items())
 
-    def keys(self):
-        return self._items().keys()
+    def __len__(self):
+        return len(self._items())
 
     def __repr__(self):
-        return "{'description': RcsbAttribute('rcsb_polymer_entity.pdbx_description')}"
+        return "[RcsbAttribute('description', 'rcsb_polymer_entity.pdbx_description')]"
 
 
-#: ``{"description": RcsbAttribute(...)}``, the entities' descriptions.
-DESCRIPTION = _Attributes(lambda: {"description": RcsbAttribute("rcsb_polymer_entity.pdbx_description")})
+#: ``[RcsbAttribute("description", ...)]``, the entities' descriptions.
+DESCRIPTION = _Attributes(lambda: [RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description")])
 
 
 def reopen(root, rcsb):
@@ -184,18 +186,19 @@ def reopen(root, rcsb):
     return Database.open(root / "db.sqlite", rcsb=lambda: rcsb)
 
 
-class Journals:
-    """An entry-level attribute that uses entity values and an entry attribute."""
+class Journals(Attribute):
+    """An entry-level attribute that reads an entity attribute, an entry attribute and an entry column."""
 
+    name = "summary"
     level = "entry"
-    seen: list = []
+    seen: dict = {}
 
-    def compute(self, records):
-        Journals.seen = records
-        return {r["id"]: f"{len(r['description'])} in {r['journal']}" for r in records}
+    def compute(self, id: list, description: list, journal: list, title: list) -> list:
+        Journals.seen = {"id": id, "description": description, "journal": journal, "title": title}
+        return [f"{len(d)} in {j}" for d, j in zip(description, journal)]
 
 
-class CustomStep(ValidationStep):
+class CustomValidator(Validator):
     """Not registered anywhere: passed to the run as a class."""
 
     name = "custom"
@@ -205,7 +208,7 @@ class CustomStep(ValidationStep):
         return {"value": 7}
 
 
-class NeedsToolStep(FakeStep):
+class NeedsTool(FakeValidator):
     """A step whose tool is not installed (``missing_requirements`` says so)."""
     name = "needs_tool"
 
@@ -214,13 +217,14 @@ class NeedsToolStep(FakeStep):
         return "the tool is not installed; install it with X"
 
 
-class Antibody:
-    """A category of your own, as in the docs: uses the description attribute defined before it."""
+class Antibody(Attribute):
+    """A category of your own, as in the docs: reads the description attribute."""
 
+    name = "kind"
     level = "entity"
 
-    def compute(self, records):
-        return {r["id"]: "antibody" if "Fab" in (r["description"] or "") else "other" for r in records}
+    def compute(self, description: list) -> list:
+        return ["antibody" if "Fab" in (d or "") else "other" for d in description]
 
 POLYPROTEIN = ("MKTAYIAKQRQISFVKSHFSRQ" * 3 + "GSWNEVLKEALAKHPDGTLLSVEN" * 3 + "DDLTPRWYCQLLVAERNHGKEFTA" * 3
                + "PQRSTVWYACDEFGHIKLMNPQRS" * 5)
@@ -230,7 +234,7 @@ RECEPTOR = "MSSSSWLLLSLVAVTAAQSTIEEQAKTFLDKFNHEAEDLFYQSSLASWNYNTNITEENVQNMNNAGDK
 
 def uniprot_entries():
     """Two UniProt entries: a polyprotein P1 with products nsp1-nsp4 and a receptor Q1."""
-    from tfvp.attributes import Product, Reference
+    from tfvp.search.attributes import Product, Reference
 
     return [Reference("P1", "Polyprotein", POLYPROTEIN, (
                 Product("Polyprotein", 1, 336), Product("nsp1", 1, 66), Product("nsp2", 67, 138),
@@ -238,17 +242,8 @@ def uniprot_entries():
             Reference("Q1", "Receptor", RECEPTOR, (Product("Receptor", 18, 100), Product("Processed receptor", 18, 80)))]
 
 
-class FakeCache:
-    """The attribute cache, in a dict."""
-    def __init__(self):
-        self.data = {}
-
-    def get(self, namespace, keys="all"):
-        stored = self.data.get(namespace, {})
-        return dict(stored) if keys == "all" else {k: stored[k] for k in keys if k in stored}
-
-    def set(self, namespace, values):
-        self.data.setdefault(namespace, {}).update(values)
+#: The attribute cache in a dict (what attributes get without a database).
+FakeCache = MemoryCache
 
 
 def validated_database(setup):
@@ -257,14 +252,14 @@ def validated_database(setup):
     rcsb.add("1abc", "2026-01-10")
     rcsb.add("2def", "2026-01-11", method="ELECTRON MICROSCOPY")
     rcsb.entry_data["1abc"].update(r_work=0.19, r_free=0.24)
-    db = make(attributes={"protein": RcsbAttribute("rcsb_polymer_entity.pdbx_description")},
+    db = make(attributes=[RcsbAttribute("protein", "rcsb_polymer_entity.pdbx_description")],
                    layout="{protein}/{query}/{entry}")
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     db.validate(**VALIDATE)
     return db, root
 
 
-class Flaky(FakeStep):
+class Flaky(FakeValidator):
     """The ``fake`` step, failing while ``Flaky.fail`` is set."""
     name = "fake"
     fail = False
@@ -340,7 +335,7 @@ class ModelDownloader(FakeDownloader):
         return dest.stat().st_size
 
 
-def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", **attributes):  # noqa: F811
+def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", attributes=()):  # noqa: F811
     """A database over the given models (``{entry: (entities, shift[, glycans])}``), searched and downloaded."""
     from tfvp import Database
 
@@ -349,7 +344,7 @@ def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", **
         rcsb.add(entry, "2026-01-07", description=description)
     downloader = ModelDownloader(models)
     db = Database(root / "db.sqlite", data_root=root, queries={"q": {"query": {"type": "terminal", "service": "text"}}},
-                  attributes=attributes or {"protein": RcsbAttribute(DESCRIPTION_PATH)}, layout=layout,
+                  attributes=list(attributes) or [RcsbAttribute("protein", DESCRIPTION_PATH)], layout=layout,
                   rcsb=lambda: rcsb, downloader=lambda connections: downloader)
     db.update(start="beginning", end="2026-01-31", file_types=["cif"])
     return db, root
@@ -383,7 +378,7 @@ class FakeLinks:
         return (probe or url) in self.existing
 
 
-class Score(ValidationStep):
+class Score(Validator):
     """A step that reports ``value`` (or raises when ``fail``)."""
     name = "score"
 
@@ -397,7 +392,7 @@ class Score(ValidationStep):
         return {"value": self.value}
 
 
-class EmOnly(ValidationStep):
+class EmOnly(Validator):
     """A step that applies to cryo-EM entries only: it needs a map."""
     name = "em_only"
 
@@ -431,7 +426,7 @@ def row(table, i: int = 0, named: bool = False):
     return dict(zip(table.columns, values, strict=True)) if named else values
 
 
-def run_and_record(step: ValidationStep, data: EntryData) -> str:
+def run_and_record(step: Validator, data: EntryData) -> str:
     """Run a step on an entry as the database does, store its outcome in the summary, and return its status."""
     from tfvp.validate.base import write_summary
     from tfvp.validate.runner import validate_step
@@ -455,7 +450,7 @@ def readme_entry(data: EntryData):
     return ReadmeEntry(data.entry_id, data.entry_dir, data.method)
 
 
-class WhichProcess(ValidationStep):
+class WhichProcess(Validator):
     """Reports the process it ran in, to see which steps ran in worker processes."""
     name = "which_process"
 

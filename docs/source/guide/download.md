@@ -19,28 +19,32 @@ structure factors deposited) and `error`.
 
 Each file type is an object in `tfvp.download.filetypes` (the built-in ones are
 `Model("cif")`, `Model("pdb")`, `StructureFactors()`, `Mtz()`,
-`EmdbMap()` and `EmdbHeader()`). Its `download` fetches one entry's files
-into a folder, without a database, and returns them:
+`EmdbMap()` and `EmdbHeader()`). `tfvp.download.runner.download_entry`
+downloads an entry's files of several types into a folder, without a
+database, and returns them by type:
 
 ```python
 from tfvp.download.filetypes import Model, Mtz
+from tfvp.download.runner import download_entry
 
-Model("cif").download("5rvt", "5rvt"), Mtz().download("5rvt", "5rvt")
+download_entry([Model("cif"), Mtz()], "5rvt", "5rvt")
 ```
 
 ```text
-([PosixPath('5rvt/5rvt.cif')], [PosixPath('5rvt/5rvt.mtz')])
+{'cif': [PosixPath('5rvt/5rvt.cif')], 'mtz': [PosixPath('5rvt/5rvt.mtz')]}
 ```
 
-- **The entry's row.** Given an ID, `download` fetches the entry's row
-  from RCSB, as `search` stores it, because some types depend on it: the
-  structure factors exist only for diffraction entries, the map comes
-  from the EMDB IDs. A dict with `id` and the fields the type reads
+- **The entry's row.** Given an ID, `download_entry` fetches the entry's
+  row from RCSB, as `search` stores it, because some types depend on it:
+  the structure factors exist only for diffraction entries, the map comes
+  from the EMDB IDs. A dict with `id` and the fields the types read
   (`{"id": "5rvt", "uniprot": "P0DTD1"}`) needs no request.
+- **One type.** A file type's own `download` takes those fields by name:
+  `Model("cif").download(id="5rvt", folder="5rvt")`.
 - **Nothing to download.** A type that does not apply, or a file the
-  server does not have, gives `[]`: `EmdbMap().download("5rvt", "5rvt")` for
-  this X-ray entry. An ID RCSB does not know raises `ValueError`, a failed
-  download `RuntimeError`.
+  server does not have, gives `[]`: `EmdbMap()` for this X-ray entry. An
+  ID RCSB does not know raises `ValueError`, a failed download
+  `RuntimeError`.
 - **Again.** Files already in the folder are kept: a second call
   downloads only what is missing. `Mtz` also keeps the `-sf.cif` it is
   made from.
@@ -72,7 +76,7 @@ ids
 
 ```python
 entry_id = attrs.rcsb_entry_container_identifiers.entry_id
-db = tfvp.Database(queries={"mine": entry_id.in_(ids)}, data_root="structures", layout="{entry}", attributes={})
+db = tfvp.Database(queries={"mine": entry_id.in_(ids)}, data_root="structures", layout="{entry}", attributes=[])
 db.search(start="beginning")
 db.download(file_types=["cif", "mtz"])
 ```
@@ -90,7 +94,7 @@ structures/
 └── 9cy0/  9cy0.cif  9cy0-sf.cif  9cy0.mtz
 ```
 
-`layout="{entry}"` names each folder after its entry; `attributes={}`
+`layout="{entry}"` names each folder after its entry; `attributes=[]`
 leaves out the attributes, which only matter here if the layout uses them
 (`"{protein}/{entry}"` sorts the folders by protein, see
 [Layout](../database/layout.md)). A query by ID also works for a list typed

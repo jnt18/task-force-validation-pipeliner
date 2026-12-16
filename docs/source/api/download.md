@@ -1,7 +1,7 @@
 # `tfvp.download`
 
 The download stage: file types, downloading one entry's files, and the
-HTTP downloader; see [Download: your own files](../configuration/download.md)
+HTTP downloader; see [Download: your own file types](../configuration/download.md)
 and [How tfvp runs a stage](internals.md#how-tfvp-runs-a-stage).
 
 ```{eval-rst}

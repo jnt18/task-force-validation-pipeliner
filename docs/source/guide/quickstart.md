@@ -172,7 +172,7 @@ force's FASTA files (SARS-CoV, SARS-CoV-2 and H3N2) in `tfvp.presets.FASTA_DIR`;
 H3N2's proteins also name most H1N1 entities:
 
 ```python
-from tfvp.attributes import FastaMatch
+from tfvp.search.attributes import FastaMatch
 from tfvp.presets import FASTA_DIR
 
 protein = FastaMatch([FASTA_DIR / "H3N2.fasta"])   # or FastaMatch(["my_proteome.fasta"])
@@ -180,7 +180,7 @@ protein = FastaMatch([FASTA_DIR / "H3N2.fasta"])   # or FastaMatch(["my_proteome
 
 A FASTA file has one record per protein. Without FASTA files, leave the
 `protein` attribute out: by default it is the UniProt protein each entity
-comes from (`tfvp.attributes.UniProtMatch()`), with polyproteins split.
+comes from (`tfvp.search.attributes.UniProtMatch()`), with polyproteins split.
 
 ## 5. Add attributes
 
@@ -188,19 +188,20 @@ Attributes are values stored for every polymer entity (or entry), from
 RCSB's data API or computed (like `protein`). These are the fields the
 task force recorded for each entity: the gene names (UniProt's and the
 depositors'), the entity's names, the source organism and the entity's
-chains:
+chains. Each attribute has a name, here the first argument; `protein` is
+the name `FastaMatch` and `UniProtMatch` give themselves:
 
 ```python
-from tfvp.attributes import RcsbAttribute
+from tfvp.search.attributes import RcsbAttribute
 
-attributes = {
-    "protein": protein,
-    "gene": RcsbAttribute("uniprots.rcsb_uniprot_protein.gene.name.value"),
-    "source_gene": RcsbAttribute("rcsb_entity_source_organism.rcsb_gene_name.value"),
-    "common_names": RcsbAttribute("rcsb_polymer_entity.rcsb_macromolecular_names_combined.name"),
-    "scientific_name": RcsbAttribute("rcsb_entity_source_organism.scientific_name"),
-    "chains": RcsbAttribute("rcsb_polymer_entity_container_identifiers.auth_asym_ids"),
-}
+attributes = [
+    protein,
+    RcsbAttribute("gene", "uniprots.rcsb_uniprot_protein.gene.name.value"),
+    RcsbAttribute("source_gene", "rcsb_entity_source_organism.rcsb_gene_name.value"),
+    RcsbAttribute("common_names", "rcsb_polymer_entity.rcsb_macromolecular_names_combined.name"),
+    RcsbAttribute("scientific_name", "rcsb_entity_source_organism.scientific_name"),
+    RcsbAttribute("chains", "rcsb_polymer_entity_container_identifiers.auth_asym_ids"),
+]
 ```
 
 The task force also recorded each entry's title, method, version (major
@@ -225,11 +226,11 @@ explains the schema, and its `DataSchema` finds fields too
 ([`find_field_names`, `find_paths`](https://rcsbapi.readthedocs.io/en/latest/data_api/query_construction.html#helpful-methods)).
 rcsb-api checks the path when you create the `RcsbAttribute`, without a
 request, so a mistake shows before the database sees it:
-`RcsbAttribute("ncbi_scientific_name")` fails and lists the two full paths
+`RcsbAttribute("organism", "ncbi_scientific_name")` fails and lists the two full paths
 that end in that name. The path also says where the value belongs: a field
 of the entry, such as `rcsb_entry_info.resolution_combined`, is stored once
-per entry; the fields above belong to each entity. Attributes are computed
-in the order given, and each sees the values of those before it.
+per entry; the fields above belong to each entity. An attribute of your
+own can read others, and is computed after them.
 
 ## 6. Create the database and search
 

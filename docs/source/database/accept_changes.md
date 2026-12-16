@@ -34,7 +34,7 @@ Either way, the new definition is compared with the stored one:
 |---|---|
 | A query changed | Its searched dates are reset; it is searched again from the beginning |
 | A query removed | Its searched dates are forgotten; its entries stay (`db.remove(queries=name)` removes them too; see [Queries](queries.md#removing-a-query-and-what-it-found)) |
-| An attribute changed, removed or moved | It and the attributes after it are computed again (they may use it); a removed one's column is dropped |
+| An attribute changed or removed | It and the attributes that read it are computed again; a removed one's column is dropped |
 | The layout changed | The entry folders move to the new layout (`db.layout()`, or the next `search()` or `update()`) |
 | The data root changed | The folders are not moved; move them yourself |
 | A tool's version or commands changed, or a tool removed | The licensed steps concerned are redone, or no longer run (see [Licensed programs](tools.md)) |

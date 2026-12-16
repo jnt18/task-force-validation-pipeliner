@@ -66,19 +66,19 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
             the database file. Only downloading and validating need it, so it
             can be given later, to ``Database.open``; without it, the stored
             one is kept.
-        attributes: ``{name: attribute}`` stored for every polymer entity
-            (or entry, for entry-level attributes) and usable in ``layout``.
-            An attribute is an object with a ``compute`` method, such as
-            ``tfvp.attributes.UniProtMatch()``,
-            ``RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")``
-            or your own class (see ``tfvp.attributes``). They are computed
-            in this order; each sees the values of those before it.
+        attributes: Attributes stored for every polymer entity (or entry,
+            for entry-level attributes), each under its ``name`` and usable
+            in ``layout``, such as ``tfvp.search.attributes.UniProtMatch()``
+            (named ``protein``),
+            ``RcsbAttribute("organism", "rcsb_entity_source_organism.ncbi_scientific_name")``
+            or your own ``Attribute`` subclass (see ``tfvp.search.attributes``).
+            Each is computed after the attributes its ``compute`` reads.
         layout: Folder template over the attributes and ``entry``, ``query``,
             ``method`` and ``year`` (see ``tfvp.layout``).
-        file_types: ``{kind: file type}``, files to download besides (or
-            instead of) the built-in ones, e.g.
-            ``{"alphafold": UrlFile("https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.cif")}``.
-            Validation steps read them as ``<kind>_path`` (see ``tfvp.download.filetypes``).
+        file_types: File types to download besides (or, with the same
+            name, instead of) the built-in ones, e.g.
+            ``[UrlFile("alphafold", "https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.cif")]``.
+            Validators read them as ``<name>_path`` (see ``tfvp.download.filetypes``).
         read_existing: Whether to read entry folders already in the data
             root: ``None`` (the default) lists what it holds and asks when
             the data root is new to the database; ``True`` reads without

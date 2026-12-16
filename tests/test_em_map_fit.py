@@ -26,7 +26,7 @@ import pytest
 
 from tfvp.validate.base import NoInput, NotApplicable
 from tfvp.validate.data import haruspex
-from tfvp.validate.data.haruspex import HaruspexStep
+from tfvp.validate.data.haruspex import Haruspex
 from tfvp.validate.fit import em_map_fit as eb
 from tfvp.validate.runner import EntryData, validate_step
 
@@ -102,8 +102,8 @@ def test_step_options_reach_the_step():
     """Options given in ``step_options`` reach the step.
 
     Protects against a fallback resolution being ignored. Example:
-    ``EMMapFitStep(resolution=3.5)`` keeps 3.5."""
-    assert eb.EMMapFitStep(resolution=3.5).options["resolution"] == 3.5
+    ``EMMapFit(resolution=3.5)`` keeps 3.5."""
+    assert eb.EMMapFit(resolution=3.5).options["resolution"] == 3.5
 
 
 def test_representative_positions_include_nucleotides_and_ligands(tmp_path):
@@ -179,13 +179,13 @@ def test_em_map_fit_writes_its_report_in_em_validation(tmp_path, monkeypatch):
         scored.append((model.name, map_path.name, resolution, contour, out_dir))
         return {"fsc_avg": 0.7}
 
-    monkeypatch.setattr(eb.EMMapFitStep, "_score", score)
+    monkeypatch.setattr(eb.EMMapFit, "_score", score)
     monkeypatch.setattr(eb, "version", lambda package: "1.0")
     for name in ("1abc.pdb", "1abc.cif", "emd_1234.map", "emd_1234_half_map_1.map"):
         (tmp_path / name).write_text("")
     (tmp_path / "emd-1234.xml").write_text(HEADER)
 
-    status, result = validate_step(eb.EMMapFitStep(), EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    status, result = validate_step(eb.EMMapFit(), EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
     assert status == "done", status
     out_dir = tmp_path / "validation/em_validation"
     assert scored == [("1abc.pdb", "emd_1234.map", 3.2, 0.25, out_dir / "tool_output")]
@@ -195,7 +195,7 @@ def test_em_map_fit_writes_its_report_in_em_validation(tmp_path, monkeypatch):
     assert "summary_version" not in result
     assert eb.json.loads((out_dir / "model_map_validation.json").read_text())["fsc_avg"] == 0.7
 
-    step = eb.EMMapFitStep()
+    step = eb.EMMapFit()
     with pytest.raises(NotApplicable):
         step.run(method="X-RAY DIFFRACTION", em_map_path=tmp_path / "emd_1234.map", out_dir=out_dir)
     with pytest.raises(NoInput, match="no model"):
@@ -224,7 +224,7 @@ def test_haruspex_runs_on_the_full_map(tmp_path, monkeypatch):
     for name in ("emd_1234_half_map_1.map", "emd_1234.map"):
         (tmp_path / name).write_bytes(b"")
 
-    status, result = validate_step(HaruspexStep(render=False), EntryData.from_folder("1abc", tmp_path,
+    status, result = validate_step(Haruspex(render=False), EntryData.from_folder("1abc", tmp_path,
                                                                                "ELECTRON MICROSCOPY"))
     assert status == "done", status
     assert calls[0][2] == str((tmp_path / "emd_1234.map").resolve())
@@ -232,4 +232,4 @@ def test_haruspex_runs_on_the_full_map(tmp_path, monkeypatch):
                       "files": ["validation/haruspex/helix.mrc"], "render": None}
     assert (tmp_path / "validation/haruspex/haruspex_stdout.log").read_text() == "ok"
     with pytest.raises(NotApplicable):
-        HaruspexStep().run(method="X-RAY DIFFRACTION", em_map_path=Path("x.map"), out_dir=tmp_path / "x")
+        Haruspex().run(method="X-RAY DIFFRACTION", em_map_path=Path("x.map"), out_dir=tmp_path / "x")

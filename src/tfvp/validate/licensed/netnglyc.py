@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 
-from tfvp.validate.licensed.base import LicensedStep
+from tfvp.validate.licensed.base import LicensedValidator
 
 _SITE = re.compile(r"^\s*(\S+)\s+(\d+)\s+([A-Z]{4})\s+([\d.]+)\s+\((\d+)/(\d+)\)\s+(\S+)", re.M)
 
@@ -35,7 +35,7 @@ def parse_netnglyc(text: str) -> list[dict]:
             for m in _SITE.finditer(text)]
 
 
-class NetNGlycStep(LicensedStep):
+class NetNGlyc(LicensedValidator):
     """NetNGlyc on a protein folder's reference sequences (run by ``write_protein_folders``)."""
 
     name = "netnglyc"
@@ -45,7 +45,7 @@ class NetNGlycStep(LicensedStep):
     per_protein = True
 
 
-NETNGLYC_STEPS = {NetNGlycStep.name: NetNGlycStep}
+NETNGLYC_STEPS = {NetNGlyc.name: NetNGlyc}
 
 
 RECORD_NAME = "netnglyc.json"
@@ -76,14 +76,14 @@ def predict(tool, fasta, out_dir, timeout: float = 3600) -> dict:
 
     fasta, out_dir = Path(fasta).resolve(), Path(out_dir)
     digest = hashlib.sha256(fasta.read_bytes()).hexdigest()
-    provenance = NetNGlycStep.provenance(tool)
+    provenance = NetNGlyc.provenance(tool)
     record_path = out_dir / RECORD_NAME
     if record_path.is_file():
         record = json.loads(record_path.read_text(encoding="utf-8"))
         if record.get("fasta_sha256") == digest and record.get("provenance") == provenance:
             return record
     out_dir.mkdir(parents=True, exist_ok=True)
-    ran = [run(tool, template, {"fasta": str(fasta)}, out_dir, timeout) for template in NetNGlycStep.templates(tool)]
+    ran = [run(tool, template, {"fasta": str(fasta)}, out_dir, timeout) for template in NetNGlyc.templates(tool)]
     output = out_dir / "netnglyc.out"
     if not output.is_file():
         raise RuntimeError(f"netnglyc.out was not written in {out_dir}; a custom command must write it")

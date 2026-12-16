@@ -165,22 +165,22 @@ def test_licensed_step_inputs_are_the_placeholders_of_its_commands():
     ``pdb`` and ``mtz``; CCP-EM's map is optional (an X-ray entry is not
     applicable rather than missing a map); ``{model}`` is refused with its
     new names."""
-    from tfvp.validate.licensed.ccp4 import Ccp4PrivateerStep
-    from tfvp.validate.licensed.ccpem import CcpemEmMapFitStep
-    from tfvp.validate.licensed.phenix import PhenixMolprobityStep, PhenixReduceStep
+    from tfvp.validate.licensed.ccp4 import Ccp4Privateer
+    from tfvp.validate.licensed.ccpem import CcpemEmMapFit
+    from tfvp.validate.licensed.phenix import PhenixMolprobity, PhenixReduce
     from tfvp.validate.runner import file_kinds
 
     tool = Tool("/nowhere", "1.0")
-    assert file_kinds(PhenixMolprobityStep(tool=tool)) == ["cif"] and file_kinds(PhenixReduceStep(tool=tool)) == ["pdb"]
-    assert file_kinds(Ccp4PrivateerStep(tool=tool)) == ["cif", "mtz"]
-    custom = PhenixMolprobityStep(tool=Tool("/nowhere", "1.0", {"phenix_molprobity": "phenix.molprobity {pdb_path} {mtz_path}"}))
+    assert file_kinds(PhenixMolprobity(tool=tool)) == ["cif"] and file_kinds(PhenixReduce(tool=tool)) == ["pdb"]
+    assert file_kinds(Ccp4Privateer(tool=tool)) == ["cif", "mtz"]
+    custom = PhenixMolprobity(tool=Tool("/nowhere", "1.0", {"phenix_molprobity": "phenix.molprobity {pdb_path} {mtz_path}"}))
     parameters = custom.parameters()
     assert list(parameters) == ["entry_id", "method", "entry_dir", "out_dir", "pdb_path", "mtz_path"]
     assert parameters["mtz_path"].default is parameters["mtz_path"].empty and parameters["method"].default is None
-    ccpem = CcpemEmMapFitStep(tool=tool).parameters()
+    ccpem = CcpemEmMapFit(tool=tool).parameters()
     assert ccpem["cif_path"].default is ccpem["cif_path"].empty and ccpem["em_map_path"].default is None
     assert "resolution" not in ccpem and "contour" not in ccpem  # filled by the step itself
-    old = PhenixMolprobityStep(tool=Tool("/nowhere", "1.0", {"phenix_molprobity": "phenix.molprobity {model}"}))
+    old = PhenixMolprobity(tool=Tool("/nowhere", "1.0", {"phenix_molprobity": "phenix.molprobity {model}"}))
     with pytest.raises(ValueError, match=r"uses \{model\}, which is now \{cif_path\} or \{pdb_path\}"):
         old.parameters()
 
@@ -232,15 +232,15 @@ def test_original_phenix_output_is_recovered_from_the_original_layout(tmp_path):
     ``validation/molprobity/molprobity.out`` gives ``phenix_molprobity``
     clashscore 1.89, recovered from ``validation/molprobity``; once the entry
     has a ``validation_summary.json`` (written by tfvp) it is not read."""
-    from tfvp.validate.licensed.phenix import PhenixMolprobityStep, PhenixReduceStep
+    from tfvp.validate.licensed.phenix import PhenixMolprobity, PhenixReduce
 
     entry_dir = tmp_path / "5rvt"
     original = entry_dir / "validation" / "molprobity"
     original.mkdir(parents=True)
     shutil.copy(ORIGINAL / "molprobity.out", original)
-    step = PhenixMolprobityStep()
+    step = PhenixMolprobity()
     assert step.existing_output(entry_dir, "5rvt") == original
-    assert PhenixReduceStep().existing_output(entry_dir, "5rvt") is None
+    assert PhenixReduce().existing_output(entry_dir, "5rvt") is None
     result = step.recover(original, entry_dir, "5rvt")
     assert result["clashscore"] == 1.89 and result["report"] == "validation/molprobity/molprobity.out"
     assert result["provenance"] == {"recovered": "validation/molprobity"}
@@ -256,10 +256,10 @@ def test_ccpem_job_names_the_entrys_model_map_and_header_values(tmp_path):
     names ``6vsb.cif``, ``emd_21375.map``, resolution 3.5 and contour 0.1
     and FSCavg is 0.4248; an X-ray entry is not applicable, a cryo-EM entry
     without a map has no input."""
-    from tfvp.validate.licensed.ccpem import CcpemEmMapFitStep
+    from tfvp.validate.licensed.ccpem import CcpemEmMapFit
     from tfvp.validate.runner import validate_step
 
-    step = CcpemEmMapFitStep(tool=Tool(str(fake_programs(tmp_path / "ccpem", PIPELINER)), "1.6.1"))
+    step = CcpemEmMapFit(tool=Tool(str(fake_programs(tmp_path / "ccpem", PIPELINER)), "1.6.1"))
     data = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "em_map": "emd_21375.map", "em_header": "emd-21375.xml"},
                   method="ELECTRON MICROSCOPY")
     (data.entry_dir / "emd-21375.xml").write_text(
@@ -285,10 +285,10 @@ def test_privateer_needs_reflections_and_sugars(tmp_path):
     Example: 1abc (a NAG, an MTZ) has 3 sugar issues, 1 wrong configuration;
     2abc without sugars is not applicable; 3abc without an MTZ is
     ``no_input: needs mtz_path``."""
-    from tfvp.validate.licensed.ccp4 import Ccp4PrivateerStep
+    from tfvp.validate.licensed.ccp4 import Ccp4Privateer
     from tfvp.validate.runner import validate_step
 
-    step = Ccp4PrivateerStep(tool=Tool(str(fake_programs(tmp_path / "ccp4", PRIVATEER)), "9.0"))
+    step = Ccp4Privateer(tool=Tool(str(fake_programs(tmp_path / "ccp4", PRIVATEER)), "9.0"))
     glycan = _entry(tmp_path, "1abc", {"cif": "1abc.cif", "mtz": "1abc.mtz"})
     _model(glycan.files["cif"][0], ["ASN", "NAG"])
     status, result = validate_step(step, glycan)
@@ -496,13 +496,13 @@ def test_check_tools_covers_open_source_steps_and_unconfigured_packages(setup):
     is missing reports its install hint and is not run; ``fake`` runs on a copy
     of 1abc and reports ``value=42``; ``phenix_molprobity`` without ``tools``
     says how to give the path."""
-    from fakes import NeedsToolStep
+    from fakes import NeedsTool
 
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    rows = _by_check(db.check_tools(["fake", NeedsToolStep, "phenix_molprobity"]))
+    rows = _by_check(db.check_tools(["fake", NeedsTool, "phenix_molprobity"]))
     assert rows[("needs_tool", "requirements")] == {"step": "needs_tool", "program": "open source",
                                                     "check": "requirements", "ok": False,
                                                     "details": "the tool is not installed; install it with X"}
@@ -632,13 +632,13 @@ def test_netnglyc_predictions_are_listed_in_protein_folders(setup, tmp_path, mon
     "NetNGlyc failed: ..." in the README."""
     from fakes import GLYCOPROTEIN, database
 
-    from tfvp.attributes import FastaMatch
+    from tfvp.search.attributes import FastaMatch
 
     (tmp_path / "VirusA.fasta").write_text(f">AA_000001.1 (prot)\n{GLYCOPROTEIN}\n")
     monkeypatch.setattr(FastaMatch, "_search", lambda self, sequence, ids: set(ids))
     chain = [(GLYCOPROTEIN, {"A": range(1, 21)})]
     db, root = database(setup, {"1abc": (chain, 0.0)}, {"1abc": "x"}, layout="pdb/{protein}/{query}/{entry}",
-                        protein=FastaMatch([tmp_path / "VirusA.fasta"]))
+                        attributes=[FastaMatch([tmp_path / "VirusA.fasta"])])
     db.validate(steps=["sequence"], readme=False)
     netnglyc = fake_programs(tmp_path / "netnglyc", {"netNglyc": f"print(open({str(NETNGLYC_OUTPUT)!r}).read())"})
     db.tools["netnglyc"] = Tool(str(netnglyc), "1.0d")

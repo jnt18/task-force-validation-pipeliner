@@ -33,10 +33,10 @@ from pathlib import Path
 
 from tfvp.methods import DIFFRACTION_METHODS
 from tfvp.validate.base import Metric, NoInput, NotApplicable, is_diffraction
-from tfvp.validate.data.xtriage import XtriageStep
-from tfvp.validate.geometry.cablam import CablamStep
-from tfvp.validate.geometry.molprobity import MolprobityStep
-from tfvp.validate.licensed.base import LicensedStep
+from tfvp.validate.data.xtriage import Xtriage
+from tfvp.validate.geometry.cablam import Cablam
+from tfvp.validate.geometry.molprobity import Molprobity
+from tfvp.validate.licensed.base import LicensedValidator
 
 
 def _number(text: str | None) -> float | None:
@@ -108,7 +108,7 @@ def parse_xtriage(text: str) -> dict:
     return found
 
 
-class PhenixXtriageStep(LicensedStep):
+class PhenixXtriage(LicensedValidator):
     """``phenix.xtriage``: analysis of the diffraction data (Phenix). See ``tfvp.validate.licensed.phenix``."""
 
     name = "phenix_xtriage"
@@ -117,7 +117,7 @@ class PhenixXtriageStep(LicensedStep):
     output_name = "Xtriage_output.log"
     original_dir = ""
     commands = ("phenix.xtriage {cif_path} {mtz_path}",)
-    metrics = XtriageStep.metrics
+    metrics = Xtriage.metrics
 
     def check(self, inputs: dict) -> None:
         if not is_diffraction(inputs.get("method")):
@@ -131,7 +131,7 @@ class PhenixXtriageStep(LicensedStep):
         return {"log": log, **parse_xtriage(log.read_text(errors="replace"))}
 
 
-class PhenixCablamStep(LicensedStep):
+class PhenixCablam(LicensedValidator):
     """``phenix.cablam``: backbone conformation (Phenix)."""
 
     name = "phenix_cablam"
@@ -140,14 +140,14 @@ class PhenixCablamStep(LicensedStep):
     original_dir = "molprobity"
     folder = "molprobity"
     commands = ("phenix.cablam {cif_path} > cablam.out",)
-    metrics = CablamStep.metrics
+    metrics = Cablam.metrics
 
     def read(self, out_dir: Path, entry_id: str) -> dict:
         report = self.expect(out_dir, "cablam.out")
         return {"report": report, **parse_cablam(report.read_text(errors="replace"))}
 
 
-class PhenixClashscoreStep(LicensedStep):
+class PhenixClashscore(LicensedValidator):
     """``phenix.clashscore``: all-atom contacts (Phenix, legacy reduce and probe)."""
 
     name = "phenix_clashscore"
@@ -163,7 +163,7 @@ class PhenixClashscoreStep(LicensedStep):
         return {"report": report, **parse_clashscore(report.read_text(errors="replace"))}
 
 
-class PhenixReduceStep(LicensedStep):
+class PhenixReduce(LicensedValidator):
     """``phenix.reduce -NOFLIP``: the model with hydrogens (Phenix)."""
 
     name = "phenix_reduce"
@@ -177,7 +177,7 @@ class PhenixReduceStep(LicensedStep):
         return {"model": self.expect(out_dir, f"{entry_id}.H.pdb")}
 
 
-class PhenixMolprobityStep(LicensedStep):
+class PhenixMolprobity(LicensedValidator):
     """``phenix.molprobity``: the MolProbity summary (Phenix)."""
 
     name = "phenix_molprobity"
@@ -186,14 +186,14 @@ class PhenixMolprobityStep(LicensedStep):
     original_dir = "molprobity"
     folder = "molprobity"
     commands = ("phenix.molprobity {cif_path}",)
-    metrics = MolprobityStep.metrics
+    metrics = Molprobity.metrics
 
     def read(self, out_dir: Path, entry_id: str) -> dict:
         report = self.expect(out_dir, "molprobity.out")
         return {"report": report, **parse_molprobity_summary(report.read_text(errors="replace"))}
 
 
-class PhenixChartsStep(LicensedStep):
+class PhenixCharts(LicensedValidator):
     """``rama_chart_pdf`` and ``multichart`` on the hydrogenated model of ``phenix_reduce`` (Phenix)."""
 
     name = "phenix_charts"
@@ -216,5 +216,5 @@ class PhenixChartsStep(LicensedStep):
 
 
 #: The Phenix steps in run order (charts use phenix_reduce's model).
-PHENIX_STEPS = {cls.name: cls for cls in (PhenixXtriageStep, PhenixCablamStep, PhenixClashscoreStep,
-                                          PhenixReduceStep, PhenixMolprobityStep, PhenixChartsStep)}
+PHENIX_STEPS = {cls.name: cls for cls in (PhenixXtriage, PhenixCablam, PhenixClashscore,
+                                          PhenixReduce, PhenixMolprobity, PhenixCharts)}

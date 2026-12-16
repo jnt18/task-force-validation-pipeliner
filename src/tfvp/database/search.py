@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from tfvp.attributes import level_of, many_of
 from tfvp.layout import entry_path
 from tfvp.store import gaps, merge_ranges
 
@@ -95,27 +94,39 @@ class SearchMixin:
     def fetch_attributes(self) -> int:
         """Fetch or compute attribute values for the entities and entries that lack them.
 
-        Attributes are computed in the order they are defined, each for the
-        records without a value: new entities or entries, those of revised
-        entries, and all of them when the attribute (or one before it) was
-        added or changed. Each record carries the values of the attributes
-        before it.
+        Each attribute is computed after those it reads (``tfvp.search.runner.order``),
+        for the rows without a value: new entities or entries, those of revised
+        entries, and all of them when the attribute (or one it reads) was added
+        or changed. The database chooses the rows and stores the values;
+        ``compute_attribute`` fills the parameters and calls ``compute``.
 
         Returns:
             Number of values stored.
         """
+        from tfvp.search import runner
+
         stored = 0
-        inputs: dict[str, tuple[str, bool]] = {}
-        for name, attribute in self.attributes.items():
-            level, many = level_of(attribute), many_of(attribute)
-            records = self.store.records_without(name, level, inputs)
-            if records:
-                values = (attribute.compute(records, self._context()) if _takes_context(attribute)
-                          else attribute.compute(records))
-                self.store.set_attributes(name, level, {key: _shape(name, key, value, many)
-                                                        for key, value in values.items()})
-                stored += len(values)
-            inputs[name] = (level, many)
+        for name in runner.order(self.attributes):
+            attribute = self.attributes[name]
+            level, many = attribute.level, attribute.many
+            reads = {other: (self.attributes[other].level, self.attributes[other].many)
+                     for other in runner.dependencies(attribute, self.attributes)}
+            rows = self.store.records_without(name, level, reads)
+            if not rows:
+                continue
+            for row in rows:
+                row.setdefault("entry_id", row["id"])
+            columns = [c for c in runner.parameters(attribute) if c in runner.ENTRY_COLUMNS]
+            if columns:
+                entries = {e["id"]: e for e in self.store.entries({r["entry_id"] for r in rows},
+                                                                  include_superseded=True)}
+                for row in rows:
+                    entry = entries.get(row["entry_id"], {})
+                    row.update({column: entry.get(column) for column in columns})
+            values = runner.compute_attribute(attribute, rows, **self._services(attribute.compute))
+            self.store.set_attributes(name, level, {row["id"]: runner.shape(name, row["id"], value, many)
+                                                    for row, value in zip(rows, values)})
+            stored += len(rows)
         return stored
 
     def layout(self) -> int:
@@ -189,26 +200,6 @@ def _entry_ids(ids: Sequence[str] | str) -> list[str] | None:
     if isinstance(ids, str):
         return None if ids == "all" else [ids.lower()]
     return [i.lower() for i in ids]
-
-
-def _shape(name: str, key: str, value, many: bool):
-    """A computed value as stored: a sorted unique list if ``many``, else a single value."""
-    items = value if isinstance(value, (list, tuple, set)) else None
-    if many:
-        return sorted(dict.fromkeys(v for v in (items if items is not None else [value]) if v is not None), key=str)
-    if items is None:
-        return value
-    items = list(dict.fromkeys(items))
-    if len(items) > 1:
-        raise TypeError(f"Attribute {name!r} gave several values for {key} ({items}); a class with several "
-                        f"values per entity or entry sets many = True")
-    return items[0] if items else None
-
-
-def _takes_context(attribute) -> bool:
-    import inspect
-
-    return "context" in inspect.signature(attribute.compute).parameters
 
 
 def _iso(value) -> str:

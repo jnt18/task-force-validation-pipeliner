@@ -19,7 +19,7 @@ import platform
 from pathlib import Path
 
 from tfvp.methods import EM_METHOD
-from tfvp.validate.base import NotApplicable, ValidationStep, is_em
+from tfvp.validate.base import NotApplicable, Validator, is_em
 from tfvp.validate.docker_service import image_missing, run_tool
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ RENDER_CLASSES = {
 }
 
 
-class HaruspexStep(ValidationStep):
+class Haruspex(Validator):
     """Run Haruspex on an EM entry's primary map and render the result (``validation/haruspex``).
 
     Parameters of ``run``:

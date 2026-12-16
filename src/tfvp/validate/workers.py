@@ -19,13 +19,13 @@ from collections.abc import Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
 from multiprocessing import get_context
 
-from tfvp.validate.base import ValidationStep
+from tfvp.validate.base import Validator
 from tfvp.validate.runner import EntryData, compares, validate_entry
 
-_STEPS: dict[str, ValidationStep] = {}
+_STEPS: dict[str, Validator] = {}
 
 
-def _start(steps: dict[str, ValidationStep]) -> None:
+def _start(steps: dict[str, Validator]) -> None:
     global _STEPS
     _STEPS = steps
 
@@ -35,7 +35,7 @@ def _run(names: list[str], data: EntryData) -> tuple[list[tuple], dict[str, dict
     return outcomes, data.results
 
 
-def portable(step: ValidationStep) -> bool:
+def portable(step: Validator) -> bool:
     """Whether a step can run in a worker process: it reads no database, shares no container and can be pickled."""
     if compares(step) or getattr(step, "service", None) is not None or step.options.get("service") is not None:
         return False
@@ -54,7 +54,7 @@ class Workers:
         workers: Number of processes.
     """
 
-    def __init__(self, steps: Mapping[str, ValidationStep], workers: int):
+    def __init__(self, steps: Mapping[str, Validator], workers: int):
         self.portable = {name: step for name, step in steps.items() if portable(step)}
         self.pool = ProcessPoolExecutor(workers, mp_context=get_context("spawn"), initializer=_start,
                                         initargs=(self.portable,)) if self.portable else None

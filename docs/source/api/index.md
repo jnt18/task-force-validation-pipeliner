@@ -11,6 +11,7 @@ database
 steps
 context
 attributes
+search
 layout
 presets
 rcsb

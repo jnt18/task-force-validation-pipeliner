@@ -121,7 +121,7 @@ my_models/
 ```python
 import tfvp
 
-db = tfvp.Database("my_models.sqlite", data_root="my_models", layout="{entry}", attributes={}, read_existing=True)
+db = tfvp.Database("my_models.sqlite", data_root="my_models", layout="{entry}", attributes=[], read_existing=True)
 ```
 
 ```text

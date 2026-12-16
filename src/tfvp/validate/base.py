@@ -1,9 +1,9 @@
-"""``ValidationStep``, the base class of every validation step, and its helpers.
+"""``Validator``, the base class of every validation step, and its helpers.
 
 A step is a description (``name``, ``version``, ``metrics``) and one method,
 ``run``, whose parameters are everything the step reads::
 
-    class XtriageStep(ValidationStep):
+    class Xtriage(Validator):
         name = "xtriage"
 
         def run(self, entry_id: str, method: str, mtz_path: Path, out_dir: Path) -> dict:
@@ -12,7 +12,7 @@ A step is a description (``name``, ``version``, ``metrics``) and one method,
 
 so a step can be called on its own files, without a database::
 
-    XtriageStep().run(entry_id="5rvt", method="X-RAY DIFFRACTION",
+    Xtriage().run(entry_id="5rvt", method="X-RAY DIFFRACTION",
                       mtz_path=Path("5rvt.mtz"), out_dir=Path("tmp"))
 
 The parameter names say where the database takes the values from (see
@@ -73,7 +73,7 @@ class Metric:
         """The number from a step result.
 
         Args:
-            name: The metric's name (its key in ``ValidationStep.metrics``).
+            name: The metric's name (its key in ``Validator.metrics``).
             result: The step's ``run`` result.
 
         Returns:
@@ -158,7 +158,7 @@ def succeeded(status: str) -> bool:
     """Whether a step status string means the step produced results.
 
     Args:
-        status: Status returned by ``ValidationStep.run``.
+        status: Status returned by ``Validator.run``.
 
     Returns:
         False for ``error``, ``no_input`` and ``not_applicable`` statuses.
@@ -265,14 +265,14 @@ def require_all_atoms(model_path) -> None:
 
 
 class NotApplicable(Exception):  # noqa: N818 - an outcome, not an error
-    """Raised by ``ValidationStep.run`` when the step does not apply to the entry (``not_applicable: ...``)."""
+    """Raised by ``Validator.run`` when the step does not apply to the entry (``not_applicable: ...``)."""
 
 
 class NoInput(Exception):  # noqa: N818 - an outcome, not an error
-    """Raised by ``ValidationStep.run`` when input it needs is missing (``no_input: ...``)."""
+    """Raised by ``Validator.run`` when input it needs is missing (``no_input: ...``)."""
 
 
-class ValidationStep:
+class Validator:
     """Base class of all validation steps.
 
     Subclasses set ``name`` and implement ``run``, whose parameters are
