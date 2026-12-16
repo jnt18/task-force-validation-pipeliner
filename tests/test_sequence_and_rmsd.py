@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 from fakes import MUTANT, REFERENCE, database, fasta_match, mmcif, row
 
+from tfvp.database import search
 from tfvp.validate.base import status_text
 from tfvp.validate.comparisons import rmsd as rmsd_module
 from tfvp.validate.comparisons.rmsd import Rmsd
@@ -112,7 +113,7 @@ def test_sequence_step_finds_mutations_and_unmodelled_residues(setup, tmp_path, 
     assert row(metrics) == ("1abc", 95.0, 1.0, 12.5)
     report = (root / "q/1abc/validation/sequence_alignment.txt").read_text()
     assert "Mutations (reference numbering): F5Y" in report and "Unmodelled: 1-2, 18-20 (5 of 20 residues)" in report
-    Readme(STEPS, check_links=False).write(db, db._entries(["1abc"])[0])
+    Readme(STEPS, check_links=False).write(db, search.entry_records(db, ["1abc"])[0])
     readme = (root / "q/1abc/README.md").read_text()
     assert "## Sequence" in readme and "| 1 | A, B | Spike | 95.0 % | F5Y | A: 1-2, 18-20 |" in readme
     db.close()

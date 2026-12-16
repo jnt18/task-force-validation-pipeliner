@@ -37,7 +37,7 @@ database with it:
 
 ```python
 import tfvp
-from tfvp.search.attributes import RcsbAttribute
+from tfvp.search.rcsb_attribute import RcsbAttribute
 
 found = tfvp.run_entry("5rvt", "5rvt",
                        attributes=[RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description")],

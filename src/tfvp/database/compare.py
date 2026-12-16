@@ -5,47 +5,21 @@ from __future__ import annotations
 from pathlib import Path
 
 
-class CompareMixin:
-    """Reading the comparisons the ``rmsd`` step stored."""
+def rmsd(db, folder: str = ""):
+    """``Database.rmsd``."""
+    from tfvp.database.frames import frame
 
-    def rmsd(self, folder: str = ""):
-        """The comparisons among the entries in a folder, one row per pair of entries.
+    ids = [e["id"] for e in db.store.entries_under(folder)]
+    rows = [(r["entry_1"], r["chain_1"], r["entry_2"], r["chain_2"], r["rmsd"], r["aligned_atoms"])
+            for r in db.store.current_pairs(ids)]
+    return frame(rows, {"entry_1": "str", "chain_1": "str", "entry_2": "str", "chain_2": "str",
+                        "rmsd": "float", "aligned_atoms": "int"})
 
-        Each row is the closest pair of chains, at the entries' current
-        versions (see the ``rmsd`` step). For a matrix:
-        ``db.rmsd(folder).pivot_table(index="entry_1", columns="entry_2", values="rmsd", aggfunc="min")``.
 
-        Args:
-            folder: Folder relative to the data root, e.g.
-                ``"pdb/Neuraminidase/H1N1"``; ``""`` (the default) for all entries.
+def rmsd_heatmap(db, folder: str = "", path: str | Path | None = None) -> Path:
+    """``Database.rmsd_heatmap``."""
+    from tfvp.validate.comparisons.rmsd import HEATMAP_NAME, draw_heatmap
 
-        Returns:
-            A pandas DataFrame with ``entry_1``, ``chain_1``, ``entry_2``,
-            ``chain_2``, ``rmsd`` (Å; NaN where no chains matched) and ``aligned_atoms``.
-        """
-        from tfvp.frames import frame
-
-        ids = [e["id"] for e in self.store.entries_under(folder)]
-        rows = [(r["entry_1"], r["chain_1"], r["entry_2"], r["chain_2"], r["rmsd"], r["aligned_atoms"])
-                for r in self.store.current_pairs(ids)]
-        return frame(rows, {"entry_1": "str", "chain_1": "str", "entry_2": "str", "chain_2": "str",
-                            "rmsd": "float", "aligned_atoms": "int"})
-
-    def rmsd_heatmap(self, folder: str = "", path: str | Path | None = None) -> Path:
-        """Draw the RMSD matrix of the entries in a folder (needs matplotlib).
-
-        The ``rmsd`` step draws it after each run; this draws it for any
-        folder, e.g. a wider one than the step compared in.
-
-        Args:
-            folder: Folder relative to the data root; ``""`` for all entries.
-            path: The PNG to write; default ``heatmap.png`` in that folder.
-
-        Returns:
-            The path written.
-        """
-        from tfvp.validate.comparisons.rmsd import HEATMAP_NAME, draw_heatmap
-
-        ids = [e["id"] for e in self.store.entries_under(folder)]
-        target = Path(path) if path else self.data_root / folder / HEATMAP_NAME
-        return draw_heatmap(self.store.current_pairs(ids), target, title=folder or "all entries")
+    ids = [e["id"] for e in db.store.entries_under(folder)]
+    target = Path(path) if path else db.data_root / folder / HEATMAP_NAME
+    return draw_heatmap(db.store.current_pairs(ids), target, title=folder or "all entries")

@@ -1,21 +1,30 @@
-# `tfvp.download`
+```{include} ../../../src/tfvp/download/README.md
+```
 
-The download stage: file types, downloading one entry's files, and the
-HTTP downloader; see [Download: your own file types](../configuration/download.md)
-and [How tfvp runs a stage](internals.md#how-tfvp-runs-a-stage).
+## `tfvp.download.base`
 
 ```{eval-rst}
-.. automodule:: tfvp.download
+.. automodule:: tfvp.download.base
+   :members:
+```
 
+## `tfvp.download.filetypes`
+
+```{eval-rst}
 .. automodule:: tfvp.download.filetypes
    :members:
+```
 
+## `tfvp.download.runner`
+
+```{eval-rst}
 .. automodule:: tfvp.download.runner
    :members:
+```
 
+## `tfvp.download.downloader`
+
+```{eval-rst}
 .. automodule:: tfvp.download.downloader
-   :members:
-
-.. automodule:: tfvp.methods
    :members:
 ```

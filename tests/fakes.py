@@ -13,7 +13,9 @@ import gemmi
 
 from tfvp import Database
 from tfvp.download.downloader import NotAvailable
-from tfvp.search.attributes import Attribute, FastaMatch, RcsbAttribute
+from tfvp.search.base import Attribute
+from tfvp.search.fasta_match import FastaMatch
+from tfvp.search.rcsb_attribute import RcsbAttribute
 from tfvp.search.runner import MemoryCache
 from tfvp.validate.base import Metric, Validator, status_text
 from tfvp.validate.runner import EntryData
@@ -234,7 +236,7 @@ RECEPTOR = "MSSSSWLLLSLVAVTAAQSTIEEQAKTFLDKFNHEAEDLFYQSSLASWNYNTNITEENVQNMNNAGDK
 
 def uniprot_entries():
     """Two UniProt entries: a polyprotein P1 with products nsp1-nsp4 and a receptor Q1."""
-    from tfvp.search.attributes import Product, Reference
+    from tfvp.search.uniprot_match import Product, Reference
 
     return [Reference("P1", "Polyprotein", POLYPROTEIN, (
                 Product("Polyprotein", 1, 336), Product("nsp1", 1, 66), Product("nsp2", 67, 138),
@@ -412,7 +414,7 @@ def rows(table) -> list[tuple]:
     """A DataFrame's rows as tuples of plain values: ``None`` for missing, ``date`` for dates."""
     import pandas as pd
 
-    from tfvp.frames import plain
+    from tfvp.database.frames import plain
 
     def cell(value):
         return value.date() if isinstance(value, pd.Timestamp) else plain(value)
@@ -446,7 +448,7 @@ def record(data: EntryData, step: str, result: dict, status: str = "done") -> No
 
 def readme_entry(data: EntryData):
     """The README's view of an entry."""
-    from tfvp.validate.readme import ReadmeEntry
+    from tfvp.database.readme import ReadmeEntry
 
     return ReadmeEntry(data.entry_id, data.entry_dir, data.method)
 

@@ -1,9 +1,4 @@
-# `tfvp.validate.geometry`
-
-The open-source steps that check the model's geometry, with the chart drawing (`plots`). The licensed steps are in [`tfvp.validate.licensed`](licensed.md).
-
-```{eval-rst}
-.. automodule:: tfvp.validate.geometry
+```{include} ../../../../src/tfvp/validate/geometry/README.md
 ```
 
 ## `tfvp.validate.geometry.reduce`

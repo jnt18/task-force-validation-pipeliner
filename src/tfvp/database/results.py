@@ -4,191 +4,115 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from tfvp.database import definition, search, validation
 from tfvp.rcsb import DEPOSITED_METRICS
 from tfvp.steps import ALL as ALL_STEPS
 
 
-class ResultsMixin:
-    """Reading results: ``tables``, ``sql`` and the views built on them."""
+def tables(db) -> list[str]:
+    """``Database.tables``."""
+    return [row[0] for row in db.store.db.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]
 
-    def tables(self) -> list[str]:
-        """The names of the database tables.
 
-        Read one with ``db.sql("SELECT * FROM <name>")``; the README's
-        Tables section says what each holds, and ``store.py`` has the schema.
+def sql(db, query: str, params: Sequence = ()):
+    """``Database.sql``."""
+    import pandas as pd
 
-        Returns:
-            Table names, e.g. ``["meta", "query", "coverage", "entry", ...]``.
-        """
-        return [row[0] for row in self.store.db.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]
+    cursor = db.store.db.execute(query, tuple(params))
+    columns = [d[0] for d in cursor.description]
+    return pd.DataFrame([tuple(r) for r in cursor.fetchall()], columns=columns)
 
-    def sql(self, query: str, params: Sequence = ()):
-        """Run SQL on the database: read a table, or combine several.
 
-        ``db.sql("SELECT * FROM validation")`` is a whole table;
-        entries with a metric::
+def entries(db, entries: Sequence[str] | str = "all", include_superseded: bool = False):
+    """``Database.entries``."""
+    from tfvp.database.frames import frame
 
-            db.sql("SELECT e.id, e.resolution, m.value AS clashscore FROM entry e "
-                        "JOIN metric m ON m.entry_id = e.id "
-                        "WHERE m.step = 'clashscore' AND m.name = 'clashscore'")
+    rows = search.entry_records(db, entries, include_superseded=include_superseded)
+    columns = {"id": "str", "title": "str", "method": "str", "release_date": "date", "revision_date": "date",
+               "version": "str", "queries": "list", **{name: "any" for name in db.attributes},
+               "emdb_ids": "list", "path": "str", "superseded_by": "str"}
+    return frame(({**r, **{name: r["values"][name] for name in db.attributes}} for r in rows), columns)
 
-        JSON lists (attribute values) unpack with SQLite's ``json_each``.
 
-        Args:
-            query: An SQL statement (read only: the connection is the
-                database's, so prefer SELECT).
-            params: Values for ``?`` placeholders.
+def entities(db, entries: Sequence[str] | str = "all", include_superseded: bool = False):
+    """``Database.entities``."""
+    from tfvp.database.frames import frame
 
-        Returns:
-            The rows as a pandas DataFrame (types inferred from the values;
-            JSON columns stay text, see ``table[column].map(json.loads)``).
-        """
-        import pandas as pd
+    shapes = {name: many for name, (level, many) in definition.shapes(db).items() if level == "entity"}
+    matched = db.store.entity_queries()
+    rows = [{"id": entity_id, "entry_id": entry["id"], "queries": matched.get(entity_id, []), **values}
+            for entry in search.entry_records(db, entries, include_superseded=include_superseded)
+            for entity_id, values in db.store.entity_values(entry["id"], shapes).items()]
+    return frame(rows, {"id": "str", "entry_id": "str", "queries": "list", **{name: "any" for name in shapes}})
 
-        cursor = self.store.db.execute(query, tuple(params))
-        columns = [d[0] for d in cursor.description]
-        return pd.DataFrame([tuple(r) for r in cursor.fetchall()], columns=columns)
 
-    def entries(self, entries: Sequence[str] | str = "all", include_superseded: bool = False):
-        """Entries with their queries, attributes and folders.
+def status(db, steps: Sequence = ALL_STEPS):
+    """``Database.status``."""
+    from tfvp.database.frames import frame
 
-        Args:
-            entries: Entry IDs (e.g. those ``search`` returned), or ``"all"``.
-            include_superseded: Also list superseded entries.
+    classes = validation.resolve_steps(steps)
+    table = {name: {"done": 0, "error": 0, "no_input": 0, "not_applicable": 0, "to_do": 0,
+                    "missing": cls.missing_requirements() or validation.licensed_missing(db, cls) or ""}
+             for name, cls in classes.items()}
+    for entry in search.entry_records(db):
+        needed = validation.needed_steps(db, entry, classes, False, False)
+        records = db.store.validations(entry["id"])
+        for name in classes:
+            if name in needed:
+                table[name]["to_do"] += 1
+                continue
+            status = records[name]["status"]
+            kind = next((k for k in ("error", "no_input", "not_applicable") if status.startswith(k)), "done")
+            table[name][kind] += 1
+    return frame([{"step": name, **values} for name, values in table.items()],
+                 {"step": "str", "done": "int", "error": "int", "no_input": "int", "not_applicable": "int",
+                  "to_do": "int", "missing": "str"})
 
-        Returns:
-            A pandas DataFrame, one row per entry: ``id``, ``title``, ``method``, dates,
-            ``version``, ``queries``, one column per attribute, ``emdb_ids``,
-            ``path`` and ``superseded_by``. An entry-level attribute is its
-            value; an entity-level one is the list of its entities' values.
-        """
-        from tfvp.frames import frame
 
-        rows = self._entries(entries, include_superseded=include_superseded)
-        columns = {"id": "str", "title": "str", "method": "str", "release_date": "date", "revision_date": "date",
-                   "version": "str", "queries": "list", **{name: "any" for name in self.attributes},
-                   "emdb_ids": "list", "path": "str", "superseded_by": "str"}
-        return frame(({**r, **{name: r["values"][name] for name in self.attributes}} for r in rows), columns)
+def metrics(db, names: Sequence[str] | str = "all", entries: Sequence[str] | str = "all",
+            include_superseded: bool = False):
+    """``Database.metrics``."""
+    from tfvp.database.frames import frame
+    from tfvp.validate.registry import LICENSED, STEPS
 
-    def entities(self, entries: Sequence[str] | str = "all", include_superseded: bool = False):
-        """The polymer entities found, with the queries that matched them and their attributes.
+    update_metric_definitions(db)
+    stored = [(r["step"], r["name"]) for r in db.store.db.execute(
+        "SELECT DISTINCT step, name FROM metric ORDER BY step, name")]
+    defined = [*(("deposited", name) for name in DEPOSITED_METRICS),
+               *((step, name) for step, cls in {**STEPS, **LICENSED}.items() for name in cls.metrics)]
+    available = stored + [key for key in defined if key not in stored]
+    if names == "all":
+        columns = {f"{step}.{name}": (step, name) for step, name in stored}
+    else:
+        columns = {}
+        for requested in names:
+            step, _, name = requested.rpartition(".")
+            matches = [key for key in available if key[1] == name and (not step or key[0] == step)]
+            if len(matches) != 1:
+                problem = "is ambiguous" if matches else "is not a metric of any step"
+                options = [f"{s}.{n}" for s, n in (matches or available)]
+                raise ValueError(f"Metric {requested!r} {problem}; choose from {options}")
+            columns[requested] = matches[0]
+    values = db.store.metric_values(columns.values())
+    rows = [{"id": entry["id"], **{column: values.get(entry["id"], {}).get(key)
+                                   for column, key in columns.items()}}
+            for entry in search.entry_records(db, entries, include_superseded=include_superseded)]
+    return frame(rows, {"id": "str", **{column: "float" for column in columns}})
 
-        ``entries()`` lists each entity-level attribute per entry, as the list
-        of its entities' values; this has one row per entity.
 
-        Args:
-            entries: Entry IDs (e.g. those ``search`` returned), or ``"all"``.
-            include_superseded: Also list the entities of superseded entries.
+def update_metric_definitions(db) -> None:
+    """Recompute stored numbers from results when the built-in steps' metric definitions changed."""
+    from tfvp.validate.registry import LICENSED, STEPS
 
-        Returns:
-            A pandas DataFrame, one row per entity: ``id`` (e.g. ``"9z45_1"``),
-            ``entry_id``, ``queries`` and one column per entity-level attribute.
-        """
-        from tfvp.frames import frame
-
-        shapes = {name: many for name, (level, many) in self._shapes().items() if level == "entity"}
-        matched = self.store.entity_queries()
-        rows = [{"id": entity_id, "entry_id": entry["id"], "queries": matched.get(entity_id, []), **values}
-                for entry in self._entries(entries, include_superseded=include_superseded)
-                for entity_id, values in self.store.entity_values(entry["id"], shapes).items()]
-        return frame(rows, {"id": "str", "entry_id": "str", "queries": "list", **{name: "any" for name in shapes}})
-
-    def status(self, steps: Sequence = ALL_STEPS):
-        """What is done and what is left, per validation step.
-
-        Args:
-            steps: Step names and/or ``Validator`` subclasses (default:
-                every built-in step, ``tfvp.steps.ALL``).
-
-        Returns:
-            A pandas DataFrame with one row per step and columns ``done``,
-            ``error``, ``no_input``, ``not_applicable``, ``to_do`` and
-            ``missing`` (why the step cannot run here; empty if it can).
-        """
-        from tfvp.frames import frame
-
-        classes = self._resolve_steps(steps)
-        table = {name: {"done": 0, "error": 0, "no_input": 0, "not_applicable": 0, "to_do": 0,
-                        "missing": cls.missing_requirements() or self._licensed_missing(cls) or ""}
-                 for name, cls in classes.items()}
-        for entry in self._entries():
-            needed = self._needed_steps(entry, classes, False, False)
-            records = self.store.validations(entry["id"])
-            for name in classes:
-                if name in needed:
-                    table[name]["to_do"] += 1
-                    continue
-                status = records[name]["status"]
-                kind = next((k for k in ("error", "no_input", "not_applicable") if status.startswith(k)), "done")
-                table[name][kind] += 1
-        return frame([{"step": name, **values} for name, values in table.items()],
-                     {"step": "str", "done": "int", "error": "int", "no_input": "int", "not_applicable": "int",
-                      "to_do": "int", "missing": "str"})
-
-    def metrics(self, names: Sequence[str] | str = "all", entries: Sequence[str] | str = "all",
-                include_superseded: bool = False):
-        """The validation numbers, one row per entry and one column per metric.
-
-        Metrics are named ``"step.metric"`` (e.g. ``"molprobity.r_free"``);
-        ``"metric"`` alone works where only one step has that metric. The
-        numbers as deposited are the step ``deposited``:
-        ``"deposited.resolution"``, ``"deposited.r_work"`` and
-        ``"deposited.r_free"``. See each step's ``metrics`` for what the
-        numbers are and which direction is better.
-
-        Args:
-            names: Metric names, or ``"all"`` (every metric with values, as
-                ``"step.metric"`` columns).
-            entries: Entry IDs (e.g. those ``search`` returned), or ``"all"``.
-            include_superseded: Also list superseded entries.
-
-        Returns:
-            A pandas DataFrame with ``id`` and one float column per metric
-            (NaN where a step has no result).
-
-        Raises:
-            ValueError: For unknown or ambiguous metric names.
-        """
-        from tfvp.frames import frame
-        from tfvp.validate.registry import LICENSED, STEPS
-
-        self._update_metric_definitions()
-        stored = [(r["step"], r["name"]) for r in self.store.db.execute(
-            "SELECT DISTINCT step, name FROM metric ORDER BY step, name")]
-        defined = [*(("deposited", name) for name in DEPOSITED_METRICS),
-                   *((step, name) for step, cls in {**STEPS, **LICENSED}.items() for name in cls.metrics)]
-        available = stored + [key for key in defined if key not in stored]
-        if names == "all":
-            columns = {f"{step}.{name}": (step, name) for step, name in stored}
-        else:
-            columns = {}
-            for requested in names:
-                step, _, name = requested.rpartition(".")
-                matches = [key for key in available if key[1] == name and (not step or key[0] == step)]
-                if len(matches) != 1:
-                    problem = "is ambiguous" if matches else "is not a metric of any step"
-                    options = [f"{s}.{n}" for s, n in (matches or available)]
-                    raise ValueError(f"Metric {requested!r} {problem}; choose from {options}")
-                columns[requested] = matches[0]
-        values = self.store.metric_values(columns.values())
-        rows = [{"id": entry["id"], **{column: values.get(entry["id"], {}).get(key)
-                                       for column, key in columns.items()}}
-                for entry in self._entries(entries, include_superseded=include_superseded)]
-        return frame(rows, {"id": "str", **{column: "float" for column in columns}})
-
-    def _update_metric_definitions(self) -> None:
-        """Recompute stored numbers from results when the built-in steps' metric definitions changed."""
-        from tfvp.validate.registry import LICENSED, STEPS
-
-        STEPS = {**STEPS, **LICENSED}
-        definitions = {name: sorted(cls.metrics) for name, cls in STEPS.items() if cls.metrics}
-        if self.store.get_meta("metric_definitions") == definitions:
-            return
-        for record in self.store.all_validations():
-            cls = STEPS.get(record["step"])
-            if cls is not None and cls.metrics:
-                self.store.set_metrics(record["entry_id"], record["step"],
-                                       {metric: spec.value(metric, record["result"])
-                                        for metric, spec in cls.metrics.items()})
-        self.store.set_meta("metric_definitions", definitions)
+    STEPS = {**STEPS, **LICENSED}
+    definitions = {name: sorted(cls.metrics) for name, cls in STEPS.items() if cls.metrics}
+    if db.store.get_meta("metric_definitions") == definitions:
+        return
+    for record in db.store.all_validations():
+        cls = STEPS.get(record["step"])
+        if cls is not None and cls.metrics:
+            db.store.set_metrics(record["entry_id"], record["step"],
+                                   {metric: spec.value(metric, record["result"])
+                                    for metric, spec in cls.metrics.items()})
+    db.store.set_meta("metric_definitions", definitions)

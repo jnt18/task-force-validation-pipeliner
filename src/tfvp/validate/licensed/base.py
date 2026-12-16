@@ -2,7 +2,7 @@
 
 A licensed step is named after its package (``phenix_molprobity``), writes
 into ``validation/licensed/<package>/``, runs the commands of the database's
-``tools`` (see ``tfvp.tools``) and never falls back to an open-source
+``tools`` (see ``tfvp.validate.tools``) and never falls back to an open-source
 program. Its result records the program, its version and the commands as
 run, and the README labels its numbers with them.
 
@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
-from tfvp.tools import PACKAGES, Tool, placeholders, run
+from tfvp.validate.tools import PACKAGES, Tool, placeholders, run
 from tfvp.validate.base import SUMMARY_NAME, Validator, relative
 
 _KEYWORD = inspect.Parameter.KEYWORD_ONLY

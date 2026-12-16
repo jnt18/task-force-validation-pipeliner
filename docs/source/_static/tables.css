@@ -1,0 +1,16 @@
+/* Tables: let text wrap in its column instead of the theme's one line per
+   cell, which made wide tables scroll sideways. */
+.rst-content .wy-table-responsive table td,
+.rst-content .wy-table-responsive table th {
+    white-space: normal;
+}
+
+/* Inline code breaks only between the parts of a name (code_breaks.py puts
+   <wbr> there), never inside a part or after a hyphen. */
+.rst-content code.literal {
+    overflow-wrap: normal;
+    word-break: normal;
+}
+.rst-content code.literal .nobr {
+    white-space: nowrap;
+}

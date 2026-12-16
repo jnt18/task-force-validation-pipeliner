@@ -30,7 +30,8 @@ import json
 import pytest
 from fakes import FILES, VALIDATE, FakeValidator, Flaky, NeedsPdb, NeedsTool
 
-from tfvp.frames import records
+from tfvp.database import search
+from tfvp.database.frames import records
 from tfvp.validate.base import Validator, status_text
 
 
@@ -468,7 +469,7 @@ def test_workers_validate_entries_in_other_processes(setup):
     assert counts["validated"] == 3 and counts["errors"] == 0
     pids = {e: db.store.validations(e)["which_process"]["result"]["pid"] for e in ("1abc", "2def", "3ghi")}
     assert os.getpid() not in pids.values()
-    for entry in db._entries():
+    for entry in search.entry_records(db):
         assert load_summary(root / entry["path"])["which_process"]["status"] == "done"
 
 
@@ -488,7 +489,7 @@ def test_steps_take_any_column_of_the_entries_table(setup):
     attribute ``protein`` arrive as they are in ``db.entries()``."""
     from fakes import DESCRIPTION_PATH
 
-    from tfvp.search.attributes import RcsbAttribute
+    from tfvp.search.rcsb_attribute import RcsbAttribute
 
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
@@ -661,7 +662,7 @@ def test_own_file_types_are_named_by_their_name_attribute(setup):
     with pytest.raises(ValueError, match="must be a Python identifier"):
         make(file_types=[UrlFile("my-assembly", "https://example.org/{id}.cif")])
 
-    from tfvp.download.filetypes import FileType
+    from tfvp.download.base import FileType
 
     class Typo(FileType):
         name = "typo"

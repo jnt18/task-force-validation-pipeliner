@@ -2,14 +2,15 @@
 
 `db.search` stores, for every entity (or entry) it finds, the values of
 the database's **attributes**: columns of the `entity` and `entry` tables.
-Most come from RCSB (`tfvp.search.attributes.RcsbAttribute`, see
+Most come from RCSB (`tfvp.search.rcsb_attribute.RcsbAttribute`, see
 [Attributes](../database/attributes.md)). An attribute of your own
-subclasses `tfvp.search.attributes.Attribute`, with a `name` and a
+subclasses `tfvp.search.base.Attribute`, with a `name` and a
 `compute` method whose parameters name what it reads, here `description`,
 another attribute:
 
 ```python
-from tfvp.search.attributes import Attribute, RcsbAttribute
+from tfvp.search.base import Attribute
+from tfvp.search.rcsb_attribute import RcsbAttribute
 
 class Kind(Attribute):
     """Antibody or not, from the description RCSB gives each entity."""

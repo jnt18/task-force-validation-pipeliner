@@ -15,10 +15,10 @@ root needs ``accept_changes=True``.
 
 from __future__ import annotations
 
+import importlib
 import os
+from collections.abc import Callable
 from pathlib import Path
-
-from tfvp.search.attributes import describe
 
 
 def stored(data_root: Path | None, layout: str, attributes: dict, base: Path | None, tools: dict | None = None) -> dict:
@@ -28,13 +28,13 @@ def stored(data_root: Path | None, layout: str, attributes: dict, base: Path | N
         data_root: Folder for the downloaded data, if there is one yet.
         layout: Layout template.
         attributes: ``{name: attribute object}``.
-        tools: ``{package: tfvp.tools.Tool}`` of the licensed steps.
+        tools: ``{package: tfvp.validate.tools.Tool}`` of the licensed steps.
         base: Folder of the database file; ``data_root`` is stored relative to it
             (absolute for a database in memory, ``None``).
 
     Returns:
         ``{"data_root", "layout", "attributes", "tools"}`` with attributes as
-        descriptions (see ``tfvp.search.attributes.describe``) and tools as
+        descriptions (see ``tfvp.database.settings.describe``) and tools as
         ``{"path", "version", "commands"}``.
     """
     root = Path(data_root).resolve() if data_root else None
@@ -99,3 +99,62 @@ def structural_changes(old: dict | None, new: dict, old_queries: dict, new_queri
             changes.append(f"file type {name!r} changed from {description!r} to {now!r} (new files are "
                            f"downloaded; the files already downloaded stay)")
     return changes
+
+
+# Recreating attributes ---------------------------------------------------------------
+
+
+def column_type(attribute) -> str:
+    """The SQLite type of an attribute's column: ``TEXT`` (JSON) for lists, else its ``sql_type`` or none."""
+    return "TEXT" if attribute.many else getattr(attribute, "sql_type", "")
+
+
+def describe(attribute) -> dict:
+    """How an attribute is saved: its import path and settings.
+
+    Args:
+        attribute: An attribute object.
+
+    Returns:
+        ``{"class": "module:QualifiedName", "settings": {...}, "level", "many", "type"}``.
+    """
+    cls = type(attribute)
+    settings = attribute.settings() if hasattr(attribute, "settings") else {}
+    return {"class": f"{cls.__module__}:{cls.__qualname__}", "settings": settings, "level": attribute.level,
+            "many": attribute.many, "type": column_type(attribute)}
+
+
+def rebuild(description: dict):
+    """Recreate an attribute saved with ``describe``.
+
+    Args:
+        description: ``{"class": ..., "settings": ...}``.
+
+    Returns:
+        The recreated object.
+
+    Raises:
+        ValueError: If the class cannot be imported or recreated.
+    """
+    try:
+        return load_object(description["class"])(**description.get("settings", {}))
+    except Exception as exc:  # noqa: BLE001 - explained to the user
+        raise ValueError(f"cannot recreate {description['class']} ({exc})") from None
+
+
+def load_object(spec: str) -> Callable:
+    """Import ``"module.path:Name"`` (``Name`` may be dotted, e.g. a nested class).
+
+    Args:
+        spec: Module and attribute separated by a colon.
+
+    Returns:
+        The attribute.
+    """
+    module, _, name = spec.partition(":")
+    if not name:
+        raise ValueError(f"Expected 'module.path:Name', got {spec!r}")
+    target = importlib.import_module(module)
+    for part in name.split("."):
+        target = getattr(target, part)
+    return target

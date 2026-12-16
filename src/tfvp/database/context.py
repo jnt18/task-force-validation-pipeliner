@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 
+from tfvp.database import definition
 from tfvp.rcsb import same_model
 
 
@@ -48,7 +49,7 @@ class StepContext:
             The entry as ``Store.entries`` gives it (``path``, ``version``,
             ``values``, ...), or ``None`` if the database has no such entry.
         """
-        found = self._db.store.entries([entry_id], include_superseded=True, attributes=self._db._shapes())
+        found = self._db.store.entries([entry_id], include_superseded=True, attributes=definition.shapes(self._db))
         return found[0] if found else None
 
     def model_file(self, entry_id: str, version: str) -> Path | None:
@@ -145,7 +146,7 @@ class StepContext:
         if source is None or not hasattr(source, "reference_sequences") or not values:
             return {}
         records = [{"id": key, "value": value} for key, value in values.items()]
-        return source.reference_sequences(records, **self._db._services(source.reference_sequences))
+        return source.reference_sequences(records, **definition.services(self._db, source.reference_sequences))
 
     def pairs(self, entry_id: str) -> dict[str, dict]:
         """An entry's stored structure comparisons (see ``Store.pairs``)."""

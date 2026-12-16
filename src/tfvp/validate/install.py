@@ -36,7 +36,7 @@ CHEM_DATA_URL = f"https://github.com/cctbx/cctbx_project/releases/download/v{CCT
 CHEM_DATA_SHA256 = "b157567eeb89a7228c2aa9f9c6a4e6fa4a04250ff063d733950fa6b0d1b5e8f9"
 CABLAM_TABLES = [f"cablam.8000.expected.{kind}.stat" for kind in ("general", "gly", "transpro", "cispro")]
 
-DOCKER_FILES = Path(__file__).parent / "validate" / "docker"
+DOCKER_FILES = Path(__file__).parent / "docker"
 AUSPEX_REPOSITORY = "https://github.com/YunyunGao/AUSPEX.git"
 HARUSPEX_REPOSITORY = "https://github.com/thorn-lab/haruspex.git"
 

@@ -1,4 +1,4 @@
-# Configuration
+# Overview
 
 The defaults search RCSB PDB, download the model and experimental data of
 each entry and run the built-in validators. Each of the three stages can
@@ -8,7 +8,7 @@ defaults, and the three classes are built the same way:
 | | Search | Download | Validate |
 |---|---|---|---|
 | You add | an attribute: a value stored for every entity or entry | a file type: files downloaded into each entry folder | a validator: a check run and recorded like the built-in ones |
-| Base class | `tfvp.search.attributes.Attribute` | `tfvp.download.filetypes.FileType` | `tfvp.validate.base.Validator` |
+| Base class | `tfvp.search.base.Attribute` | `tfvp.download.base.FileType` | `tfvp.validate.base.Validator` |
 | You write | `compute(...)`: one value per row | `download(...)`: the entry's files; `find(folder, entry_id)`: the files there | `run(...)`: a dict of findings |
 | Its inputs | named by `compute`'s parameters | named by `download`'s parameters | named by `run`'s parameters |
 | Its name | `name` | `name` | `name` |

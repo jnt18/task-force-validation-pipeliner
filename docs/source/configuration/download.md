@@ -3,7 +3,7 @@
 `db.download` and `db.update` download each entry's files by **file
 type**: `cif` and `pdb` (the model), `sf_cif` and `mtz` (structure factors
 and the MTZ made from them), `em_map` and `em_header` (the EMDB map and its
-header). A file type of your own is a `tfvp.download.filetypes.FileType`
+header). A file type of your own is a `tfvp.download.base.FileType`
 with a `name` and a `download` method that fetches an entry's files. The
 quickest is a `UrlFile`, one file per entry from a URL template:
 
@@ -70,7 +70,8 @@ The built-in types are short examples. Every EMDB map of an entry, which
 the built-in `em_map` does not download (it takes the first), is
 
 ```python
-from tfvp.download.filetypes import EMDB_FILES, FileType
+from tfvp.download.base import FileType
+from tfvp.download.filetypes import EMDB_FILES
 
 class AllEmdbMaps(FileType):
     """Every EMDB map of a cryo-EM entry."""

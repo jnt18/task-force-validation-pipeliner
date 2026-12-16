@@ -72,7 +72,7 @@ def predict(tool, fasta, out_dir, timeout: float = 3600) -> dict:
     import json
     from pathlib import Path
 
-    from tfvp.tools import run
+    from tfvp.validate.tools import run
 
     fasta, out_dir = Path(fasta).resolve(), Path(out_dir)
     digest = hashlib.sha256(fasta.read_bytes()).hexdigest()

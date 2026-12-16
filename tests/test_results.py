@@ -32,15 +32,17 @@ from fakes import (
     make_entry,
     readme_entry,
     record,
-    run_and_record,
     rows,
+    run_and_record,
     validated_database,
 )
 
 from tfvp import Database
-from tfvp.search.attributes import FastaMatch, RcsbAttribute
+from tfvp.database import search
+from tfvp.database.readme import render_readme
+from tfvp.search.fasta_match import FastaMatch
+from tfvp.search.rcsb_attribute import RcsbAttribute
 from tfvp.validate.base import load_summary
-from tfvp.validate.readme import render_readme
 
 
 def test_metrics_are_stored_and_tabulated(setup):
@@ -143,7 +145,7 @@ def test_readme_takes_the_overview_from_the_database(setup):
     from tfvp.validate.registry import STEPS as VALIDATION_STEP_CLASSES
 
     db, root = validated_database(setup)
-    entry = db._entries(["1abc"])[0]
+    entry = search.entry_records(db, ["1abc"])[0]
     Readme(VALIDATION_STEP_CLASSES, check_links=False).write(db, entry)
     text = (root / "protein_of_1abc/q/1abc/README.md").read_text()
     assert "**Protein name**: protein of 1abc" in text and "**Title**: t" in text

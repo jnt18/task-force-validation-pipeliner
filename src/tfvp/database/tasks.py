@@ -38,6 +38,7 @@ from functools import partial
 
 from tqdm.auto import tqdm
 
+from tfvp.database import files, validation
 from tfvp.download.runner import Fetch, SharedDownloader, download_type
 from tfvp.scheduler import SKIPPED, Place, Scheduler, Task
 from tfvp.validate.base import status_text
@@ -112,7 +113,7 @@ def run_tasks(db, work: Sequence[tuple[dict, list[str], dict]], steps: dict, cla
         def prepare_download(state: _Entry, name: str):
             entry = state.entry
             if state.row is None:
-                state.row, state.skip = db._row(entry), db._skip(entry)
+                state.row, state.skip = files.row(entry), files.skip(db, entry)
             folder = db.data_root / entry["path"]
             fetch = Fetch(folder, get=shared.get, skip=state.skip, claims=state.claims, file_type=name)
             return download_type, db.file_types[name], state.row, fetch, folder
@@ -127,7 +128,7 @@ def run_tasks(db, work: Sequence[tuple[dict, list[str], dict]], steps: dict, cla
                 state.skipped = True
                 return None
             if state.data is None:
-                state.data = db._validation_data(steps, state.entry, state.needed)
+                state.data = validation.validation_data(db, steps, state.entry, state.needed)
             else:  # files downloaded since
                 state.data.files = find_files(state.data.entry_dir, state.entry["id"], db.file_types)
             data = replace(state.data, results=dict(state.data.results), files=dict(state.data.files))
@@ -164,15 +165,15 @@ def run_tasks(db, work: Sequence[tuple[dict, list[str], dict]], steps: dict, cla
         def finish(state: _Entry) -> None:
             entry = state.entry
             if state.outcomes:
-                db._write_entry_results(steps, entry, state.data, state.outcomes)
-                db._record_validation(entry, state.outcomes, classes)
+                validation.write_entry_results(db, steps, entry, state.data, state.outcomes)
+                validation.record_validation(db, entry, state.outcomes, classes)
                 counts["validated"] += 1
                 counts["errors"] += sum(status.startswith("error") for _, status, _ in state.outcomes)
                 validated.add(entry["id"])
             if state.skipped:
                 waiting.append(entry["id"])
             if not keep_files:
-                counts["files_deleted"] += db._delete_transient(entry)
+                counts["files_deleted"] += files.delete_transient(db, entry)
             state.data = state.cache = None  # free them: the run may have many entries
 
         with tqdm(total=len(work), desc="Updating", unit="entry") as progress:
@@ -183,7 +184,7 @@ def run_tasks(db, work: Sequence[tuple[dict, list[str], dict]], steps: dict, cla
                 if kind == "download":
                     outcome = value if error is None else {"status": "error", "reason": f"{error}"[:500],
                                                            "result": [], "fetched": []}
-                    for result in db._record_downloads(state.entry, {name: outcome}, transient=not keep_files):
+                    for result in files.record_downloads(db, state.entry, {name: outcome}, transient=not keep_files):
                         counts["files"][result["status"]] += 1
                     if outcome["status"] == "error":
                         state.failed_downloads.add(name)
