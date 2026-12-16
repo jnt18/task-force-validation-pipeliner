@@ -6,38 +6,10 @@ and the MTZ made from them), `em_map` and `em_header` (the EMDB map and its
 header). A database can add its own, defined with the database like
 attributes and stored with it.
 
-## On its own
-
-Each file type is an object in `tfvp.download.filetypes` (the built-in ones are
-`Model("cif")`, `Model("pdb")`, `StructureFactors()`, `Mtz()`,
-`EmdbMap()` and `EmdbHeader()`). Its `download` fetches one entry's files
-into a folder, without a database, and returns them:
-
-```python
-from tfvp.download.filetypes import Model, Mtz
-
-Model("cif").download("5rvt", "5rvt"), Mtz().download("5rvt", "5rvt")
-```
-
-```text
-([PosixPath('5rvt/5rvt.cif')], [PosixPath('5rvt/5rvt.mtz')])
-```
-
-- **The entry's row.** Given an ID, `download` fetches the entry's row
-  from RCSB, as `search` stores it, because some types depend on it: the
-  structure factors exist only for diffraction entries, the map comes
-  from the EMDB IDs. A dict with `id` and the fields the type reads
-  (`{"id": "5rvt", "uniprot": "P0DTD1"}`) needs no request.
-- **Nothing to download.** A type that does not apply, or a file the
-  server does not have, gives `[]`: `EmdbMap().download("5rvt", "5rvt")` for
-  this X-ray entry. An ID RCSB does not know raises `ValueError`, a failed
-  download `RuntimeError`.
-- **Again.** Files already in the folder are kept: a second call
-  downloads only what is missing. `Mtz` also keeps the `-sf.cif` it is
-  made from.
-
-With a database, `db.download(entries=[...])` works only on entries a
-search has stored; other IDs are an error that points here.
+A file type also works on its own, without a database:
+`Model("cif").download("5rvt", "5rvt")` (see [Download: on its
+own](../guide/download.md#on-its-own-files-of-particular-entries)). That
+is the quickest way to try a file type of your own.
 
 ## From a URL
 

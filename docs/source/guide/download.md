@@ -17,7 +17,42 @@ structure factors deposited) and `error`.
 
 ## On its own: files of particular entries
 
-To download the files of particular entries, query them by ID. Their IDs
+Each file type is an object in `tfvp.download.filetypes` (the built-in ones are
+`Model("cif")`, `Model("pdb")`, `StructureFactors()`, `Mtz()`,
+`EmdbMap()` and `EmdbHeader()`). Its `download` fetches one entry's files
+into a folder, without a database, and returns them:
+
+```python
+from tfvp.download.filetypes import Model, Mtz
+
+Model("cif").download("5rvt", "5rvt"), Mtz().download("5rvt", "5rvt")
+```
+
+```text
+([PosixPath('5rvt/5rvt.cif')], [PosixPath('5rvt/5rvt.mtz')])
+```
+
+- **The entry's row.** Given an ID, `download` fetches the entry's row
+  from RCSB, as `search` stores it, because some types depend on it: the
+  structure factors exist only for diffraction entries, the map comes
+  from the EMDB IDs. A dict with `id` and the fields the type reads
+  (`{"id": "5rvt", "uniprot": "P0DTD1"}`) needs no request.
+- **Nothing to download.** A type that does not apply, or a file the
+  server does not have, gives `[]`: `EmdbMap().download("5rvt", "5rvt")` for
+  this X-ray entry. An ID RCSB does not know raises `ValueError`, a failed
+  download `RuntimeError`.
+- **Again.** Files already in the folder are kept: a second call
+  downloads only what is missing. `Mtz` also keeps the `-sf.cif` it is
+  made from.
+
+The same works for [file types of your own](../configuration/download.md).
+A step can then run on the files right away (see [Validate: on its
+own](validate.md#on-its-own-particular-entries-and-your-own-models)).
+
+### Several entries, in a database
+
+A database keeps track of what it downloaded, so it suits many entries and
+later runs. To download the files of particular entries, query them by ID. Their IDs
 can come from anywhere, for example from an rcsb-api search, which returns
 entry IDs:
 
