@@ -1,4 +1,4 @@
-"""Cryo-EM model-map fit: FSCavg, SMOC Z-scores, TEMPy's scores and the resolution used.
+"""Cryo-EM steps: the model-map fit (FSCavg, SMOC Z-scores, TEMPy's scores, resolution and contour) and Haruspex.
 
 The numbers were checked against CCP-EM's ``pipeliner.atomic_model_validation``
 job (ccpem-pipeliner 1.6.1) on PDB 6nur: FSCavg, the SMOC outlier percentage,
@@ -14,11 +14,26 @@ Failures guarded against:
 - **Metadata that stops the step:** mmCIF null values (``.``, ``?``) where a
   resolution is expected.
 - **Outputs misread or options ignored:** TEMPy's CSV, a fallback resolution.
+- **The wrong map metadata:** the contour level or resolution of another
+  EMDB entry's header.
+- **Results that do not match the files:** a report or map path in the
+  result other than the step's, steps run on entries without a map.
 """
+
+from pathlib import Path
 
 import pytest
 
+from tfvp.validate.base import NoInput, NotApplicable
+from tfvp.validate.data import haruspex
+from tfvp.validate.data.haruspex import HaruspexStep
 from tfvp.validate.fit import em_map_fit as eb
+from tfvp.validate.runner import EntryData, run_step
+
+HEADER = """<emd emdb_id="EMD-1234"><map><contour_list><contour primary="true"><level>0.25</level></contour>
+</contour_list></map><structure_determination_list><structure_determination><image_processing>
+<final_reconstruction><resolution res_type="BY AUTHOR">3.2</resolution></final_reconstruction>
+</image_processing></structure_determination></structure_determination_list></emd>"""
 
 FSC_DAT = """\
 # FC from model.cif
@@ -119,10 +134,102 @@ def test_em_resolution_skips_mmcif_null_values(tmp_path):
     Protects against ``float('.')`` stopping the step for mmCIF-only EM entries,
     whose ``_refine.ls_d_res_high`` is ``.``. Example: the EM reconstruction's
     3.1 Å is used; with ``?`` there too, the EMDB header is the fallback."""
-    from tfvp.validate.fit.em_map_fit import EMMapFitStep
-
     model = tmp_path / "m.cif"
     model.write_text("data_m\n_refine.ls_d_res_high .\n_em_3d_reconstruction.resolution 3.1\n")
-    assert EMMapFitStep()._resolution(model) == 3.1
+    assert eb.model_resolution(model) == 3.1
     model.write_text("data_m\n_refine.ls_d_res_high .\n_em_3d_reconstruction.resolution ?\n")
-    assert EMMapFitStep()._resolution(model) is None  # falls back to the EMDB header instead of failing
+    assert eb.model_resolution(model) is None  # falls back to the EMDB header instead of failing
+
+
+def test_resolution_and_contour_come_from_the_maps_own_header(tmp_path):
+    """Resolution and contour come from the model, else the map's EMDB header, else the fallback.
+
+    Protects against scoring with another EMDB entry's contour level, and
+    against a missing resolution stopping the step when a fallback is set.
+    Example: ``emd-1234.xml`` gives 3.2 Å and contour 0.25 for ``emd_1234.map``,
+    nothing for ``emd_5678.map``; without a header the option ``resolution=4``
+    is used."""
+    header_path = tmp_path / "emd-1234.xml"
+    header_path.write_text(HEADER)
+    model = tmp_path / "m.cif"
+    model.write_text("data_m\n_refine.ls_d_res_high .\n")
+
+    header = eb.emdb_header(tmp_path / "emd_1234.map", header_path)
+    assert eb.resolution_for(model, header) == (3.2, "EMDB header")
+    assert eb.contour_for(tmp_path / "emd_1234.map", header) == (0.25, "EMDB recommended")
+    assert eb.emdb_header(tmp_path / "emd_5678.map", header_path) is None
+    assert eb.emdb_header(tmp_path / "emd_1234.map", None) is None
+    assert eb.resolution_for(model, None, fallback=4) == (4.0, "configured fallback")
+    with pytest.raises(RuntimeError, match="pass resolution="):
+        eb.resolution_for(model, None)
+    model.write_text("data_m\n_em_3d_reconstruction.resolution 2.9\n")
+    assert eb.resolution_for(model, header) == (2.9, "model metadata")
+
+
+def test_em_map_fit_writes_its_report_in_em_validation(tmp_path, monkeypatch):
+    """The fit's report goes to ``validation/em_validation/model_map_validation.json``; the result names it and the map.
+
+    Protects against the folder moving (existing data roots point to it), the
+    model or header not reaching the scoring, and steps run without a model
+    or on non-EM entries. Example: an entry with ``1abc.pdb``, ``emd_1234.map``
+    and ``emd-1234.xml`` is scored with the PDB model at 3.2 Å, contour 0.25."""
+    scored = []
+
+    def score(self, model, map_path, resolution, contour, out_dir):
+        scored.append((model.name, map_path.name, resolution, contour, out_dir))
+        return {"fsc_avg": 0.7}
+
+    monkeypatch.setattr(eb.EMMapFitStep, "_score", score)
+    monkeypatch.setattr(eb, "version", lambda package: "1.0")
+    for name in ("1abc.pdb", "1abc.cif", "emd_1234.map", "emd_1234_half_map_1.map"):
+        (tmp_path / name).write_text("")
+    (tmp_path / "emd-1234.xml").write_text(HEADER)
+
+    status, result = run_step(eb.EMMapFitStep(), EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    assert status == "done", status
+    out_dir = tmp_path / "validation/em_validation"
+    assert scored == [("1abc.pdb", "emd_1234.map", 3.2, 0.25, out_dir / "tool_output")]
+    assert result["report"] == "validation/em_validation/model_map_validation.json"
+    assert result["map"] == "emd_1234.map" and result["fsc_avg"] == 0.7
+    assert result["resolution_source"] == "EMDB header" and result["contour_source"] == "EMDB recommended"
+    assert "summary_version" not in result
+    assert eb.json.loads((out_dir / "model_map_validation.json").read_text())["fsc_avg"] == 0.7
+
+    step = eb.EMMapFitStep()
+    with pytest.raises(NotApplicable):
+        step.run(method="X-RAY DIFFRACTION", em_map_path=tmp_path / "emd_1234.map", out_dir=out_dir)
+    with pytest.raises(NoInput, match="no model"):
+        step.run(method="ELECTRON MICROSCOPY", em_map_path=tmp_path / "emd_1234.map", out_dir=out_dir)
+    (tmp_path / "emd_1234.map").unlink()
+    (tmp_path / "emd_1234_half_map_1.map").unlink()
+    status, _ = run_step(step, EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    assert status == "no_input: needs em_map_path"
+
+
+def test_haruspex_runs_on_the_full_map(tmp_path, monkeypatch):
+    """Haruspex reads the full map (not a half map) and its maps are listed in ``validation/haruspex``.
+
+    Protects against Haruspex run on a half map or mask, its logs listed as
+    results, and the step running on X-ray entries. Example: of
+    ``emd_1234.map`` and ``emd_1234_half_map_1.map`` the first is used; the
+    result lists ``helix.mrc``, not the logs."""
+    calls = []
+
+    def run_tool(service, image, platform, args, workdir, **kwargs):
+        calls.append(args)
+        (workdir / "helix.mrc").write_bytes(b"")
+        return type("Process", (), {"stdout": "ok", "stderr": ""})(), [workdir / "helix.mrc"]
+
+    monkeypatch.setattr(haruspex, "run_tool", run_tool)
+    for name in ("emd_1234_half_map_1.map", "emd_1234.map"):
+        (tmp_path / name).write_bytes(b"")
+
+    status, result = run_step(HaruspexStep(render=False), EntryData.from_folder("1abc", tmp_path,
+                                                                               "ELECTRON MICROSCOPY"))
+    assert status == "done", status
+    assert calls[0][2] == str((tmp_path / "emd_1234.map").resolve())
+    assert result == {"directory": "validation/haruspex", "map": "emd_1234.map",
+                      "files": ["validation/haruspex/helix.mrc"], "render": None}
+    assert (tmp_path / "validation/haruspex/haruspex_stdout.log").read_text() == "ok"
+    with pytest.raises(NotApplicable):
+        HaruspexStep().run(method="X-RAY DIFFRACTION", em_map_path=Path("x.map"), out_dir=tmp_path / "x")
