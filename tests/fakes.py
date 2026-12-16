@@ -13,6 +13,7 @@ import gemmi
 
 from tfvp import Database
 from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.runner import MemoryCache
 from tfvp.download.downloader import NotAvailable
 from tfvp.validate.base import Metric, ValidationStep
 from tfvp.validate.runner import EntryData
@@ -142,10 +143,9 @@ class Shout:
     def settings(self):
         return {"suffix": self.suffix}
 
-    def compute(self, records):
+    def compute(self, description: list) -> list:
         Shout.calls += 1
-        text = {r["id"]: r["description"] for r in records}
-        return {key: (" ".join(v) if isinstance(v, list) else v or "").upper() + self.suffix for key, v in text.items()}
+        return [(" ".join(v) if isinstance(v, list) else v or "").upper() + self.suffix for v in description]
 
 class _Attributes:
     """A dict of attributes made on first use, for ``{**DESCRIPTION, ...}``.
@@ -185,14 +185,14 @@ def reopen(root, rcsb):
 
 
 class Journals:
-    """An entry-level attribute that uses entity values and an entry attribute."""
+    """An entry-level attribute that reads an entity attribute, an entry attribute and an entry column."""
 
     level = "entry"
-    seen: list = []
+    seen: dict = {}
 
-    def compute(self, records):
-        Journals.seen = records
-        return {r["id"]: f"{len(r['description'])} in {r['journal']}" for r in records}
+    def compute(self, id: list, description: list, journal: list, title: list) -> list:
+        Journals.seen = {"id": id, "description": description, "journal": journal, "title": title}
+        return [f"{len(d)} in {j}" for d, j in zip(description, journal)]
 
 
 class CustomStep(ValidationStep):
@@ -215,12 +215,12 @@ class NeedsToolStep(FakeStep):
 
 
 class Antibody:
-    """A category of your own, as in the docs: uses the description attribute defined before it."""
+    """A category of your own, as in the docs: reads the description attribute."""
 
     level = "entity"
 
-    def compute(self, records):
-        return {r["id"]: "antibody" if "Fab" in (r["description"] or "") else "other" for r in records}
+    def compute(self, description: list) -> list:
+        return ["antibody" if "Fab" in (d or "") else "other" for d in description]
 
 POLYPROTEIN = ("MKTAYIAKQRQISFVKSHFSRQ" * 3 + "GSWNEVLKEALAKHPDGTLLSVEN" * 3 + "DDLTPRWYCQLLVAERNHGKEFTA" * 3
                + "PQRSTVWYACDEFGHIKLMNPQRS" * 5)
@@ -238,17 +238,8 @@ def uniprot_entries():
             Reference("Q1", "Receptor", RECEPTOR, (Product("Receptor", 18, 100), Product("Processed receptor", 18, 80)))]
 
 
-class FakeCache:
-    """The attribute cache, in a dict."""
-    def __init__(self):
-        self.data = {}
-
-    def get(self, namespace, keys="all"):
-        stored = self.data.get(namespace, {})
-        return dict(stored) if keys == "all" else {k: stored[k] for k in keys if k in stored}
-
-    def set(self, namespace, values):
-        self.data.setdefault(namespace, {}).update(values)
+#: The attribute cache in a dict (what attributes get without a database).
+FakeCache = MemoryCache
 
 
 def validated_database(setup):
