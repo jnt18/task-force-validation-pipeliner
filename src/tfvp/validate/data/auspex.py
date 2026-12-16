@@ -28,7 +28,13 @@ import os
 import re
 from pathlib import Path
 
-from tfvp.validate.base import Entry, Metric, ValidationStep, packages_missing
+from tfvp.validate.base import (
+    Metric,
+    NotApplicable,
+    ValidationStep,
+    is_diffraction,
+    packages_missing,
+)
 from tfvp.validate.docker_service import image_missing, run_tool
 
 logger = logging.getLogger(__name__)
@@ -42,10 +48,14 @@ AUSPEX_ARGS = ["--single-figure", "--no-individual", "--no-filename-in-title"]
 
 
 class AuspexStep(ValidationStep):
-    """Run AUSPEX on an entry's MTZ and keep its combined plots.
+    """Run AUSPEX on an entry's MTZ and keep its combined plots (``validation/auspex``).
+
+    Parameters of ``run``:
+        method: The entry's experimental method(s); diffraction only.
+        mtz_path: The reflection data (converted from the deposited ``-sf.cif``).
+        out_dir: ``validation/auspex``.
 
     Args:
-        skip_existing: Skip entries whose plots already exist.
         service: Shared ``ContainerService`` for the AUSPEX image, or ``None``
             to start a container per entry.
         **options: ``timeout`` (seconds, default 1800) and ``extra_args``
@@ -53,7 +63,6 @@ class AuspexStep(ValidationStep):
     """
 
     name = "auspex"
-    file_types = ("mtz",)
     metrics = {
         "ice_ring_score_max": Metric("Highest ice-ring score", better="lower",
                                      extract=lambda r: max((s["score"] for s in r.get("ice_ring_scores") or []),
@@ -65,47 +74,31 @@ class AuspexStep(ValidationStep):
     def missing_requirements(cls) -> str | None:
         return packages_missing("PIL") or image_missing(AUSPEX_IMAGE, "tfvp.build_containers(auspex=True)")
 
-    def __init__(self, *, skip_existing=True, service=None, **options):
-        super().__init__(skip_existing=skip_existing, **options)
+    def __init__(self, *, service=None, **options):
+        super().__init__(**options)
         self.service = service
 
-    def check_input(self, entry: Entry):
-        if not entry.is_diffraction:
-            return f"not_applicable: AUSPEX needs diffraction data, method is {entry.exp_method!r}"
-        return None if entry.files.get("mtz") else "no_input: no .mtz file found"
-
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.auspex_dir
-
-    def is_complete(self, entry: Entry) -> bool:
-        return any((entry.auspex_dir / name).is_file() for name in FIGURES.values())
-
-    def execute(self, entry: Entry) -> dict:
-        mtz, out_dir = Path(entry.files["mtz"]).resolve(), entry.auspex_dir.resolve()
-        out_dir.mkdir(parents=True, exist_ok=True)
-        flag = out_dir / ICE_RING_FLAG
+    def run(self, method: str, mtz_path: Path, out_dir: Path) -> dict:
+        if not is_diffraction(method):
+            raise NotApplicable(f"AUSPEX needs diffraction data, method is {method!r}")
+        mtz, work_dir = Path(mtz_path).resolve(), Path(out_dir).resolve()
+        work_dir.mkdir(parents=True, exist_ok=True)
+        flag = work_dir / ICE_RING_FLAG
         flag.unlink(missing_ok=True)  # AUSPEX appends to it
-        args = ["--directory", str(out_dir), *AUSPEX_ARGS, *(self.options.get("extra_args") or []), str(mtz)]
-        process, written = run_tool(self.service, AUSPEX_IMAGE, AUSPEX_PLATFORM, args, out_dir, inputs=[mtz],
+        args = ["--directory", str(work_dir), *AUSPEX_ARGS, *(self.options.get("extra_args") or []), str(mtz)]
+        process, written = run_tool(self.service, AUSPEX_IMAGE, AUSPEX_PLATFORM, args, work_dir, inputs=[mtz],
                                     timeout=self.options.get("timeout", 1800), ignore=set(FIGURES.values()))
         flag.unlink(missing_ok=True)
-        plots = []
-        for png in (p for p in written if p.name in FIGURES):
-            plots.append(_to_jpeg(png, out_dir / FIGURES[png.name]))
+        plots = [_to_jpeg(png, work_dir / FIGURES[png.name]) for png in written if png.name in FIGURES]
         if not plots:
             raise RuntimeError(f"AUSPEX wrote no plots; stdout: {(process.stdout or '').strip()[-500:]}")
-        return {"plots": sorted(plots), **parse_report(process.stdout or "")}
-
-    def format_result(self, result: dict) -> str:
-        return f"done ({len(result['plots'])} plots)"
-
-    def summarize(self, entry: Entry, result: dict) -> dict:
+        report = parse_report(process.stdout or "")
         return {
-            "directory": entry.rel(entry.auspex_dir),
-            "plots": [entry.rel(p) for p in result["plots"]],
-            "ice_ring_scores": result["ice_ring_scores"],
-            "ice_ring_score_type": result["ice_ring_score_type"],
-            "nemo_count": result["nemo_count"],
+            "directory": Path(out_dir),
+            "plots": sorted(plots),
+            "ice_ring_scores": report["ice_ring_scores"],
+            "ice_ring_score_type": report["ice_ring_score_type"],
+            "nemo_count": report["nemo_count"],
         }
 
 

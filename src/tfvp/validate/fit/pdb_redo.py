@@ -24,7 +24,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from tfvp.validate.base import Entry, Metric, ValidationStep
+from tfvp.validate.base import (
+    Metric,
+    NoInput,
+    NotApplicable,
+    ValidationStep,
+    is_diffraction,
+)
 
 logger = logging.getLogger(__name__)
 PDB_REDO_URL = "https://pdb-redo.eu/db/{entry}/zipped"
@@ -34,19 +40,25 @@ CLEANUP_PATTERNS = ("wc/*", "*.dssp", "*.gz", "*.bz2", "*_final.py", "*_final.sc
 
 
 class PDBRedoStep(ValidationStep):
-    """Download and unpack an entry's PDB-REDO databank archive.
+    """Download and unpack an entry's PDB-REDO databank archive (``validation/pdb-redo``).
 
     PDB-REDO re-refines entries with diffraction data (X-ray, and also
     neutron and electron crystallography); entries it has not processed get
     ``no_input``. The R values before and after re-refinement, from the
     archive's ``data.json``, become metrics, as the task force's
-    ``redo_improvement.py`` compared them.
+    ``redo_improvement.py`` compared them. The step downloads its own files,
+    so it reads none of the entry's.
+
+    Parameters of ``run``:
+        entry_id: The entry's PDB ID.
+        method: The entry's experimental method(s); diffraction only.
+        out_dir: ``validation/pdb-redo``.
 
     Options: ``timeout`` (seconds for the download, default 120).
     """
 
     name = "pdb_redo"
-    file_types = ()  # downloads from PDB-REDO itself
+    folder = "pdb-redo"
     version = 2  # 2: R values before and after re-refinement
     metrics = {
         "r_free_deposited": Metric("R-free in the deposited header", better="lower"),
@@ -55,67 +67,55 @@ class PDBRedoStep(ValidationStep):
         "r_work_final": Metric("R-work after PDB-REDO re-refinement", better="lower"),
     }
 
-    def check_input(self, entry: Entry):
-        if not entry.is_diffraction:
-            return f"not_applicable: PDB-REDO needs diffraction data, method is {entry.exp_method!r}"
-        return None
-
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.validation_dir / "pdb-redo"
-
-    def is_complete(self, entry: Entry) -> bool:
-        return (self.output_dir(entry) / "data.json").is_file()
-
-    def existing_output(self, entry: Entry) -> Path | None:
-        return self.output_dir(entry) if self.is_complete(entry) else None
-
-    def recover(self, entry: Entry, out_dir: Path) -> dict:
-        return {**self.summarize(entry, out_dir), "provenance": {"recovered": entry.rel(out_dir)}}
-
-    def execute(self, entry: Entry) -> Path:
-        out_dir = self.output_dir(entry)
-        archive = out_dir / f"{entry.pdb_id.lower()}.zip"
-        url = PDB_REDO_URL.format(entry=entry.pdb_id.lower())
-        logger.info("Downloading PDB-REDO for %s from %s", entry.pdb_id, url)
+    def run(self, entry_id: str, method: str, out_dir: Path) -> dict:
+        if not is_diffraction(method):
+            raise NotApplicable(f"PDB-REDO needs diffraction data, method is {method!r}")
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        timeout = self.options.get("timeout", 120)
+        archive = out_dir / f"{entry_id.lower()}.zip"
+        url = PDB_REDO_URL.format(entry=entry_id.lower())
+        logger.info("Downloading PDB-REDO for %s from %s", entry_id, url)
         try:
-            with urllib.request.urlopen(url, timeout=self.options.get("timeout", 120)) as response, \
-                    archive.open("wb") as handle:
+            with urllib.request.urlopen(url, timeout=timeout) as response, archive.open("wb") as handle:
                 shutil.copyfileobj(response, handle)
         except urllib.error.HTTPError as exc:
             body = exc.read(2000).decode("utf-8", "replace") if exc.fp else ""
             # Entries PDB-REDO has not processed answer 500 with {"error":"Not Found"}.
             if exc.code == 404 or '"Not Found"' in body:
                 archive.unlink(missing_ok=True)
-                if out_dir.is_dir() and not any(out_dir.iterdir()):
-                    out_dir.rmdir()
-                self.missing_reason = missing_reason(entry.pdb_id, self.options.get("timeout", 120))
-                return None
+                reason = missing_reason(entry_id, timeout)
+                raise NoInput("not in the PDB-REDO databank" + (f" ({reason})" if reason else "")) from None
             raise
         try:
             extract_flat(archive, out_dir)
         finally:
             archive.unlink(missing_ok=True)
-        return out_dir
+        return read_result(out_dir)
 
-    def format_result(self, result) -> str:
-        if result is not None:
-            return "done"
-        reason = getattr(self, "missing_reason", None)
-        return "no_input: not in the PDB-REDO databank" + (f" ({reason})" if reason else "")
+    def existing_output(self, entry_dir: Path, entry_id: str) -> Path | None:
+        out_dir = self.output_dir(entry_dir)
+        return out_dir if (out_dir / "data.json").is_file() else None
 
-    def summarize(self, entry: Entry, result: Path) -> dict:
-        summary = {"directory": entry.rel(result)}
-        try:
-            properties = json.loads((result / "data.json").read_text(encoding="utf-8")).get("properties", {})
-        except (OSError, ValueError):
-            return summary
-        # data.json: RFACT/RFREE as deposited, RCAL/RFCAL recalculated, RFIN/RFFIN after re-refinement.
-        for name, key in (("r_work_deposited", "RFACT"), ("r_free_deposited", "RFREE"),
-                          ("r_work_recalculated", "RCAL"), ("r_free_recalculated", "RFCAL"),
-                          ("r_work_final", "RFIN"), ("r_free_final", "RFFIN")):
-            if isinstance(properties.get(key), (int, float)):
-                summary[name] = properties[key]
-        return summary
+    def recover(self, out_dir: Path, entry_dir: Path, entry_id: str) -> dict:
+        return {**read_result(out_dir), "provenance": {"recovered": Path(out_dir)}}
+
+
+def read_result(out_dir: Path) -> dict:
+    """The step's result from an unpacked archive: its folder and the R values in ``data.json``."""
+    out_dir = Path(out_dir)
+    result = {"directory": out_dir}
+    try:
+        properties = json.loads((out_dir / "data.json").read_text(encoding="utf-8")).get("properties", {})
+    except (OSError, ValueError):
+        return result
+    # data.json: RFACT/RFREE as deposited, RCAL/RFCAL recalculated, RFIN/RFFIN after re-refinement.
+    for name, key in (("r_work_deposited", "RFACT"), ("r_free_deposited", "RFREE"),
+                      ("r_work_recalculated", "RCAL"), ("r_free_recalculated", "RFCAL"),
+                      ("r_work_final", "RFIN"), ("r_free_final", "RFFIN")):
+        if isinstance(properties.get(key), (int, float)):
+            result[name] = properties[key]
+    return result
 
 
 def missing_reason(pdb_id: str, timeout: float = 30) -> str | None:
