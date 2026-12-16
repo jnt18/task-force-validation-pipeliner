@@ -24,7 +24,8 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/store.py` | `Store`, the SQLite file: schema, migrations, reading and writing records |
 | `tfvp/settings.py` | The definition as stored, and which changes are structural |
 | `tfvp/rcsb.py` | RCSB search and data API through rcsb-api; path checks (`resolve_path`, `find_paths`) |
-| `tfvp/attributes.py` | `UniProtMatch`, `FastaMatch`, `RcsbAttribute`, the attribute protocol and its cache |
+| `tfvp/attributes.py` | `UniProtMatch`, `FastaMatch`, `RcsbAttribute`, the attribute protocol and the database's cache |
+| `tfvp/search/` | The search stage's runner, laid out like `tfvp/validate/` and `tfvp/download/`: `runner.py` (`order`, `readers`, `compute_attribute`, `compute_attributes`, `MemoryCache`) |
 | `tfvp/layout.py` | Folder templates |
 | `tfvp/download/` | The download stage, laid out like `tfvp/validate/`: `filetypes.py` (`FileType`, `FileSpec`, the built-in types, structure factors to MTZ), `runner.py` (`plan_entry`, `download_group`, `download_entry`) and `downloader.py` (the asynchronous HTTP `Downloader`) |
 | `tfvp/methods.py` | The experimental method names both stages test for (`EM_METHOD`, `DIFFRACTION_METHODS`) |
@@ -46,8 +47,8 @@ Attributes are columns of `entity` or `entry`, added, dropped or emptied by
 `Store.sync_attribute_columns` as the definition changes; `attribute_done`
 records which values were computed, since a computed value may be NULL.
 Types come from RCSB's schema for an `RcsbAttribute`, lists (`many`) are
-JSON. Changing an attribute empties it and every attribute after it,
-because later attributes may use earlier values.
+JSON. Changing an attribute empties it and the attributes that read it
+(`tfvp.search.runner.readers`), directly or through others.
 
 Schema changes are numbered migrations (`store.MIGRATIONS`), applied when a
 file is opened; `PRAGMA user_version` records how far a file is.
@@ -61,8 +62,8 @@ file is opened; `PRAGMA user_version` records how far a file is.
    entities; entry metadata comes in batched data API requests; entries,
    entities, the query links and deposited metrics are stored; a searched
    range is recorded in `coverage` only after its entries are stored.
-   Then each attribute computes the values that are missing, in definition
-   order, and `layout()` assigns (and moves) folders.
+   Then each attribute computes the values that are missing, after the
+   attributes it reads, and `layout()` assigns (and moves) folders.
 2. **Download and validate** (`run.py`, `files.py`, `validation.py`): the
    entries that need files or steps are collected from the database. A
    background thread with its own event loop downloads at most `prefetch`
@@ -77,32 +78,43 @@ database and the next run continues.
 
 ## How tfvp runs a stage
 
-Download and validation are built the same way, in three layers. Knowing
-one stage tells you where to look in the other.
+Search attributes, downloads and validation are built the same way, in
+three layers. Knowing one stage tells you where to look in the others.
 
-| Layer | Download | Validate |
-|---|---|---|
-| **The extension**: what a user writes, knowing nothing about databases | `FileType` (`download/filetypes.py`): `plan(entry)` lists an entry's files as `FileSpec`; `find(folder, entry_id)` finds them | `ValidationStep` (`validate/base.py`): `run(**inputs)` returns a dict |
-| Used on its own | `file_type.download(entry, folder)` | `step.run(cif_path=...)` |
-| **The runner**: one entry, no database | `download/runner.py` | `validate/runner.py` |
-| Decide before any work | `plan_entry`: the types' plans, files listed twice planned once, grouped; nothing planned = does not apply | `arguments`: `not_applicable` (`applies_to`), `no_input` (a required parameter without a value) |
-| One unit of work, never raises | `download_group`: `ok`, `unavailable` or `error` per file | `validate_step`: `done`, `no_input`, `not_applicable` or `error` |
-| One entry | `download_entry` | `validate_entry` (dependency order, `levels`) |
-| Many entries at once | one event loop and one shared `Downloader` (`connections`) | `Workers`, a pool of processes (`workers`) |
-| **The database**: bookkeeping only | `database/files.py`: which files are needed (the `file` table: missing, failed, revised, deleted), adopting files left by an interrupted run, recording each file's status | `database/validation.py`: which steps are needed (the `validation` table: no result, revised entry, new step version, new input), recording statuses, results and metrics |
+| Layer | Search attributes | Download | Validate |
+|---|---|---|---|
+| **The extension**: what a user writes, knowing nothing about databases | An attribute (`attributes.py`): `compute(**columns)` returns one value per row | `FileType` (`download/filetypes.py`): `plan(entry)` lists an entry's files as `FileSpec`; `find(folder, entry_id)` finds them | `ValidationStep` (`validate/base.py`): `run(**inputs)` returns a dict |
+| Its inputs | named by `compute`'s parameters: entry columns, other attributes, `rcsb`, `cache` | the entry's row | named by `run`'s parameters: files, entry columns, other steps' results |
+| Used on its own | `attribute.compute(id=[...])` | `file_type.download(entry, folder)` | `step.run(cif_path=...)` |
+| **The runner**: no database | `search/runner.py` | `download/runner.py` | `validate/runner.py` |
+| Decide before any work | `check_parameters` (names the database cannot give), `order` (each after what it reads; a circle is an error) | `plan_entry`: the types' plans, files listed twice planned once, grouped; nothing planned = does not apply | `arguments`: `not_applicable` (`applies_to`), `no_input` (a required parameter without a value) |
+| One unit of work | `compute_attribute`: one attribute for many rows at once | `download_group`: `ok`, `unavailable` or `error` per file, never raises | `validate_step`: `done`, `no_input`, `not_applicable` or `error`, never raises |
+| Several units in order | `compute_attributes` (some entries, every attribute) | `download_entry` (one entry) | `validate_entry` (one entry, dependency order, `levels`) |
+| Many entries at once | one `compute` call per attribute for all rows | one event loop and one shared `Downloader` (`connections`) | `Workers`, a pool of processes (`workers`) |
+| **The database**: bookkeeping only | `database/search.py`: which rows need a value (the `attribute_done` table: new, revised entry, the attribute or one it reads changed), storing the values | `database/files.py`: which files are needed (the `file` table: missing, failed, revised, deleted), adopting files left by an interrupted run, recording each file's status | `database/validation.py`: which steps are needed (the `validation` table: no result, revised entry, new step version, new input), recording statuses, results and metrics |
+
+Search differs in its unit of work: an attribute is computed for all rows
+at once, because it usually asks a service for all of them in one request.
+So a failing attribute is not one row's status: the error stops the
+search, values computed before it are kept, and the next search computes
+the rest.
 
 The rules both stages keep:
 
-- **The extension works without the database.** Everything a file type or
-  step needs comes in as arguments (the entry's row, its files, other
-  steps' results), so `FileType.download` and `step.run` test it alone,
+- **The extension works without the database.** Everything an attribute,
+  file type or step needs comes in as arguments (the entry's row, its
+  files, other attributes' values or steps' results), so
+  `attribute.compute`, `FileType.download` and `step.run` test it alone,
   and the database runs exactly that code.
-- **The runner never raises for one item.** A failure becomes a status
+- **Parameter names say what is read.** An attribute's `compute` and a
+  step's `run` name their inputs, so the runner fills them and orders
+  attributes and steps after what they read.
+- **The download and validation runners never raise for one item.** A failure becomes a status
   and the run goes on. Successes are kept; errors are retried (a file on
   the next run, a step with `retry_failed=True`).
 - **No half-written files.** Downloads are written to `*.part` and renamed
   when complete; a failed step's new files in `out_dir` are removed.
-- **Not applicable is decided first**, from the entry alone: a file type
+- **Not applicable is decided first** (downloads and validation), from the entry alone: a file type
   that plans nothing for it, a step whose `applies_to` excludes its method.
   Nothing is fetched or run for it.
 - **Only the main thread or process touches the database.** The runner
