@@ -1,0 +1,242 @@
+"""How the database calls validation steps: from an entry's data to a step's arguments.
+
+A step's ``run`` names what it reads (see ``tfvp.validate.base``). For one
+entry, the runner gives each parameter its value:
+
+=================== ===================================================================
+Parameter           Value
+=================== ===================================================================
+``entry_id``        The entry's ID (``entry.id``)
+``method``          Its experimental method(s) (``entry.method``), e.g. ``"X-RAY DIFFRACTION"``
+``entry_dir``       The entry folder
+``out_dir``         The step's folder, ``validation/<folder>``; created before ``run``
+``<kind>_path``     The entry's (primary) file of that kind: ``cif_path``, ``pdb_path``,
+                    ``sf_cif_path``, ``mtz_path``, ``em_map_path``, ``em_header_path``,
+                    or one of the database's own ``file_types``
+``<kind>_paths``    Every file of that kind (a list)
+an attribute name   The entry's value of that entry-level attribute
+a step name         That step's result for the entry (the step runs first)
+``cache``           A dict shared by the steps of one entry in one run, for objects
+                    worth reusing (e.g. cctbx results); a step must work without it
+``db``              The database (``tfvp.database.context.StepContext``), for steps that
+                    compare the entry with others; such steps run after the others
+=================== ===================================================================
+
+A value that is missing (no file of that kind, no value) makes a required
+parameter's step ``no_input: needs <parameter>`` without calling it; an
+optional parameter (with a default) then keeps its default.
+
+``run_entry`` runs steps in dependency order. ``levels`` groups them into
+levels whose steps do not depend on each other, the basis for running the
+steps of one entry in parallel.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tfvp.validate.base import NoInput, NotApplicable, ValidationStep, relative, remove_new_files, succeeded
+
+logger = logging.getLogger(__name__)
+
+#: Parameters every step can take, besides files, attributes and other steps' results.
+FIXED_INPUTS = ("entry_id", "method", "entry_dir", "out_dir", "cache", "db")
+
+
+@dataclass
+class EntryData:
+    """What the runner knows about one entry: the values steps' parameters take.
+
+    Args:
+        entry_id: The entry's ID.
+        entry_dir: The entry folder.
+        method: Its experimental method(s).
+        files: ``{kind: [paths, primary first]}``.
+        attributes: Its entry-level attribute values.
+        results: Successful results of steps, ``{step name: result}`` (filled while running).
+    """
+
+    entry_id: str
+    entry_dir: Path
+    method: str | None = None
+    files: dict[str, list[Path]] = field(default_factory=dict)
+    attributes: dict[str, object] = field(default_factory=dict)
+    results: dict[str, dict] = field(default_factory=dict)
+
+    @classmethod
+    def from_folder(cls, entry_id: str, entry_dir, method: str | None = None, file_types=None,
+                    attributes: Mapping | None = None) -> EntryData:
+        """The data of an entry folder, its files found by the file types (default: the built-in ones)."""
+        from tfvp.filetypes import find_files
+
+        entry_dir = Path(entry_dir)
+        return cls(entry_id, entry_dir, method, find_files(entry_dir, entry_id, file_types), dict(attributes or {}))
+
+
+def file_kind(parameter: str) -> tuple[str, bool] | None:
+    """The file kind a parameter names, and whether it takes several: ``"cif_path"`` → ``("cif", False)``."""
+    for suffix, many in (("_paths", True), ("_path", False)):
+        if parameter.endswith(suffix) and len(parameter) > len(suffix):
+            return parameter[:-len(suffix)], many
+    return None
+
+
+def file_kinds(step: ValidationStep) -> list[str]:
+    """The file kinds a step reads (from its parameter names), which ``update`` downloads for it."""
+    kinds = []
+    for name in step.parameters():
+        found = file_kind(name)
+        if found and found[0] not in kinds:
+            kinds.append(found[0])
+    return kinds
+
+
+def dependencies(step: ValidationStep, step_names: Iterable[str]) -> set[str]:
+    """The steps (among ``step_names``) that must run before ``step`` on an entry."""
+    names = set(step_names)
+    return ({name for name in step.parameters() if name in names} | set(step.after) & names) - {step.name}
+
+
+def compares(step: ValidationStep) -> bool:
+    """Whether a step reads the database (other entries): it runs after the others, in the main process."""
+    return "db" in step.parameters()
+
+
+def check_parameters(step: ValidationStep, kinds: Iterable[str], attributes: Iterable[str],
+                     step_names: Iterable[str]) -> None:
+    """Raise ``ValueError`` if a step takes a parameter the database cannot give.
+
+    Args:
+        step: The step object.
+        kinds: The database's file kinds.
+        attributes: Its entry-level attribute names.
+        step_names: The steps of the run.
+    """
+    kinds, attributes, step_names = set(kinds), set(attributes), set(step_names)
+    for name in step.parameters():
+        kind = file_kind(name)
+        if name in FIXED_INPUTS or name in attributes or name in step_names or (kind and kind[0] in kinds):
+            continue
+        raise ValueError(
+            f"{step.name}.run takes {name!r}, which the database cannot give. Parameters are {', '.join(FIXED_INPUTS)}, "
+            f"<kind>_path or <kind>_paths for the file kinds {sorted(kinds)}, the entry-level attributes "
+            f"{sorted(attributes)}, or the name of another step of the run ({sorted(step_names - {step.name})})")
+
+
+def levels(steps: Mapping[str, ValidationStep]) -> list[list[str]]:
+    """Steps in dependency order, as levels whose steps do not depend on each other.
+
+    Within a level the order of ``steps`` is kept. Steps of one level could
+    run at the same time.
+
+    Raises:
+        ValueError: If steps depend on each other in a circle.
+    """
+    remaining = {name: dependencies(step, steps) for name, step in steps.items()}
+    ordered: list[list[str]] = []
+    done: set[str] = set()
+    while remaining:
+        level = [name for name, needs in remaining.items() if needs <= done]
+        if not level:
+            raise ValueError(f"The steps {sorted(remaining)} depend on each other in a circle")
+        ordered.append(level)
+        done.update(level)
+        for name in level:
+            del remaining[name]
+    return ordered
+
+
+def arguments(step: ValidationStep, data: EntryData, *, out_dir: Path | None = None, cache: dict | None = None,
+              db=None) -> dict:
+    """The values of a step's parameters for an entry.
+
+    Raises:
+        NoInput: A required parameter has no value (``needs <parameter>``).
+    """
+    fixed = {"entry_id": data.entry_id, "method": data.method, "entry_dir": data.entry_dir,
+             "out_dir": out_dir if out_dir is not None else step.output_dir(data.entry_dir),
+             "cache": cache if cache is not None else {}, "db": db}
+    values = {}
+    for name, parameter in step.parameters().items():
+        kind = file_kind(name)
+        if name in fixed:
+            value = fixed[name]
+        elif name in data.results:
+            value = data.results[name]
+        elif kind is not None and kind[0] in data.files:
+            paths = data.files[kind[0]]
+            value = list(paths) if kind[1] else paths[0]
+        else:
+            value = data.attributes.get(name)
+        if value is None or (kind is not None and kind[1] and not value):
+            if parameter.default is parameter.empty:
+                raise NoInput(f"needs {name}")
+            continue
+        values[name] = value
+    return values
+
+
+def run_step(step: ValidationStep, data: EntryData, *, cache: dict | None = None, db=None) -> tuple[str, dict | None]:
+    """Run a step on an entry. Never raises.
+
+    Creates the step's ``out_dir`` if it takes one, and removes the files a
+    failed run created there.
+
+    Returns:
+        ``(status, result)``: status ``done``, ``no_input: ...``,
+        ``not_applicable: ...`` or ``error: ...``; the result (paths relative
+        to the entry folder) when done, else ``None``.
+    """
+    out_dir = step.output_dir(data.entry_dir)
+    try:
+        values = arguments(step, data, out_dir=out_dir, cache=cache, db=db)
+    except NoInput as exc:
+        return f"no_input: {exc}", None
+    writes = "out_dir" in values
+    existed = out_dir.exists()
+    before = set(out_dir.rglob("*")) if existed else set()
+    if writes:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        result = step.run(**values)
+    except NotApplicable as exc:
+        status, result = f"not_applicable: {exc}", None
+    except NoInput as exc:
+        status, result = f"no_input: {exc}", None
+    except Exception as exc:  # noqa: BLE001 - recorded as the step's status
+        logger.exception("%s failed for %s", step.name, data.entry_id)
+        status, result = f"error: {exc}", None
+    else:
+        status = "done"
+    if writes and not succeeded(status):
+        remove_new_files(out_dir, existed, before)
+    return status, (relative(result or {}, data.entry_dir) if succeeded(status) else None)
+
+
+def run_entry(steps: Mapping[str, ValidationStep], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
+    """Run steps on one entry, in dependency order (see ``levels``).
+
+    A step whose results another step takes runs first; if it did not
+    succeed, the other one is ``no_input: needs <step>``. Results of
+    successful steps are added to ``data.results``.
+
+    Args:
+        steps: Step objects by name.
+        data: The entry.
+        db: The database, for steps that take ``db``.
+
+    Returns:
+        ``(step name, status, result)`` per step, in the order they ran.
+    """
+    cache: dict = {}
+    outcomes = []
+    for level in levels(steps):
+        for name in level:
+            status, result = run_step(steps[name], data, cache=cache, db=db)
+            if succeeded(status):
+                data.results[name] = result
+            outcomes.append((name, status, result))
+    return outcomes
