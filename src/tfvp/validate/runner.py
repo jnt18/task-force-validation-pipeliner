@@ -293,7 +293,7 @@ def _outcome(status: str, reason) -> dict:
     return {"status": status, "reason": str(reason) or None, "result": None}
 
 
-def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, file_types=None) -> dict:
+def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, file_types=()) -> dict:
     """Run steps on an entry folder, without a database.
 
     The counterpart of ``compute_attributes`` and ``download_entry``. Steps
@@ -309,7 +309,7 @@ def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, 
             model of your own).
         folder: The entry folder, with its files named as the file types
             find them.
-        file_types: The file types that find the files; default: the
+        file_types: File types of your own that find files, besides the
             built-in ones.
 
     Returns:
@@ -324,7 +324,10 @@ def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, 
 
     row = dict(entry) if isinstance(entry, Mapping) else entry_row(entry)
     columns = {k: v for k, v in row.items() if k not in ("id", "method")}
-    data = EntryData.from_folder(row["id"], folder, row.get("method"), file_types, columns)
+    from tfvp.download.filetypes import BUILT_IN
+
+    types = {**BUILT_IN, **{file_type.name: file_type for file_type in file_types or ()}}
+    data = EntryData.from_folder(row["id"], folder, row.get("method"), types, columns)
     steps = {step.name: step for step in steps}
     cache: dict = {}
     outcomes = {}

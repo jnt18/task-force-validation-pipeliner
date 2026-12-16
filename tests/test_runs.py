@@ -553,6 +553,47 @@ def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatc
     assert sum(c.endswith("2abc-sf.cif.gz") for c in downloader.calls) == 1
 
 
+def test_run_entry_computes_downloads_and_validates_one_entry(tmp_path, monkeypatch):
+    """``tfvp.run_entry`` runs the three stages for one entry, each reading what the one before gave.
+
+    Protects against a setup that can only be tried in a database, and
+    against a stage not seeing the one before. Example: for 1abc, ``kind``
+    is computed from the description, the model is downloaded because the
+    step reads ``cif_path``, and the step sees both."""
+    from fakes import DESCRIPTION, Antibody, FakeDownloader, FakeRcsb
+
+    import tfvp
+    import tfvp.download.downloader
+
+    rcsb = FakeRcsb()
+    rcsb.add("1abc", "2026-01-10", description="Fab light chain")
+    monkeypatch.setattr("tfvp.rcsb.RcsbClient", lambda: rcsb)
+    downloader = FakeDownloader()
+    monkeypatch.setattr(tfvp.download.downloader, "Downloader", lambda connections: downloader)
+
+    class Reads(Validator):
+        name = "reads"
+
+        def run(self, cif_path, kind: list) -> dict:
+            return {"model": cif_path.name, "kind": kind}
+
+    found = tfvp.run_entry("1ABC", tmp_path / "1abc", attributes=[*DESCRIPTION, Antibody()], steps=[Reads()])
+    assert found == {
+        "attributes": {"description": ["Fab light chain"], "kind": ["antibody"],
+                       "entities": {"1abc_1": {"description": "Fab light chain", "kind": "antibody"}}},
+        "file_types": {"cif": [tmp_path / "1abc/1abc.cif"]},
+        "steps": {"reads": {"model": "1abc.cif", "kind": ["antibody"]}}}
+
+    class Unknown(Validator):
+        name = "unknown"
+
+        def run(self, mine_path) -> dict:
+            return {}
+
+    with pytest.raises(ValueError, match="No built-in file type 'mine'; pass yours in file_types"):
+        tfvp.run_entry("1abc", tmp_path / "1abc", steps=[Unknown()])
+
+
 def test_the_database_records_each_file_type_and_fetches_a_shared_file_once(setup, monkeypatch):
     """``db.download`` runs each file type's ``download``; the ``download`` table says which are done.
 

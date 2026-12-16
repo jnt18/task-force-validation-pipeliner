@@ -35,7 +35,7 @@ computed first (``order``), and when one changes, those that read it are
 computed again (``readers``). ``compute_attribute`` computes one attribute
 for some rows (as the database does for the rows without a value), and
 ``compute_attributes`` computes every attribute for an entry straight from
-RCSB, without a database (``attribute_rows`` gives the whole rows).
+RCSB, without a database.
 """
 
 from __future__ import annotations
@@ -210,7 +210,7 @@ def compute_attributes(attributes: Sequence, entry: str | Iterable[str], *, rcsb
         ValueError: If RCSB does not know an entry.
     """
     ids = [entry] if isinstance(entry, str) else list(entry)
-    entry_rows, entity_rows = attribute_rows(attributes, ids, rcsb=rcsb, cache=cache)
+    entry_rows, entity_rows = _attribute_rows(attributes, ids, rcsb=rcsb, cache=cache)
     names = [a.name for a in attributes]
     entity_names = [a.name for a in attributes if a.level == "entity"]
     found = {}
@@ -221,7 +221,7 @@ def compute_attributes(attributes: Sequence, entry: str | Iterable[str], *, rcsb
     return found[ids[0].lower()] if isinstance(entry, str) else found
 
 
-def attribute_rows(attributes: Sequence, entries: Iterable[str], *, rcsb=None,
+def _attribute_rows(attributes: Sequence, entries: Iterable[str], *, rcsb=None,
                    cache=None) -> tuple[dict[str, dict], list[dict]]:
     """The rows a search would store for some entries, with the attributes' values.
 
