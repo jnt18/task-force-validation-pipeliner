@@ -14,7 +14,8 @@ import gemmi
 from tfvp import Database
 from tfvp.attributes import FastaMatch, RcsbAttribute
 from tfvp.fetch import NotAvailable
-from tfvp.validate.base import Entry, Metric, ValidationStep
+from tfvp.validate.base import Metric, ValidationStep
+from tfvp.validate.runner import EntryData
 
 #: The search node of the test query ``q`` (any query: the fake RCSB ignores it).
 QUERY = {"type": "terminal", "service": "text",
@@ -113,11 +114,8 @@ class FakeStep(ValidationStep):
     metrics = {"value": Metric("A number", better="higher"), "half": Metric("Half", extract=lambda r: r["value"] / 2)}
     calls: list = []
 
-    def execute(self, entry):
-        type(self).calls.append(entry.pdb_id)
-        return {}
-
-    def summarize(self, entry, result):
+    def run(self, entry_id: str, cif_path: Path) -> dict:
+        type(self).calls.append(entry_id)
         return {"value": 42}
 
 
@@ -128,8 +126,9 @@ class NeedsPdbStep(FakeStep):
     metrics = {}
     calls: list = []
 
-    def check_input(self, entry):
-        return None if entry.files.get("pdb") else "no_input: no .pdb file"
+    def run(self, entry_id: str, cif_path: Path, pdb_path: Path) -> dict:
+        type(self).calls.append(entry_id)
+        return {"value": 42}
 
 
 class Shout:
@@ -202,10 +201,7 @@ class CustomStep(ValidationStep):
     name = "custom"
     metrics = {"value": Metric("Another number")}
 
-    def execute(self, entry):
-        return {}
-
-    def summarize(self, entry, result):
+    def run(self, cif_path: Path) -> dict:
         return {"value": 7}
 
 
@@ -272,12 +268,10 @@ class Flaky(FakeStep):
     """The ``fake`` step, failing while ``Flaky.fail`` is set."""
     name = "fake"
     fail = False
-    def execute(self, entry):
+    def run(self, entry_id: str, cif_path: Path) -> dict:
         if type(self).fail:
             raise RuntimeError("boom")
-        return {}
-    def summarize(self, entry, result):
-        return {"value": 42 if not type(self).fail else 0}
+        return {"value": 42}
 
 REFERENCE = "ACDEFGHIKLMNPQRSTVWY"
 
@@ -397,29 +391,26 @@ class Score(ValidationStep):
         super().__init__(**kw)
         self.value, self.fail = value, fail
 
-    def execute(self, entry):
+    def run(self, entry_id: str) -> dict:
         if self.fail:
             raise RuntimeError("boom")
-        return self.value
-
-    def summarize(self, entry, result):
-        return {"value": result}
+        return {"value": self.value}
 
 
 class EmOnly(ValidationStep):
-    """A step that applies to cryo-EM entries only."""
+    """A step that applies to cryo-EM entries only: it needs a map."""
     name = "em_only"
 
-    def check_input(self, entry):
-        return None if entry.is_em else "not_applicable: EM only"
+    def run(self, em_map_path: Path) -> dict:
+        return {}
 
 
-def make_entry(tmp_path: Path) -> Entry:
+def make_entry(tmp_path: Path) -> EntryData:
     """An X-ray entry folder ``pdb/some_protein/SARS-CoV-2/1abc`` with an empty model."""
     path = tmp_path / "pdb" / "some_protein" / "SARS-CoV-2" / "1abc"
     path.mkdir(parents=True)
     (path / "1abc.pdb").write_text("")
-    return Entry("1abc", path, exp_method="X-RAY DIFFRACTION", files={"pdb": path / "1abc.pdb"})
+    return EntryData.from_folder("1abc", path, "X-RAY DIFFRACTION")
 
 
 def rows(table) -> list[tuple]:
@@ -438,3 +429,27 @@ def row(table, i: int = 0, named: bool = False):
     """Row ``i`` of a DataFrame as a tuple of plain values, or a dict with ``named``."""
     values = rows(table)[i]
     return dict(zip(table.columns, values, strict=True)) if named else values
+
+
+def run_and_record(step: ValidationStep, data: EntryData) -> str:
+    """Run a step on an entry as the database does, store its outcome in the summary, and return its status."""
+    from tfvp.validate.base import write_summary
+    from tfvp.validate.runner import run_step
+
+    status, result = run_step(step, data)
+    write_summary(data.entry_dir, {step.name: {"status": status, "data": result, "version": step.version}})
+    return status
+
+
+def record(data: EntryData, step: str, result: dict, status: str = "done") -> None:
+    """Store a step's outcome in an entry's summary, as if it had run."""
+    from tfvp.validate.base import write_summary
+
+    write_summary(data.entry_dir, {step: {"status": status, "data": result}})
+
+
+def readme_entry(data: EntryData):
+    """The README's view of an entry."""
+    from tfvp.validate.readme import ReadmeEntry
+
+    return ReadmeEntry(data.entry_id, data.entry_dir, data.method)

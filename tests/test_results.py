@@ -30,12 +30,16 @@ from fakes import (
     _d,
     database,
     make_entry,
+    readme_entry,
+    record,
+    run_and_record,
     rows,
     validated_database,
 )
 
 from tfvp import Database
 from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.validate.base import load_summary
 from tfvp.validate.readme import render_readme
 
 
@@ -92,7 +96,7 @@ def test_attributes_are_columns_and_deposited_numbers_are_metrics(setup):
                                                                                  ["protein of 2def"]]
 
     config = db.config()
-    assert list(config) == ["database_path", "data_root", "queries", "attributes", "layout", "tools"]
+    assert list(config) == ["database_path", "data_root", "queries", "attributes", "layout", "tools", "file_types"]
     assert config["data_root"] == str(root.resolve()) and config["queries"] == {"q": QUERY}
     assert repr(config["attributes"]["protein"]) == "RcsbAttribute('rcsb_polymer_entity.pdbx_description')"
     make, rcsb, downloader, _ = setup
@@ -154,12 +158,12 @@ def test_readme_lists_missing_steps_and_keeps_old_results(tmp_path):
     entry = make_entry(tmp_path)
     classes, links = {"score": Score, "em_only": EmOnly}, FakeLinks()
 
-    text = render_readme(entry, entry.load_summary(), classes, links)
+    text = render_readme(readme_entry(entry), load_summary(entry.entry_dir), classes, links)
     assert "- **score**: not run yet" in text
     assert "em_only" not in text  # not applicable to X-ray entries
 
-    Score(value=7).run(entry)
-    text = render_readme(entry, entry.load_summary(), classes, links)
+    run_and_record(Score(value=7), entry)
+    text = render_readme(readme_entry(entry), load_summary(entry.entry_dir), classes, links)
     assert "## Validation not performed" not in text
     assert "**Protein name**: some protein" in text
 
@@ -171,7 +175,7 @@ def test_unverified_links_are_left_out(tmp_path):
     PDBe is left out."""
     entry = make_entry(tmp_path)
     links = FakeLinks({"https://data.rcsb.org/rest/v1/core/entry/1abc"})
-    text = render_readme(entry, entry.load_summary(), {}, links)
+    text = render_readme(readme_entry(entry), load_summary(entry.entry_dir), {}, links)
     assert "**PDBr**: https://www.rcsb.org/structure/1abc" in text
     assert "PDBe" not in text
 
@@ -183,9 +187,9 @@ def test_readme_credits_the_programs_whose_results_it_shows(tmp_path):
     usage policy requires. Example: PDB-REDO and CaBLAM results credit Joosten
     et al. (2012), CaBLAM and cctbx, not AUSPEX."""
     entry = make_entry(tmp_path)
-    entry.record("pdb_redo", "done", {"directory": "validation/pdb-redo"})
-    entry.record("cablam", "done", {})
-    text = render_readme(entry, entry.load_summary(), {}, FakeLinks())
+    record(entry, "pdb_redo", {"directory": "validation/pdb-redo"})
+    record(entry, "cablam", {})
+    text = render_readme(readme_entry(entry), load_summary(entry.entry_dir), {}, FakeLinks())
     credits = text[text.index("## Credits"):]
     assert "**PDB-REDO**: Joosten et al. (2012)" in credits and "https://pdb-redo.eu/license" in credits
     assert "**CaBLAM (cctbx)**" in credits and "**cctbx**: Grosse-Kunstleve et al. (2002)" in credits

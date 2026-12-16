@@ -166,11 +166,11 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
     Protects against MicroED and neutron entries never getting their data
     (the method name of MicroED, "ELECTRON CRYSTALLOGRAPHY", has no
     "DIFFRACTION" in it). Example: an NMR entry gets only its model."""
-    from tfvp.fetch import plan_files
+    from tfvp.filetypes import BUILT_IN
 
     def names(method):
-        return [s.name for s in plan_files({"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1},
-                                           ["cif", "mtz"])]
+        entry = {"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1}
+        return [s.name for kind in ("cif", "mtz") for s in BUILT_IN[kind].downloads(entry)]
 
     assert "1abc-sf.cif" in names("ELECTRON CRYSTALLOGRAPHY")  # MicroED
     assert "1abc-sf.cif" in names("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
@@ -360,16 +360,15 @@ def test_steps_with_missing_tools_are_skipped_once(setup, capsys):
 
 
 def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
-    """A step whose input check fails on an unreadable model records an error instead of raising.
+    """A step failing on an unreadable model records an error instead of raising.
 
-    Protects against one corrupt file aborting the whole run (``run`` promises
-    never to raise). Example: CheckMyMetal's check of a ``.cif`` that is not
+    Protects against one corrupt file aborting the whole run (``run_step``
+    promises never to raise). Example: CheckMyMetal on a ``.cif`` that is not
     mmCIF returns ``error: ...``."""
-    from tfvp.validate.base import Entry, find_structure_files
     from tfvp.validate.geometry.checkmymetal import CheckMyMetalStep
+    from tfvp.validate.runner import EntryData, run_step
     (tmp_path / "1abc.cif").write_text("not a cif")
-    entry = Entry("1abc", tmp_path, "X-RAY DIFFRACTION", files=find_structure_files(tmp_path))
-    status = CheckMyMetalStep().run(entry)   # documented: "Never raises"
+    status, _ = run_step(CheckMyMetalStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status.startswith("error")
 
 

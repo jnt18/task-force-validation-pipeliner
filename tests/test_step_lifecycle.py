@@ -1,30 +1,38 @@
-"""What every validation step shares: applying, running, recording, skipping, metrics.
+"""What every validation step shares: its inputs, running, recording, metrics.
 
-``ValidationStep.run`` decides whether a step applies to an entry, skips work
-that is finished, records the outcome in ``validation_summary.json`` and
-never raises; ``Metric`` turns findings into numbers for the database.
+A step's ``run`` names what it reads; ``tfvp.validate.runner`` fills the
+parameters from an entry, decides ``no_input`` when a required one has no
+value, turns exceptions into statuses and never raises;
+``write_summary`` records outcomes in ``validation_summary.json``;
+``Metric`` turns findings into numbers for the database.
 
 Failures guarded against:
 
 - **Results lost:** a later failure (a web service down, a crash) replacing
   an earlier success, or one step's record overwriting another's.
-- **Finished work rerun**, or output on disk without a recorded summary
-  never rerun.
 - **Steps on entries they do not apply to:** X-ray tools on NMR entries,
   joint X-ray/neutron or MicroED entries skipped because their method name
   is not exactly "X-RAY DIFFRACTION".
 - **The wrong input file:** structure factors (``-sf.cif``) taken for the
   model, extensions in upper case missed.
+- **Steps that cannot be read or tested on their own:** inputs hidden in
+  the database instead of named, a typo in a parameter name silently
+  giving ``no_input`` for every entry, half-written output left after a
+  failure.
 - **Metrics that are not numbers:** text, lists or booleans stored as
-  values, or a result without the value crashing the run.- **Steps nobody chose:** validation running without named steps, or a
+  values, or a result without the value crashing the run.
+- **Steps nobody chose:** validation running without named steps, or a
   step missing from the lists in ``tfvp.steps``.
 """
 
+from pathlib import Path
 
 import pytest
-from fakes import Score, make_entry
+from fakes import Score, make_entry, record, run_and_record
 
-from tfvp.validate.base import Entry, Metric, ValidationStep, find_structure_files
+from tfvp.filetypes import find_files
+from tfvp.validate.base import Metric, NotApplicable, ValidationStep, is_diffraction, is_em, load_summary
+from tfvp.validate.runner import EntryData, arguments, check_parameters, levels, run_step
 
 
 def test_summary_is_persisted_and_merged_across_runs(tmp_path):
@@ -33,10 +41,10 @@ def test_summary_is_persisted_and_merged_across_runs(tmp_path):
     Protects against one step's record overwriting another's. Example: after
     ``score`` and ``other`` both record, the summary holds both."""
     entry = make_entry(tmp_path)
-    assert Score(value=1).run(entry) == "done"
-    entry.record("other", "done", {"x": 2})
+    assert run_and_record(Score(value=1), entry) == "done"
+    record(entry, "other", {"x": 2})
 
-    store = entry.load_summary()
+    store = load_summary(entry.entry_dir)
     assert store["score"]["data"] == {"value": 1}
     assert store["other"]["data"] == {"x": 2}
 
@@ -48,57 +56,94 @@ def test_failure_never_replaces_earlier_success(tmp_path):
     down, a tool crash). Example: value 1 is recorded; a rerun raising "boom"
     returns ``error: boom`` and the summary still holds 1."""
     entry = make_entry(tmp_path)
-    Score(value=1).run(entry)
-    assert Score(fail=True, skip_existing=False).run(entry).startswith("error")
-    assert entry.load_summary()["score"]["data"] == {"value": 1}
+    run_and_record(Score(value=1), entry)
+    assert run_and_record(Score(fail=True), entry).startswith("error: boom")
+    assert load_summary(entry.entry_dir)["score"]["data"] == {"value": 1}
 
 
-def test_complete_output_without_summary_is_rerun(tmp_path):
-    """A step whose output exists but has no recorded summary runs again once.
+def test_a_step_runs_on_its_own_files(tmp_path):
+    """A step is called with plain values, no database: what it reads is its parameters.
 
-    Protects against results that exist on disk but nowhere in the summary (an
-    interrupted run). Example: the first run records value 3; the second is
-    skipped and keeps it."""
+    Protects against steps that only work inside ``update``. Example: a step
+    counting a model's lines runs on a file path and an output folder, and
+    through the runner on an entry folder, with the same result."""
+    class Lines(ValidationStep):
+        name = "lines"
+
+        def run(self, entry_id: str, cif_path: Path, out_dir: Path) -> dict:
+            (out_dir / "count.txt").write_text(str(len(cif_path.read_text().splitlines())))
+            return {"lines": len(cif_path.read_text().splitlines()), "report": out_dir / "count.txt"}
+
+    (tmp_path / "1abc.cif").write_text("a\nb\n")
+    (tmp_path / "out").mkdir()
+    direct = Lines().run(entry_id="1abc", cif_path=tmp_path / "1abc.cif", out_dir=tmp_path / "out")
+    assert direct["lines"] == 2
+    status, result = run_step(Lines(), EntryData.from_folder("1abc", tmp_path))
+    assert status == "done" and result == {"lines": 2, "report": "validation/lines/count.txt"}
+
+
+def test_missing_input_is_no_input_and_failures_leave_no_files(tmp_path):
+    """A required input without a value gives ``no_input``; a failed run removes what it wrote.
+
+    Protects against steps crashing on missing files and half-written output
+    being read later. Example: a step needing ``mtz_path`` on an entry
+    without one is ``no_input: needs mtz_path`` (not called); a step that
+    writes then raises leaves no ``validation/broken`` folder."""
+    class NeedsData(ValidationStep):
+        name = "needs_data"
+
+        def run(self, mtz_path: Path) -> dict:
+            raise AssertionError("not called without an mtz")
+
+    class Broken(ValidationStep):
+        name = "broken"
+
+        def run(self, out_dir: Path) -> dict:
+            (out_dir / "half.txt").write_text("x")
+            raise RuntimeError("crashed")
+
     entry = make_entry(tmp_path)
-
-    class Done(Score):
-        def is_complete(self, entry):
-            return True
-
-    assert Done(value=3).run(entry) == "done"  # no stored summary yet
-    assert Done(value=4).run(entry) == "skipped"
-    assert entry.load_summary()["score"]["data"] == {"value": 3}
+    assert run_step(NeedsData(), entry) == ("no_input: needs mtz_path", None)
+    assert run_step(Broken(), entry) == ("error: crashed", None)
+    assert not (entry.entry_dir / "validation" / "broken").exists()
 
 
-def test_default_is_complete_checks_target(tmp_path):
-    """By default a step is complete when its target file exists.
+def test_unknown_parameters_are_refused_and_dependencies_ordered():
+    """A parameter the database cannot give is an error before any work; steps run after those they read.
 
-    Protects against rerunning finished steps. Example: a step writing
-    ``out.txt`` runs once, then reports ``skipped``."""
-    class Step(ValidationStep):
-        name = "demo"
+    Protects against a typo silently giving ``no_input`` for every entry,
+    and a step reading another's result before it exists. Example:
+    ``mtz_pth`` is refused, naming the parameters there are; a step taking
+    ``score`` runs in the level after ``score``."""
+    class Typo(ValidationStep):
+        name = "typo"
 
-        def target(self, entry):
-            return entry.path / "out.txt"
+        def run(self, mtz_pth: Path) -> dict:
+            return {}
 
-        def execute(self, entry):
-            self.target(entry).write_text("done")
+    class UsesScore(ValidationStep):
+        name = "uses_score"
 
-    entry = Entry("1abc", tmp_path)
-    assert Step().run(entry) == "done"
-    assert Step().run(entry) == "skipped"
+        def run(self, score: dict) -> dict:
+            return {"double": score["value"] * 2}
+
+    with pytest.raises(ValueError, match="mtz_pth.*cannot give.*<kind>_path"):
+        check_parameters(Typo(), ["cif", "mtz"], [], ["typo"])
+    steps = {"uses_score": UsesScore(), "score": Score(value=2)}
+    assert levels(steps) == [["score"], ["uses_score"]]
 
 
 def test_structure_factor_cif_is_not_taken_as_model(tmp_path):
     """``-sf.cif`` structure-factor files are not mistaken for models; extensions are case-insensitive.
 
     Protects against steps reading reflection data as coordinates. Example: of
-    ``1abc-sf.cif``, ``1abc.cif`` and ``1abc.MTZ`` the model is ``1abc.cif`` and
-    the data ``1abc.MTZ``."""
+    ``1abc-sf.cif``, ``1abc.cif`` and ``1abc.MTZ`` the model is ``1abc.cif``, the
+    data ``1abc.MTZ`` and the structure factors ``1abc-sf.cif``."""
     for name in ("1abc-sf.cif", "1abc.cif", "1abc.MTZ"):
         (tmp_path / name).write_text("")
-    found = find_structure_files(tmp_path)
-    assert found["cif"].name == "1abc.cif" and found["mtz"].name == "1abc.MTZ" and found["pdb"] is None
+    found = find_files(tmp_path, "1abc")
+    assert [p.name for p in found["cif"]] == ["1abc.cif"] and [p.name for p in found["mtz"]] == ["1abc.MTZ"]
+    assert [p.name for p in found["sf_cif"]] == ["1abc-sf.cif"] and "pdb" not in found
 
 
 def test_methods_decide_which_steps_apply(tmp_path):
@@ -107,24 +152,18 @@ def test_methods_decide_which_steps_apply(tmp_path):
     Protects against X-ray tools running on NMR entries (reported as "no input"
     instead of "not applicable") and against joint X-ray/neutron or MicroED
     entries being skipped. Example: ``"NEUTRON DIFFRACTION; X-RAY DIFFRACTION"``
-    gets xtriage, AUSPEX and PDB-REDO; ``"SOLUTION NMR"`` gets none of them."""
-    from tfvp.validate.data.auspex import AuspexStep
-    from tfvp.validate.base import Entry
-    from tfvp.validate.fit.pdb_redo import PDBRedoStep
+    is diffraction and not EM; ``"SOLUTION NMR"`` makes xtriage not applicable."""
     from tfvp.validate.data.xtriage import XtriageStep
 
-    def entry(method):
-        return Entry("1abc", tmp_path, exp_method=method, files={"mtz": tmp_path / "x.mtz"})
-
-    joint = entry("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
-    assert joint.is_xray and joint.is_diffraction and not joint.is_em
-    nmr, microed = entry("SOLUTION NMR"), entry("ELECTRON CRYSTALLOGRAPHY")
-    for step in (XtriageStep(), AuspexStep(), PDBRedoStep()):
-        assert step.check_input(nmr).startswith("not_applicable")
-        assert step.check_input(joint) is None
-    for step in (XtriageStep(), PDBRedoStep()):  # MicroED: diffraction data, which PDB-REDO also refines
-        assert step.check_input(microed) is None
-    assert entry("ELECTRON MICROSCOPY").is_em and not entry("ELECTRON CRYSTALLOGRAPHY").is_em
+    assert is_diffraction("NEUTRON DIFFRACTION; X-RAY DIFFRACTION") and not is_em("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
+    assert is_diffraction("ELECTRON CRYSTALLOGRAPHY") and not is_em("ELECTRON CRYSTALLOGRAPHY")
+    assert is_em("ELECTRON MICROSCOPY") and not is_diffraction("SOLUTION NMR")
+    (tmp_path / "x.mtz").write_text("")
+    nmr = EntryData.from_folder("1abc", tmp_path, "SOLUTION NMR")
+    status, _ = run_step(XtriageStep(), nmr)
+    assert status.startswith("not_applicable")
+    with pytest.raises(NotApplicable):
+        XtriageStep().run(**arguments(XtriageStep(), nmr))
 
 
 def test_metric_values_are_numbers_or_none():
@@ -184,7 +223,7 @@ def test_steps_are_named_lists_and_none_run_unless_chosen(setup):
     assert table["step"].to_list() == list(steps.ALL)
     row = table[table["step"] == "molprobity"].iloc[0].to_dict()
     assert (row["kind"], row["software"], row["counterpart"]) == ("geometry", "open source", "phenix_molprobity")
-    assert row["file_types"] == ["cif", "pdb", "mtz"]  # what update downloads for it
+    assert row["file_types"] == ["cif", "pdb", "mtz", "sf_cif"]  # its _path parameters: what update downloads
     assert table.loc[table["step"] == "ccpem_em_map_fit", "software"].item() == "CCP-EM"
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
