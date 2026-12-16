@@ -9,7 +9,8 @@ import os
 sys.path.insert(0, os.path.abspath("../../src"))
 # The test modules are documented too (Reference > Tests); they import their fakes from tests/.
 sys.path.insert(0, os.path.abspath("../../tests"))
-# Local extensions: autolink_code links in-text code to the API reference.
+# Local extensions: autolink_code links in-text code to the API reference; code_breaks lets
+# inline code break between the parts of a name only.
 sys.path.insert(0, os.path.abspath("_ext"))
 
 # -- Project information -----------------------------------------------------
@@ -31,6 +32,7 @@ extensions = [
     "sphinx_copybutton",
     "sphinx_autodoc_typehints",
     "autolink_code",
+    "code_breaks",
 ]
 
 # The docs are built without installing the package's dependencies (cctbx needs wxPython, which
@@ -72,7 +74,8 @@ source_suffix = {
 
 html_theme = "sphinx_rtd_theme"
 html_static_path = ["_static"]
-html_css_files = ["agreement.css"]  # colours of the agreement boxes on the step pages
+html_css_files = ["agreement.css",  # colours of the agreement boxes on the step pages
+                  "tables.css"]  # wrapping in tables and inline code
 
 
 def _only_tests(app, what, name, obj, skip, options):
