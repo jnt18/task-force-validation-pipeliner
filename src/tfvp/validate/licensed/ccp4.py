@@ -4,10 +4,10 @@ The task force ran ``Privateer -pdbin <id>.pdb -mtzin <id>.mtz`` in
 ``validation/privateer`` of every entry with reflection data
 (``utils/validate_pipline/run_privateer.sh``). ``ccp4_privateer`` runs
 
-    privateer -pdbin {model} -mtzin {mtz} > privateer.log
+    privateer -pdbin {cif_path} -mtzin {mtz_path} > privateer.log
 
 in ``validation/licensed/ccp4/privateer/`` for entries with reflection data
-and at least one sugar in the model, and reads the counts of Privateer's
+(``no_input: needs mtz_path`` without) and at least one sugar in the model, and reads the counts of Privateer's
 summary (wrong anomer, wrong configuration, unphysical puckering amplitude,
 higher-energy ring conformations). No original Privateer output was kept to
 check the parser against; it follows the summary Privateer prints.
@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import MappingProxyType
 
-from tfvp.validate.base import Entry, Metric
+from tfvp.validate.base import Metric, NotApplicable
 from tfvp.validate.licensed.base import LicensedStep
 
 #: Residue names of common sugars (enough to tell whether a model has glycans).
@@ -63,20 +64,22 @@ class Ccp4PrivateerStep(LicensedStep):
     package = "ccp4"
     folder = "privateer"
     output_name = "privateer.log"
-    commands = ("privateer -pdbin {model} -mtzin {mtz} > privateer.log",)
+    commands = ("privateer -pdbin {cif_path} -mtzin {mtz_path} > privateer.log",)
     metrics = {
         "issues": Metric("Sugars with an issue (Privateer)", better="lower"),
         "higher_energy_conformations": Metric("Sugars in higher-energy conformations", better="lower"),
     }
 
-    def check_input(self, entry: Entry):
-        if not entry.files.get("mtz"):
-            return "no_input: no .mtz file found (Privateer ran with reflection data in the original)"
-        return None if has_sugars(Path(entry.model_path)) else "not_applicable: no sugars in the model"
+    #: The model the sugars are looked for in (also when a custom command names another file).
+    inputs = MappingProxyType({"cif_path": True})
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
+    def check(self, inputs: dict) -> None:
+        if not has_sugars(Path(inputs["cif_path"])):
+            raise NotApplicable("no sugars in the model")
+
+    def read(self, out_dir: Path, entry_id: str) -> dict:
         log = self.expect(out_dir, "privateer.log")
-        return {"log": entry.rel(log), **parse_privateer(log.read_text(errors="replace"))}
+        return {"log": log, **parse_privateer(log.read_text(errors="replace"))}
 
 
 CCP4_STEPS = {Ccp4PrivateerStep.name: Ccp4PrivateerStep}

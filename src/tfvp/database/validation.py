@@ -184,7 +184,7 @@ class ValidationMixin:
                     for template in cls.templates(tool):
                         render(template, _Placeholders())
                 except ValueError as exc:
-                    problem = str(exc).replace("which this entry has no file for", "which is not a placeholder")
+                    problem = str(exc).replace("which has no value here", "which is not a placeholder")
             if cls in licensed.values() and not problem:
                 details = "; ".join(cls.templates(tool))  # the commands that will run
             else:
@@ -450,8 +450,10 @@ class _Placeholders(dict):
     """Every known placeholder, to check a command without an entry."""
 
     def __init__(self):
-        super().__init__(model="model.pdb", pdb="model.pdb", cif="model.cif", mtz="data.mtz", map="map.mrc", id="1abc",
-                         resolution="3.0", contour="0.1", fasta="sequences.fasta")
+        super().__init__(cif_path="model.cif", pdb_path="model.pdb", mtz_path="data.mtz", sf_cif_path="data-sf.cif",
+                         em_map_path="map.mrc", em_header_path="emd-1.xml", entry_id="1abc", id="1abc",
+                         method="X-RAY DIFFRACTION", entry_dir="1abc", out_dir="out", resolution="3.0",
+                         contour="0.1", fasta="sequences.fasta")
 
 
 def _check_table(rows: list[dict]):

@@ -9,7 +9,8 @@ of CCP-EM 2 (the CCP-EM pipeliner), from the command line:
     pipeliner --run_job job.star
 
 in ``validation/licensed/ccpem/``, after writing ``job.star`` with the model,
-the primary map, the resolution and the contour level (the EMDB recommended
+the primary map, the resolution (from the model, else the EMDB header,
+else the ``resolution`` option) and the contour level (the EMDB recommended
 level, else 1.5 sigma above the background peak, as in the open-source
 ``em_map_fit``), with MolProbity, FSC, TEMPy global scores and SMOC switched
 on. It reads ``global_report.txt`` (from wherever the job wrote it), in the
@@ -22,11 +23,17 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import MappingProxyType
 
-from tfvp.validate.base import Entry, Metric
-from tfvp.validate.fit.em_map_fit import EMMapFitStep, sigma_contour
-from tfvp.validate.data.haruspex import find_map
-from tfvp.validate.licensed.base import LicensedStep, original_layout
+from tfvp.fetch import EM_METHOD
+from tfvp.validate.base import Metric, NoInput, NotApplicable, is_em
+from tfvp.validate.fit.em_map_fit import (
+    EMMapFitStep,
+    contour_for,
+    emdb_header,
+    resolution_for,
+)
+from tfvp.validate.licensed.base import LicensedStep
 
 #: ``global_report.txt`` names (both formats, lower case) and the step's metric names.
 _GLOBAL_FIELDS = {
@@ -84,13 +91,22 @@ def _star_value(value: str) -> str:
 
 
 class CcpemEmMapFitStep(LicensedStep):
-    """CCP-EM's atomic model validation: FSCavg, TEMPy scores and MolProbity for a cryo-EM entry (CCP-EM)."""
+    """CCP-EM's atomic model validation: FSCavg, TEMPy scores and MolProbity for a cryo-EM entry (CCP-EM).
+
+    Reads ``cif_path`` (the model), ``em_map_path`` (the primary map) and,
+    if there is one, ``em_header_path`` (the EMDB header: resolution and
+    recommended contour level). Options: ``resolution`` (Å), used when
+    neither the model nor the header has one.
+    """
 
     name = "ccpem_em_map_fit"
-    file_types = ("cif", "pdb", "em_map")  # the commands name no files: prepare_run writes job.star
+    applies_to = (EM_METHOD,)
     package = "ccpem"
     original_dir = "ccpem-validation"
     commands = ("pipeliner --new_project", "pipeliner --run_job job.star")
+    # The commands name no files: prepare_run writes job.star with these.
+    inputs = MappingProxyType({"cif_path": True, "em_map_path": False, "em_header_path": False})
+    provides = ("resolution", "contour")
     fresh = True  # a pipeliner project folder cannot be started twice
     metrics = {
         "fsc_avg": EMMapFitStep.metrics["fsc_avg"],
@@ -102,35 +118,32 @@ class CcpemEmMapFitStep(LicensedStep):
         "cablam_outliers_percent": Metric("CaBLAM outliers", better="lower", unit="%"),
     }
 
-    def check_input(self, entry: Entry):
-        if not entry.is_em:
-            return f"not_applicable: exp_method is {entry.exp_method!r}"
-        return None if find_map(entry.path) else "no_input: no .mrc/.map/.ccp4 file found"
+    def check(self, inputs: dict) -> None:
+        if not is_em(inputs.get("method")):
+            raise NotApplicable(f"exp_method is {inputs.get('method')!r}")
+        if inputs.get("em_map_path") is None:
+            raise NoInput("no .mrc/.map/.ccp4 file found")
 
-    def prepare_run(self, entry: Entry, out_dir: Path, values: dict) -> None:
-        helper = EMMapFitStep(**{k: v for k, v in self.options.items() if k == "resolution"})
-        model, map_path = Path(entry.model_path).resolve(), Path(find_map(entry.path)).resolve()
-        resolution, _ = helper._resolution_for(entry, model, map_path)
-        contour = helper._recommended_contour(entry.path, map_path)
-        if contour is None:
-            contour = round(sigma_contour(map_path), 3)
+    def prepare_run(self, inputs: dict, values: dict, out_dir: Path) -> None:
+        model, map_path = Path(inputs["cif_path"]).resolve(), Path(inputs["em_map_path"]).resolve()
+        header = emdb_header(map_path, inputs.get("em_header_path"))
+        resolution, _ = resolution_for(model, header, self.options.get("resolution"))
+        contour, _ = contour_for(map_path, header)
         values.update(resolution=str(resolution), contour=str(contour))
         (out_dir / "job.star").write_text(jobstar({
             "input_model": str(model), "input_map": str(map_path), "resolution": str(resolution),
             "run_molprobity": "Yes", "run_fsc": "Yes", "run_glob": "Yes", "run_smoc": "Yes",
             "input_contour": "Yes", "contourlevel": str(contour)}))
 
-    def existing_output(self, entry: Entry) -> Path | None:
-        places = [self.output_dir(entry)]
-        if original_layout(entry):
-            places.append(entry.validation_dir / self.original_dir)
-        return next((place for place in places if place.is_dir() and any(place.rglob("global_report.txt"))), None)
+    def existing_output(self, entry_dir: Path, entry_id: str) -> Path | None:
+        return next((place for place in self._places(entry_dir)
+                     if place.is_dir() and any(place.rglob("global_report.txt"))), None)
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
+    def read(self, out_dir: Path, entry_id: str) -> dict:
         reports = sorted(out_dir.rglob("global_report.txt"), key=lambda p: p.stat().st_mtime)
         if not reports:
             raise RuntimeError(f"global_report.txt was not written in {out_dir}; a custom command must write it")
-        return {"report": entry.rel(reports[-1]), **parse_ccpem_global_report(reports[-1].read_text(errors="replace"))}
+        return {"report": reports[-1], **parse_ccpem_global_report(reports[-1].read_text(errors="replace"))}
 
 
 CCPEM_STEPS = {CcpemEmMapFitStep.name: CcpemEmMapFitStep}

@@ -15,16 +15,21 @@ is missing it is skipped (with the reason), and if the program fails the
 entry's result is an error.
 
 **Commands.** Each licensed step has default command lines, those of the
-original pipeline (e.g. ``phenix.clashscore {model} > clashscore.txt``).
+original pipeline (e.g. ``phenix.clashscore {cif_path} > clashscore.txt``).
 Programs change between versions, so a command can be replaced per step:
-``Tool(path, commands={"phenix_clashscore": "phenix.clashscore {model} keep_hydrogens=False > clashscore.txt"})``.
+``Tool(path, commands={"phenix_clashscore": "phenix.clashscore {cif_path} keep_hydrogens=False > clashscore.txt"})``.
 A command is split like a shell line but run without a shell; ``> name`` at
 the end writes the program's output to ``name``; the program is looked up in
-the tool's folder. Placeholders: ``{model}`` (the model file, ``.pdb`` if
-there is one, else ``.cif``), ``{pdb}``, ``{cif}``, ``{mtz}``, ``{map}``,
-``{id}`` (the PDB ID); ``{resolution}`` and ``{contour}`` for CCP-EM,
-``{fasta}`` for NetNGlyc. Commands run in the step's output folder,
-``validation/licensed/<package>/...``.
+the tool's folder. Placeholders have the names of step parameters (see
+``tfvp.validate.runner``): a file ``{<kind>_path}`` (``{cif_path}``,
+``{pdb_path}``, ``{mtz_path}``, ``{sf_cif_path}``, ``{em_map_path}``,
+``{em_header_path}``, or a file type of your own), ``{entry_id}``,
+``{entry_dir}``, ``{out_dir}``, ``{method}`` or an entry-level attribute's
+name; and ``{id}`` (the PDB ID), ``{resolution}`` and ``{contour}`` for
+CCP-EM, ``{fasta}`` for NetNGlyc. The placeholders a step's commands use are
+what it reads: an entry without such a file is ``no_input: needs
+<kind>_path``, and ``update`` downloads the file kinds the commands name.
+Commands run in the step's output folder, ``validation/licensed/<package>/...``.
 
 **Versions.** A tool's version is read from the program when the database is
 defined or opened (or given as ``Tool(path, version=...)`` where it cannot be
@@ -160,12 +165,43 @@ def tool_environment(tool: Tool) -> dict[str, str]:
     return env
 
 
+#: Placeholders of earlier versions, and the parameter names that replaced them.
+RENAMED_PLACEHOLDERS: Mapping[str, str] = MappingProxyType({
+    "model": "{cif_path} or {pdb_path}", "pdb": "{pdb_path}", "cif": "{cif_path}", "mtz": "{mtz_path}",
+    "map": "{em_map_path}"})
+
+
+def placeholders(template: str) -> list[str]:
+    """The placeholder names a command template uses, in order: ``"x {cif_path} {id}"`` → ``["cif_path", "id"]``.
+
+    Raises:
+        ValueError: For a placeholder of earlier versions (``{model}``, ``{pdb}``, ...),
+            naming the one that replaced it, or a template that is not valid.
+    """
+    import string
+
+    names = []
+    try:
+        fields = [field for _, field, _, _ in string.Formatter().parse(template) if field is not None]
+    except ValueError as exc:
+        raise ValueError(f"The command {template!r} is not a valid template: {exc}") from None
+    for field_name in fields:
+        name = re.split(r"[.\[]", field_name, maxsplit=1)[0]
+        if not name:
+            raise ValueError(f"The command {template!r} has an empty placeholder {{}}")
+        if name in RENAMED_PLACEHOLDERS:
+            raise ValueError(f"The command {template!r} uses {{{name}}}, which is now {RENAMED_PLACEHOLDERS[name]}")
+        if name not in names:
+            names.append(name)
+    return names
+
+
 def render(template: str, values: Mapping[str, object]) -> tuple[list[str], str | None]:
     """Split a command template and fill in its placeholders.
 
     Args:
-        template: E.g. ``"phenix.clashscore {model} > clashscore.txt"``.
-        values: Placeholder values (paths, the PDB ID).
+        template: E.g. ``"phenix.clashscore {cif_path} > clashscore.txt"``.
+        values: Placeholder values (paths as strings, the PDB ID).
 
     Returns:
         ``(arguments, output file or None)``; the output file is the name
@@ -184,8 +220,8 @@ def render(template: str, values: Mapping[str, object]) -> tuple[list[str], str 
         try:
             arguments.append(token.format_map(values))
         except KeyError as exc:
-            raise ValueError(f"The command {template!r} uses {{{exc.args[0]}}}, which this entry has no file "
-                             f"for (placeholders: {', '.join(sorted(values))})") from None
+            raise ValueError(f"The command {template!r} uses {{{exc.args[0]}}}, which has no value here "
+                             f"(placeholders: {', '.join(sorted(values))})") from None
     return (arguments[:-1], arguments[-1]) if output else (arguments, None)
 
 

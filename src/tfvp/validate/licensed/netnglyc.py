@@ -41,6 +41,7 @@ class NetNGlycStep(LicensedStep):
     name = "netnglyc"
     package = "netnglyc"
     commands = ("netNglyc {fasta} > netnglyc.out",)
+    provides = ("fasta",)  # filled by predict, which runs it (not run per entry)
     per_protein = True
 
 

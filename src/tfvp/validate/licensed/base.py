@@ -5,16 +5,33 @@ into ``validation/licensed/<package>/``, runs the commands of the database's
 ``tools`` (see ``tfvp.tools``) and never falls back to an open-source
 program. Its result records the program, its version and the commands as
 run, and the README labels its numbers with them.
+
+Its inputs are the placeholders of its commands: ``phenix.molprobity
+{cif_path}`` makes ``cif_path`` a required parameter, so an entry without
+that file is ``no_input: needs cif_path`` and ``update`` downloads ``cif``
+files for it. ``parameters()`` therefore depends on the step's tool (whose
+commands may replace the defaults), and ``run`` takes ``**inputs``::
+
+    step = PhenixMolprobityStep(tool=Tool("/Applications/phenix-1.21.2-5419"))
+    step.run(entry_id="5rvt", cif_path=Path("5rvt.cif"), entry_dir=Path("."), out_dir=Path("out"))
 """
 
 from __future__ import annotations
 
+import inspect
+import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 
-from tfvp.tools import PACKAGES, Tool, run
-from tfvp.validate.base import SUMMARY_NAME, Entry, ValidationStep
-from tfvp.validate.data.haruspex import find_map
+from tfvp.tools import PACKAGES, Tool, placeholders, run
+from tfvp.validate.base import SUMMARY_NAME, ValidationStep, relative
+
+_KEYWORD = inspect.Parameter.KEYWORD_ONLY
+
+#: Parameters every licensed step takes (``method`` optional: ``None`` when unknown).
+COMMON_INPUTS = ("entry_id", "method", "entry_dir", "out_dir")
 
 
 class LicensedStep(ValidationStep):
@@ -23,7 +40,11 @@ class LicensedStep(ValidationStep):
     Subclasses set ``name`` (starting with ``package``), ``package``,
     ``commands`` (the default command templates, run in order), ``folder``
     (below ``validation/licensed/<package>/``) and ``read`` (the numbers
-    from the program's output files).
+    from the program's output files). Optionally ``inputs`` (parameters that
+    ``check`` or ``prepare_run`` read besides the commands' placeholders),
+    ``provides`` (placeholders ``prepare_run`` fills), ``check`` (raise
+    ``NotApplicable``/``NoInput``) and ``prepare_run`` (input files the
+    commands need).
 
     Args:
         tool: The package's installation, from the database's ``tools``.
@@ -38,6 +59,10 @@ class LicensedStep(ValidationStep):
     fresh = False
     #: Not run per entry by ``validate``/``update``, but by ``write_protein_folders`` per protein folder (NetNGlyc).
     per_protein = False
+    #: Parameters read by ``check``/``prepare_run`` besides the placeholders: ``{name: required}``.
+    inputs: Mapping[str, bool] = MappingProxyType({})
+    #: Placeholders ``prepare_run`` fills (not parameters); ``{id}`` is always filled.
+    provides: tuple[str, ...] = ()
 
     def __init__(self, *, tool: Tool | None = None, **options):
         super().__init__(**options)
@@ -48,17 +73,6 @@ class LicensedStep(ValidationStep):
         """The program for people, e.g. ``"Phenix 1.21.2-5419"``."""
         name = PACKAGES[cls.package].label
         return f"{name} {tool.version}" if tool and tool.version else name
-
-    @classmethod
-    def needed_file_types(cls, tool: Tool | None = None) -> tuple[str, ...]:
-        """The file types the commands' placeholders name (``{model}``: both model formats)."""
-        text = " ".join(cls.templates(tool))
-        found = []
-        for placeholder, types in (("{model}", ("cif", "pdb")), ("{pdb}", ("pdb",)), ("{cif}", ("cif",)),
-                                   ("{mtz}", ("mtz",)), ("{map}", ("em_map",))):
-            if placeholder in text:
-                found += [t for t in types if t not in found]
-        return tuple(found) or cls.file_types
 
     @classmethod
     def templates(cls, tool: Tool | None) -> list[str]:
@@ -74,66 +88,99 @@ class LicensedStep(ValidationStep):
         return {"program": PACKAGES[cls.package].label, "version": tool.version if tool else None,
                 "commands": cls.templates(tool)}
 
-    #: The file ``read`` needs (``{id}``: the entry ID), to find existing output.
-    output_name: str = ""
-    #: Where the task force's repository kept this output, relative to ``validation/`` (``None``: nowhere).
-    original_dir: str | None = None
+    def parameters(self) -> dict[str, inspect.Parameter]:
+        """The inputs the step reads: ``entry_id``, ``method`` (optional), ``entry_dir``, ``out_dir``,
+        ``inputs`` and the placeholders of its tool's commands (required).
 
-    def existing_output(self, entry: Entry) -> Path | None:
-        if not self.output_name:
-            return None
-        name = self.output_name.format(id=entry.pdb_id)
-        places = [self.output_dir(entry)]
-        if self.original_dir is not None and original_layout(entry):
-            places.append(entry.validation_dir / self.original_dir if self.original_dir else entry.validation_dir)
-        return next((place for place in places if (place / name).is_file()), None)
+        Raises:
+            ValueError: For a command with a placeholder of earlier versions (``{model}``, ...).
+        """
+        found = {name: inspect.Parameter(name, _KEYWORD, default=None if name == "method" else inspect.Parameter.empty)
+                 for name in COMMON_INPUTS}
+        for name, required in self.inputs.items():
+            found[name] = inspect.Parameter(name, _KEYWORD, default=inspect.Parameter.empty if required else None)
+        for template in self.templates(self.tool):
+            for name in placeholders(template):
+                if name != "id" and name not in self.provides:
+                    found[name] = inspect.Parameter(name, _KEYWORD)
+        return found
 
-    def recover(self, entry: Entry, out_dir: Path) -> dict:
-        return {**self.read(entry, out_dir), "directory": entry.rel(out_dir),
-                "provenance": {"recovered": entry.rel(out_dir)}}
-
-    def output_dir(self, entry: Entry) -> Path:
-        directory = entry.validation_dir / "licensed" / self.package
+    def output_dir(self, entry_dir: Path) -> Path:
+        directory = Path(entry_dir) / "validation" / "licensed" / self.package
         return directory / self.folder if self.folder else directory
 
-    def placeholders(self, entry: Entry) -> dict[str, str]:
-        """Values for the command templates; only the files the entry has."""
-        values = {"id": entry.pdb_id}
-        model = entry.files.get("pdb") or entry.files.get("cif")
-        for key, path in (("model", model), ("pdb", entry.files.get("pdb")), ("cif", entry.files.get("cif")),
-                          ("mtz", entry.files.get("mtz")), ("map", find_map(entry.path))):
-            if path:
-                values[key] = str(Path(path).resolve())
-        return values
+    def run(self, **inputs) -> dict:
+        """Run the step's commands in ``out_dir`` and read their output.
 
-    def execute(self, entry: Entry) -> dict:
+        Args:
+            **inputs: The values of ``parameters()``.
+
+        Returns:
+            ``read``'s findings, ``directory`` (``out_dir``) and ``provenance``
+            (program, version, command templates and the commands as run).
+
+        Raises:
+            NotApplicable, NoInput: From ``check``.
+            RuntimeError: Without the tool, if a program fails or an output is missing.
+        """
         if self.tool is None:
             raise RuntimeError(f"{self.name} needs the {PACKAGES[self.package].label} tool of the database")
-        out_dir = self.output_dir(entry)
+        self.check(inputs)
+        out_dir = Path(inputs["out_dir"])
         if self.fresh:
             shutil.rmtree(out_dir, ignore_errors=True)
         out_dir.mkdir(parents=True, exist_ok=True)
-        values = self.placeholders(entry)
-        self.prepare_run(entry, out_dir, values)
+        values = placeholder_values(inputs)
+        self.prepare_run(inputs, values, out_dir)
         ran = [run(self.tool, template, values, out_dir, self.options.get("timeout", 3600))
                for template in self.templates(self.tool)]
-        result = self.read(entry, out_dir)
+        result = self.read(out_dir, inputs["entry_id"])
+        result["directory"] = out_dir
         result["provenance"] = {**self.provenance(self.tool), "run": [" ".join(command) for command in ran]}
         return result
 
-    def prepare_run(self, entry: Entry, out_dir: Path, values: dict) -> None:
-        """Write input files the commands need and add placeholders to ``values``; nothing by default."""
+    def check(self, inputs: dict) -> None:
+        """Raise ``NotApplicable`` or ``NoInput`` if the step does not run on these inputs; nothing by default."""
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
-        """The step's findings from the program's output files in ``out_dir``.
+    def prepare_run(self, inputs: dict, values: dict, out_dir: Path) -> None:
+        """Write input files the commands need into ``out_dir`` and add ``provides`` placeholders to ``values``.
+
+        Args:
+            inputs: ``run``'s inputs.
+            values: The placeholder values (strings), changed in place.
+            out_dir: The output folder (exists).
+        """
+
+    def read(self, out_dir: Path, entry_id: str) -> dict:
+        """The step's findings from the program's output files in ``out_dir`` (paths as ``Path``).
 
         Raises:
             RuntimeError: If an expected output is missing (a custom command must write it).
         """
         return {}
 
-    def summarize(self, entry: Entry, result: dict) -> dict:
-        return {**result, "directory": entry.rel(self.output_dir(entry))}
+    #: The file ``read`` needs (``{id}``: the entry ID), to find existing output.
+    output_name: str = ""
+    #: Where the task force's repository kept this output, relative to ``validation/`` (``None``: nowhere).
+    original_dir: str | None = None
+
+    def existing_output(self, entry_dir: Path, entry_id: str) -> Path | None:
+        if not self.output_name:
+            return None
+        name = self.output_name.format(id=entry_id)
+        return next((place for place in self._places(entry_dir) if (place / name).is_file()), None)
+
+    def _places(self, entry_dir: Path) -> list[Path]:
+        """Where output may be: the step's folder, and the original one in an original layout."""
+        places = [self.output_dir(entry_dir)]
+        if self.original_dir is not None and original_layout(entry_dir):
+            validation = Path(entry_dir) / "validation"
+            places.append(validation / self.original_dir if self.original_dir else validation)
+        return places
+
+    def recover(self, out_dir: Path, entry_dir: Path, entry_id: str) -> dict:
+        return relative({**self.read(out_dir, entry_id), "directory": out_dir,
+                         "provenance": {"recovered": out_dir}}, entry_dir)
 
     @staticmethod
     def expect(out_dir: Path, name: str) -> Path:
@@ -144,7 +191,20 @@ class LicensedStep(ValidationStep):
         return path
 
 
-def original_layout(entry: Entry) -> bool:
+def placeholder_values(inputs: Mapping[str, object]) -> dict[str, str]:
+    """Placeholder values from a step's inputs: paths absolute, ``{id}`` the entry ID; lists, dicts and ``None`` left out."""
+    values = {}
+    for name, value in inputs.items():
+        if isinstance(value, os.PathLike):
+            values[name] = str(Path(value).resolve())
+        elif isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            values[name] = str(value)
+    if "entry_id" in values:
+        values["id"] = values["entry_id"]
+    return values
+
+
+def original_layout(entry_dir: Path) -> bool:
     """Whether an entry's ``validation/`` folder may be the task force's original one.
 
     The original repository kept the programs' output there without a
@@ -152,4 +212,4 @@ def original_layout(entry: Entry) -> bool:
     steps use some of the same places (``validation/molprobity/cablam.out``),
     so where it exists, output found there is not a licensed program's.
     """
-    return not (entry.validation_dir / SUMMARY_NAME).is_file()
+    return not (Path(entry_dir) / "validation" / SUMMARY_NAME).is_file()
