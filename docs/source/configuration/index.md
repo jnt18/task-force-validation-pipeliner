@@ -15,10 +15,36 @@ Attributes and file types are part of a database's definition: they are
 stored in its file and come back with `tfvp.Database.open`. Validation
 steps are chosen for each run (`db.validate(steps=[...])`).
 
-The three fit together through names. An attribute's name is a column of
-the `entry` or `entity` table and a field of a file type's URL template; a
-file type's name is the `kind` in the `file` table and the parameter
-`<kind>_path` through which a step receives the file.
+## How the stages fit together
+
+The three stages pass data through the database and the entry folders,
+and find it by name:
+
+1. **Search** stores a row per entry in the `entry` table and a row per
+   matched entity in the `entity` table. Each attribute is a column: of
+   `entity` (entity-level, the default) or `entry` (`level = "entry"`).
+   `db.entries()` shows the entry table, with entity-level attributes as
+   lists.
+2. **Download** gives each file type the entry's row. A field of a
+   `UrlFile` template, such as `{id}` or `{kind}`, is a column of that
+   row. The files go into the entry folder, and the `file` table records
+   them under the file type's name, their `kind`.
+3. **Validate** fills the parameters of each step's `run` by name: a
+   fixed input (`entry_id`, `out_dir`, ...), another step's result,
+   `<kind>_path` for a file the file type `kind` finds in the entry
+   folder, or any column of `db.entries()`, your attributes included.
+
+So adding an attribute `kind` makes `{kind}` usable in folder names and
+URLs and `kind` usable as a step parameter, and adding a file type
+`assembly` makes `assembly_path` a step parameter that `update` downloads
+for. A name that could mean two things (an attribute named like a step)
+is warned about when validation starts.
+
+The code of each stage: `tfvp.database.search` (search and attributes),
+`tfvp.filetypes` and `tfvp.database.files` (file types and downloads),
+`tfvp.validate.runner` (how steps are called) and `tfvp.validate.base`
+(what a step is). [Internals](../api/internals.md) explains the rest of
+the code.
 
 ```{toctree}
 :maxdepth: 1
