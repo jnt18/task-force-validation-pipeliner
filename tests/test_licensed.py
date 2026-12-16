@@ -29,11 +29,11 @@ import os
 import sys
 from pathlib import Path
 
-import polars as pl
 import pytest
-from fakes import FILES, PLAIN
+from fakes import FILES, PLAIN, row
 
 from tfvp import Database, SettingsChanged, Tool
+from tfvp.frames import records
 from tfvp.validate.licensed.phenix import (
     parse_cablam,
     parse_clashscore,
@@ -146,7 +146,7 @@ def test_phenix_steps_run_the_tool_and_record_what_made_their_numbers(phenix_db)
     assert molprobity["clashscore"] == 1.89 and molprobity["provenance"]["version"] == "1.19.2-4158"
     assert molprobity["provenance"]["run"] == [f"phenix.molprobity {(root / 'q/5rvt/5rvt.pdb').resolve()}"]
     metrics = db.metrics(["phenix_molprobity.clashscore", "phenix_cablam.outliers_percent", "phenix_xtriage.d_min"])
-    assert metrics.row(0)[1:] == (1.89, 0.6, pytest.approx(1.26001))
+    assert row(metrics)[1:] == (1.89, 0.6, pytest.approx(1.26001))
     assert db.validate(**STEPS_RUN)["validated"] == 0  # done, nothing to redo
 
 
@@ -164,7 +164,7 @@ def test_licensed_steps_never_fall_back_to_open_source(setup, tmp_path, capsys):
     db.validate(steps=["phenix_molprobity"], readme=False)
     assert "never replaced by the open-source step" in capsys.readouterr().out
     assert db.store.validations("5rvt") == {}
-    status = db.status(["phenix_molprobity"]).row(0, named=True)
+    status = row(db.status(["phenix_molprobity"]), named=True)
     assert status["to_do"] == 1 and "no path for" in status["missing"]
 
     broken = fake_phenix(tmp_path / "broken", fail=("phenix.molprobity",))
@@ -264,7 +264,7 @@ def test_readme_labels_licensed_results_with_program_and_commands(phenix_db):
 
 def _by_check(report) -> dict:
     """``check_tools`` rows by ``(step, check)``."""
-    return {(row["step"], row["check"]): row for row in report.iter_rows(named=True)}
+    return {(row["step"], row["check"]): row for row in records(report)}
 
 
 def test_check_tools_runs_each_step_once_without_storing_anything(phenix_db):
@@ -311,7 +311,7 @@ def test_check_tools_names_what_is_wrong(phenix_db, tmp_path):
     db.tools["phenix"] = Tool(str(tmp_path / "nowhere"), "1.19.2-4158")
     report = db.check_tools(PHENIX)
     assert "does not exist" in _by_check(report)[("phenix_molprobity", "requirements")]["details"]
-    assert report.filter(report["check"] == "run")["ok"].null_count() == len(PHENIX)
+    assert report.loc[report["check"] == "run", "ok"].isna().sum() == len(PHENIX)
 
 
 def test_check_tools_covers_open_source_steps_and_unconfigured_packages(setup):
@@ -417,7 +417,8 @@ def test_ccpem_step_writes_a_job_and_reads_its_report(setup, tmp_path, monkeypat
     assert "_rlnJobTypeLabel pipeliner.atomic_model_validation" in job and "resolution 3.5" in job
     assert f"input_map {(root / 'q/6vsb/emd_1234.map').resolve()}" in job and "contourlevel 0.1" in job
     assert db.store.validations("5rvt")["ccpem_em_map_fit"]["status"].startswith("not_applicable")
-    assert db.metrics(["ccpem_em_map_fit.fsc_avg"]).filter(pl.col("id") == "6vsb").row(0)[1] == 0.4248
+    table = db.metrics(["ccpem_em_map_fit.fsc_avg"])
+    assert table.loc[table["id"] == "6vsb", "ccpem_em_map_fit.fsc_avg"].item() == 0.4248
 
 
 def test_privateer_runs_on_entries_with_data_and_sugars(setup, tmp_path):

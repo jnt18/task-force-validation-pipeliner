@@ -16,8 +16,9 @@ Failures guarded against:
 """
 
 
+import pandas as pd
 import pytest
-from fakes import MUTANT, REFERENCE, database, fasta_match
+from fakes import MUTANT, REFERENCE, database, fasta_match, row
 
 from tfvp.validate.comparisons import rmsd as rmsd_module
 
@@ -41,7 +42,7 @@ def test_sequence_step_finds_mutations_and_unmodelled_residues(setup, tmp_path, 
     assert entity["unmodelled"] == {"A": "1-2, 18-20", "B": ""}
     assert result["unmodelled"] == pytest.approx(100 * 5 / 40)
     metrics = db.metrics(["sequence.identity", "sequence.mutations", "sequence.unmodelled"])
-    assert metrics.row(0) == ("1abc", 95.0, 1.0, 12.5)
+    assert row(metrics) == ("1abc", 95.0, 1.0, 12.5)
     report = (root / "q/1abc/validation/sequence_alignment.txt").read_text()
     assert "Mutations (reference numbering): F5Y" in report and "Unmodelled: 1-2, 18-20 (5 of 20 residues)" in report
     Readme(STEPS, check_links=False).write(db, db._entries(["1abc"])[0])
@@ -96,13 +97,13 @@ def test_rmsd_compares_within_the_folder_once_and_draws_a_heatmap(setup, monkeyp
     db.validate(**run)
 
     pairs = db.rmsd("q/Spike")
-    assert pairs.height == 3 and set(pairs["entry_1"]) | set(pairs["entry_2"]) == {"1abc", "2abc", "3abc"}
-    same = pairs.filter(entry_1="1abc", entry_2="2abc")
+    assert len(pairs) == 3 and set(pairs["entry_1"]) | set(pairs["entry_2"]) == {"1abc", "2abc", "3abc"}
+    same = pairs[(pairs["entry_1"] == "1abc") & (pairs["entry_2"] == "2abc")]
     assert same["rmsd"].item() == 0.0 and same["aligned_atoms"].item() == 20
-    assert 0 < pairs.filter(entry_1="1abc", entry_2="3abc")["rmsd"].item() < 1
-    metrics = db.metrics(["compared", "rmsd_min", "rmsd_median"]).sort("id")
+    assert 0 < pairs[(pairs["entry_1"] == "1abc") & (pairs["entry_2"] == "3abc")]["rmsd"].item() < 1
+    metrics = db.metrics(["compared", "rmsd_min", "rmsd_median"]).sort_values("id", ignore_index=True)
     assert metrics["compared"].to_list() == [2.0, 2.0, 2.0, 0.0]  # updated after the run, not as validated
-    assert metrics["rmsd_min"].to_list()[:2] == [0.0, 0.0] and metrics["rmsd_min"][3] is None
+    assert metrics["rmsd_min"].to_list()[:2] == [0.0, 0.0] and pd.isna(metrics["rmsd_min"][3])
     csv = (root / "q/Spike/1abc/validation/rmsd.csv").read_text().splitlines()
     assert csv[0] == "entry,chain,other_entry,other_chain,rmsd,aligned_atoms" and csv[1].startswith("1abc,A,2abc,A,0.0")
     assert len(csv) == 3
@@ -117,12 +118,14 @@ def test_rmsd_compares_within_the_folder_once_and_draws_a_heatmap(setup, monkeyp
 
     # One folder up, other proteins are in reach, but only chains of the same protein are compared...
     db.validate(step_options={"rmsd": {"depth": 1}}, force=True, **run)
-    assert db.rmsd("q").height == 6 and db.rmsd("q").filter(entry_2="4xyz")["rmsd"].null_count() == 3
+    pairs = db.rmsd("q")
+    assert len(pairs) == 6 and pairs.loc[pairs["entry_2"] == "4xyz", "rmsd"].isna().sum() == 3
     assert (root / "q/heatmap.png").is_file()
     # ... unless the match attribute is switched off, which recomputes the pairs.
     db.validate(step_options={"rmsd": {"depth": 1, "match": ""}}, force=True, **run)
-    assert db.rmsd("q").filter(entry_2="4xyz")["rmsd"].null_count() == 0
-    assert db.metrics(["compared"]).sort("id")["compared"].to_list() == [3.0, 3.0, 3.0, 3.0]
+    pairs = db.rmsd("q")
+    assert pairs.loc[pairs["entry_2"] == "4xyz", "rmsd"].isna().sum() == 0
+    assert db.metrics(["compared"]).sort_values("id")["compared"].to_list() == [3.0, 3.0, 3.0, 3.0]
     db.close()
 
 
@@ -136,7 +139,7 @@ def test_rmsd_needs_the_other_models_on_disk(setup):  # noqa: F811
     (root / "q/Spike/2abc/2abc.cif").unlink()
     db.validate(steps=["rmsd"], entries=["1abc"], readme=False)
     assert db.store.validations("1abc")["rmsd"]["result"]["unavailable"] == 1
-    assert db.rmsd().height == 0
+    assert db.rmsd().empty
     db.close()
 
 

@@ -68,7 +68,7 @@ publish results found with `tfvp`. Its documentation is at
 <https://rcsbapi.readthedocs.io/en/latest/>.
 
 Searching, downloading and the database also use aiohttp (Apache 2.0 and
-MIT), polars (MIT), requests (Apache 2.0) and tqdm (MPL 2.0 and MIT); building the documentation uses Sphinx and its extensions (BSD and
+MIT), pandas (BSD 3-Clause), requests (Apache 2.0) and tqdm (MPL 2.0 and MIT); building the documentation uses Sphinx and its extensions (BSD and
 MIT licences).
 
 ## Data

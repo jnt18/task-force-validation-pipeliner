@@ -30,6 +30,7 @@ from fakes import (
     _d,
     database,
     make_entry,
+    rows,
     validated_database,
 )
 
@@ -51,12 +52,12 @@ def test_metrics_are_stored_and_tabulated(setup):
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     db.validate(steps=["fake", CustomStep], entries=["1abc"], readme=False)
     table = db.metrics()
-    assert table.columns == ["id", "custom.value", "deposited.resolution", "fake.half", "fake.value"]
-    assert table.rows() == [("1abc", 7.0, 2.0, 21.0, 42.0), ("2def", None, 2.0, None, None)]
-    assert db.metrics(["half", "fake.value"]).columns == ["id", "half", "fake.value"]
+    assert list(table.columns) == ["id", "custom.value", "deposited.resolution", "fake.half", "fake.value"]
+    assert rows(table) == [("1abc", 7.0, 2.0, 21.0, 42.0), ("2def", None, 2.0, None, None)]
+    assert list(db.metrics(["half", "fake.value"]).columns) == ["id", "half", "fake.value"]
     with pytest.raises(ValueError, match="ambiguous"):
         db.metrics(["value"])
-    assert db.metrics(["molprobity.r_free"])["molprobity.r_free"].to_list() == [None, None]  # no values yet
+    assert db.metrics(["molprobity.r_free"])["molprobity.r_free"].isna().all()  # no values yet
     with pytest.raises(ValueError, match="not a metric"):
         db.metrics(["r_fre"])
 
@@ -68,28 +69,26 @@ def test_attributes_are_columns_and_deposited_numbers_are_metrics(setup):
     not reproducing the database. Example: ``entity`` has the column
     ``protein``; the deposited R-free 0.24 is metric ``deposited.r_free``;
     ``Database(**db.config())`` opens without SettingsChanged."""
-    import polars as pl
-
     db, root = validated_database(setup)
     names = db.tables()
     assert names[:4] == ["meta", "query", "coverage", "entry"]
     assert {"validation", "metric", "cache"} <= set(names) and "entity_attribute" not in names
     entry = db.sql("SELECT * FROM entry ORDER BY id")
-    assert entry.columns[:3] == ["id", "title", "method"] and "resolution" not in entry.columns
+    assert list(entry.columns[:3]) == ["id", "title", "method"] and "resolution" not in entry.columns
     assert entry["title"].to_list() == ["t", "t"]  # fetched with every entry, not an attribute
     entity = db.sql("SELECT * FROM entity ORDER BY id")
-    assert entity.columns == ["id", "entry_id", "protein"]
+    assert list(entity.columns) == ["id", "entry_id", "protein"]
     metric = db.sql("SELECT * FROM metric WHERE step = 'deposited' AND entry_id = '1abc' ORDER BY name")
-    assert metric.select("name", "value").rows() == [("r_free", 0.24), ("r_work", 0.19), ("resolution", 2.0)]
-    assert db.metrics(["deposited.r_free"])["deposited.r_free"].to_list() == [0.24, None]
+    assert rows(metric[["name", "value"]]) == [("r_free", 0.24), ("r_work", 0.19), ("resolution", 2.0)]
+    assert rows(db.metrics(["deposited.r_free"])[["deposited.r_free"]]) == [(0.24,), (None,)]
 
     combined = db.sql("SELECT e.id, e.title, en.protein, m.value AS half FROM entry e "
                            "JOIN entity en ON en.entry_id = e.id "
                            "JOIN metric m ON m.entry_id = e.id AND m.step = 'fake' AND m.name = 'half' "
                            "WHERE e.method = ? ORDER BY e.id", ["X-RAY DIFFRACTION"])
-    assert combined.rows() == [("1abc", "t", "protein of 1abc", 21.0)]
+    assert rows(combined) == [("1abc", "t", "protein of 1abc", 21.0)]
     frame = db.entries()
-    assert frame.schema["title"] == pl.String and frame["protein"].to_list() == [["protein of 1abc"],
+    assert frame["title"].dtype == object and frame["protein"].to_list() == [["protein of 1abc"],
                                                                                  ["protein of 2def"]]
 
     config = db.config()
@@ -112,7 +111,7 @@ def test_website_table_matches_the_original(setup, tmp_path):
 
     db, _ = validated_database(setup)
     table = db.website(tmp_path / "stats.db", github="https://github.com/me/repo/tree/master/{path}")
-    assert table.columns == ["pdbid", "datapath", "github", "protein", "virus", "method", "hasRerefinement",
+    assert list(table.columns) == ["pdbid", "datapath", "github", "protein", "virus", "method", "hasRerefinement",
                              "resolution", "rmsd_median", "rwork", "rfree", "description"]
     connection = sqlite3.connect(tmp_path / "stats.db")
     connection.row_factory = sqlite3.Row
@@ -223,12 +222,12 @@ def test_weekly_reports_list_new_and_revised_entries_per_week(setup, tmp_path): 
     db.search(start="2026-01-10", end="2026-01-20")
 
     table = db.report("2026-01-01", "2026-01-20")
-    assert table.select("week", "entry", "change", "version").rows() == [
+    assert rows(table[["week", "entry", "change", "version"]]) == [
         (*_d("2026-01-07"), "1abc", "new", "1.1"), (*_d("2026-01-14"), "1abc", "revised", "1.1"),
         (*_d("2026-01-14"), "2abc", "new", "1.0"), (*_d("2026-01-14"), "3abc", "new", "1.0")]
     assert db.report(end="2026-01-20")["entry"].to_list() == ["1abc", "2abc", "3abc"]  # the latest week
     assert db.report(end="2026-01-13")["entry"].to_list() == ["1abc"]  # the week of 2026-01-07
-    assert db.report(end="2026-01-06").height == 0
+    assert db.report(end="2026-01-06").empty
 
     written = db.write_reports(tmp_path / "reports", "2026-01-01", "2026-01-20")
     assert [p.name for p in written] == ["2025-12-31_update_report.txt", "2026-01-07_update_report.txt",

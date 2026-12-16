@@ -30,6 +30,8 @@ import json
 import pytest
 from fakes import FILES, VALIDATE, FakeStep, Flaky, NeedsPdbStep, NeedsToolStep
 
+from tfvp.frames import records
+
 
 def test_update_can_search_first_and_download_later(setup):
     """A search assigns folders without downloading; a later run downloads without searching again.
@@ -205,7 +207,7 @@ def test_validation_runs_once_and_again_after_revision_or_new_step_version(setup
     FakeStep.version = 2
     db.validate(**VALIDATE)
     assert FakeStep.calls == ["1abc", "1abc", "1abc"]
-    assert db.status(["fake"]).row(0, named=True)["done"] == 1
+    assert db.status(["fake"])["done"][0] == 1
 
 
 def test_a_failed_rerun_after_a_revision_drops_the_old_result(setup, monkeypatch):
@@ -333,7 +335,7 @@ def test_superseded_entries_are_kept_and_excluded(setup):
     rcsb.replacements = {"1abc": "2def"}
     db.update(end="2026-02-28", file_types=FILES)
     frame = db.entries(include_superseded=True)
-    assert frame.filter(frame["id"] == "1abc")["superseded_by"].to_list() == ["2def"]
+    assert frame.loc[frame["id"] == "1abc", "superseded_by"].to_list() == ["2def"]
     assert db.entries()["id"].to_list() == ["2def"]
     assert (root / "q/1abc/1abc.cif").is_file()
 
@@ -351,7 +353,7 @@ def test_steps_with_missing_tools_are_skipped_once(setup, capsys):
     counts = db.validate(steps=["fake", NeedsToolStep], readme=False)
     assert counts["errors"] == 0 and "needs_tool" not in db.store.validations("1abc")
     assert capsys.readouterr().out.count("Skipping needs_tool: the tool is not installed") == 1
-    status = {row["step"]: row for row in db.status(["fake", NeedsToolStep]).iter_rows(named=True)}
+    status = {row["step"]: row for row in records(db.status(["fake", NeedsToolStep]))}
     assert status["needs_tool"]["to_do"] == 1 and "install it with X" in status["needs_tool"]["missing"]
     with pytest.raises(TypeError, match="ValidationStep subclass"):
         db.validate(steps=[object])

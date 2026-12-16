@@ -67,12 +67,9 @@ db.metrics(["clashscore.clashscore", "cablam.outliers_percent"])
 ```
 
 ```text
-┌──────────────┬───────────────────────┬─────────────────────────┐
-│ id           ┆ clashscore.clashscore ┆ cablam.outliers_percent │
-╞══════════════╪═══════════════════════╪═════════════════════════╡
-│ 5rvt         ┆ 1.888931              ┆ 0.609756                │
-│ nsp3_refined ┆ 2.808989              ┆ 0.609756                │
-└──────────────┴───────────────────────┴─────────────────────────┘
+             id  clashscore.clashscore  cablam.outliers_percent
+0          5rvt               1.888931                 0.609756
+1  nsp3_refined               2.808989                 0.609756
 ```
 
 This takes about half a minute. Each folder now also holds `validation/`

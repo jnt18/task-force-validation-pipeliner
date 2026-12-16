@@ -115,7 +115,7 @@ class ValidationMixin:
             timeout: Seconds per command of a licensed step.
 
         Returns:
-            A polars DataFrame with one row per check and the columns
+            A pandas DataFrame with one row per check and the columns
             ``step`` (empty for a package's version), ``program``
             (``"open source"`` or the licensed package, e.g. ``"Phenix
             1.21.2-5419"``), ``check`` (``requirements``, ``version`` or
@@ -406,10 +406,9 @@ class _Placeholders(dict):
 
 def _check_table(rows: list[dict]):
     """``check_tools``' rows as a DataFrame, each step's checks together (versions first)."""
-    import polars as pl
+    from tfvp.frames import frame
 
     order = {step: n for n, step in enumerate(dict.fromkeys(row["step"] for row in rows))}
     rows = sorted(rows, key=lambda row: order[row["step"]])
 
-    return pl.DataFrame(rows, schema={"step": pl.String, "program": pl.String, "check": pl.String,
-                                      "ok": pl.Boolean, "details": pl.String})
+    return frame(rows, {"step": "str", "program": "str", "check": "str", "ok": "bool", "details": "str"})

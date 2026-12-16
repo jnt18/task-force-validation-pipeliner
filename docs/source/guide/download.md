@@ -83,13 +83,10 @@ db.sql("SELECT entry_id, name, kind, status, size FROM file WHERE entry_id = '7k
 ```
 
 ```text
-┌──────────┬─────────────┬────────┬────────┬──────────┐
-│ entry_id ┆ name        ┆ kind   ┆ status ┆ size     │
-╞══════════╪═════════════╪════════╪════════╪══════════╡
-│ 7kr0     ┆ 7kr0-sf.cif ┆ sf_cif ┆ ok     ┆ 12339712 │
-│ 7kr0     ┆ 7kr0.cif    ┆ cif    ┆ ok     ┆ 668616   │
-│ 7kr0     ┆ 7kr0.mtz    ┆ mtz    ┆ ok     ┆ 7155960  │
-└──────────┴─────────────┴────────┴────────┴──────────┘
+  entry_id         name    kind status      size
+0     7kr0  7kr0-sf.cif  sf_cif     ok  12339712
+1     7kr0     7kr0.cif     cif     ok    668616
+2     7kr0     7kr0.mtz     mtz     ok   7155960
 ```
 
 ## File types

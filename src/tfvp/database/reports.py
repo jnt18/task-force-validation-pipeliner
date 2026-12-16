@@ -49,14 +49,14 @@ class ReportsMixin:
                 as in folder names), or ``""`` for none.
 
         Returns:
-            A polars DataFrame with ``week``, ``query``, ``entry``,
+            A pandas DataFrame with ``week``, ``query``, ``entry``,
             ``change`` (``new`` or ``revised``), ``date``, ``version`` and
             the ``by`` attribute, sorted by week, query and entry.
 
         Raises:
             ValueError: For an unknown attribute or a start after the end.
         """
-        import polars as pl
+        from tfvp.frames import frame
 
         if by and by not in self.attributes:
             raise ValueError(f"Unknown attribute {by!r}; the database has {list(self.attributes)}")
@@ -84,9 +84,9 @@ class ReportsMixin:
                 rows.append({"week": week, "query": query, "entry": entry_id, "change": change,
                              "date": date.fromisoformat(day), "version": version or entry["version"],
                              **({by: label} if by else {})})
-        schema = {"week": pl.Date, "query": pl.String, "entry": pl.String, "change": pl.String, "date": pl.Date,
-                  "version": pl.String, **({by: pl.String} if by else {})}
-        return pl.DataFrame(rows, schema=schema).sort("week", "query", "entry")
+        columns = {"week": "date", "query": "str", "entry": "str", "change": "str", "date": "date",
+                   "version": "str", **({by: "str"} if by else {})}
+        return frame(rows, columns).sort_values(["week", "query", "entry"], ignore_index=True)
 
     def write_reports(self, folder: str | Path, start: str | date | None = None, end: str | date = "today",
                       by: str = "protein") -> list[Path]:
@@ -115,7 +115,7 @@ class ReportsMixin:
         week = release_week(first)
         while week <= last:
             path = folder / f"{week.isoformat()}_update_report.txt"
-            path.write_text(render_report(f"{week.isoformat()} weekly", table.filter(week=week), by),
+            path.write_text(render_report(f"{week.isoformat()} weekly", table[table["week"].dt.date == week], by),
                             encoding="utf-8")
             written.append(path)
             week += timedelta(days=7)
@@ -135,20 +135,18 @@ def render_report(header: str, table, by: str) -> str:
     Returns:
         The text.
     """
-    import polars as pl
-
     lines = [f"{header} report", ""]
-    for query in sorted(set(table["query"].to_list())):
-        rows = table.filter(query=query)
-        revised = sorted(set(rows.filter(change="revised")["entry"].to_list()))
-        new = rows.filter(change="new")
+    for query in sorted(set(table["query"])):
+        rows = table[table["query"] == query]
+        revised = sorted(set(rows.loc[rows["change"] == "revised", "entry"]))
+        new = rows[rows["change"] == "new"]
         lines += [f"{query}:",
                   f"##### {len(revised)} revised structures #####", ", ".join(revised), "",
-                  f"##### {new.height} new structures #####", ", ".join(sorted(new["entry"].to_list())), ""]
+                  f"##### {len(new)} new structures #####", ", ".join(sorted(new["entry"])), ""]
         if by:
             lines.append(f"##### new structures by {by} #####")
-            for value in sorted(set(new[by].to_list())):
-                lines += [value, ">" + " ".join(sorted(new.filter(pl.col(by) == value)["entry"].to_list()))]
+            for value in sorted(set(new[by])):
+                lines += [value, ">" + " ".join(sorted(new.loc[new[by] == value, "entry"]))]
             lines.append("")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"

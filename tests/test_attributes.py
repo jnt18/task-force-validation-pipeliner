@@ -35,6 +35,7 @@ from fakes import (
     Shout,
     fasta_match,
     reopen,
+    row,
     uniprot_entries,
 )
 
@@ -63,8 +64,8 @@ def test_attributes_are_stored_used_in_layout_and_backfilled(setup):
     assert db.update(end="2026-01-31", file_types=FILES)["attributes"] == 1  # backfilled: only the new attribute
     assert db.entries()["journal"].to_list() == ["journal of 1abc"]  # one value per entry
     entities = db.entities()  # entity-level attributes, one row per entity; entry-level ones are not here
-    assert entities.columns == ["id", "entry_id", "queries", "organism"]
-    assert entities.row(0) == ("1abc_1", "1abc", ["q"], ["organism of 1abc"])  # a list: one per source organism
+    assert list(entities.columns) == ["id", "entry_id", "queries", "organism"]
+    assert row(entities) == ("1abc_1", "1abc", ["q"], ["organism of 1abc"])  # a list: one per source organism
 
     with pytest.raises(SettingsChanged, match="attribute 'journal' was removed"):
         make(attributes=organism, layout="{organism}/{entry}")
@@ -93,8 +94,8 @@ def test_attributes_have_levels_and_see_the_ones_before_them(setup):
     assert Journals.seen == [{"id": "1abc", "description": ["fab", "spike"], "journal": "journal of 1abc",
                               "shout": ["FAB", "SPIKE"]}]
     assert (root / "journal_of_1abc/1abc/1abc.cif").is_file()
-    row = db.entries().row(0, named=True)
-    assert row["summary"] == "2 in journal of 1abc" and row["shout"] == ["FAB", "SPIKE"]
+    first = row(db.entries(), named=True)
+    assert first["summary"] == "2 in journal of 1abc" and first["shout"] == ["FAB", "SPIKE"]
 
     Shout.calls = 0
     rcsb.values[("rcsb_entity_source_organism.ncbi_scientific_name", "1abc_1")] = ["virus"]

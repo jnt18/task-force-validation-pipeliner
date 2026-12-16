@@ -89,7 +89,7 @@ def describe():
     """Every step: its name, what it checks, for which structures, with which software, and its counterpart.
 
     Returns:
-        A polars DataFrame with the columns ``step``, ``kind`` (``data``,
+        A pandas DataFrame with the columns ``step``, ``kind`` (``data``,
         ``fit``, ``geometry``, ``comparisons``), ``software`` (``open
         source`` or the licensed package), ``applies_to``, ``checks``,
         ``file_types`` (the files it reads, which ``update`` downloads for
@@ -97,7 +97,7 @@ def describe():
         ``counterpart`` (the licensed or open-source step doing the same
         check, if there is one).
     """
-    import polars as pl
+    import pandas as pd
 
     from tfvp.tools import PACKAGES
     from tfvp.validate.registry import LICENSED as LICENSED_CLASSES
@@ -110,7 +110,7 @@ def describe():
         cls = LICENSED_CLASSES.get(name) or STEPS[name]
         rows.append({"step": name, "kind": kind, "software": software, "applies_to": applies, "checks": checks,
                      "file_types": list(cls.needed_file_types()), "counterpart": counterpart})
-    return pl.DataFrame(rows)
+    return pd.DataFrame(rows)
 
 
 def _check() -> None:

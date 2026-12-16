@@ -27,7 +27,7 @@ db = tfvp.Database.open("influenza.sqlite")              # later: reopens it, fa
 ## What is inside
 
 One table per kind of record. `db.tables()` lists them and
-`db.sql("SELECT * FROM <table>")` reads one as a polars DataFrame.
+`db.sql("SELECT * FROM <table>")` reads one as a pandas DataFrame.
 
 | Table | One row per | Columns |
 |---|---|---|
@@ -49,7 +49,7 @@ One table per kind of record. `db.tables()` lists them and
 Conventions:
 - Dates are ISO text (`YYYY-MM-DD`), timestamps UTC ISO text.
 - Attributes with several values, `emdb_ids` and validation results are JSON
-  text. Decode them with `pl.col("gene").str.json_decode()` or, in SQL, with
+  text. Decode them with `table["gene"].map(json.loads)` or, in SQL, with
   SQLite's `json_each`.
 - Entities and entries are linked by `entity.entry_id`; an entry is stored
   once even if several queries match it.

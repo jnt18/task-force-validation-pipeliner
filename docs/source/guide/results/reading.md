@@ -15,7 +15,7 @@ owns:
 # Reading the results
 
 Everything a database knows is in its file (see
-[The database file](../../database/database_path.md)); these methods read it as polars
+[The database file](../../database/database_path.md)); these methods read it as pandas
 DataFrames:
 
 ```python
@@ -69,28 +69,24 @@ The `rmsd` step stores the lowest RMSD of each pair of entries in a folder
 
 ```python
 db.rmsd("pdb/Neuraminidase/H1N1")           # one row per pair: entry_1, chain_1, entry_2, chain_2, rmsd, aligned_atoms
-db.rmsd("pdb/Neuraminidase/H1N1").pivot(on="entry_2", index="entry_1", values="rmsd")   # as a matrix
+db.rmsd("pdb/Neuraminidase/H1N1").pivot_table(index="entry_1", columns="entry_2", values="rmsd")   # as a matrix
 db.rmsd_heatmap("pdb/Neuraminidase")        # draw heatmap.png for any folder
 ```
 
-## pandas
+## Saving and combining tables
 
-The DataFrames convert with `.to_pandas()` (which needs `pyarrow`), or
-pandas reads the database itself, with nothing else installed:
+The tables are ordinary pandas DataFrames: `merge` combines them on `id`,
+and `to_csv`, `to_excel` or `to_json` save them:
 
 ```python
-import sqlite3
-import pandas as pd
-
-with sqlite3.connect(db.database_path) as connection:
-    validation = pd.read_sql_query("SELECT * FROM validation", connection)
+results = db.entries().merge(db.metrics(), on="id")
+results.to_csv("results.csv", index=False)
 ```
 
-polars writes any of the DataFrames as CSV, Parquet or JSON, for example
-`db.entries().join(db.metrics(), on="id").write_parquet("results.parquet")`
-(lists become text with
-`.with_columns(pl.col(pl.List(pl.String)).list.join("; "))` before
-`write_csv`).
+Attributes with several values are Python lists in the DataFrames, which
+`to_csv` writes as text (`['A', 'B']`); `results["gene"].str.join("; ")`
+joins them first. Dates (`release_date`, `revision_date`) are pandas
+datetimes and missing numbers NaN.
 
 ## Entry READMEs
 

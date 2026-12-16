@@ -41,15 +41,14 @@ class ResultsMixin:
             params: Values for ``?`` placeholders.
 
         Returns:
-            The rows as a polars DataFrame (types inferred from the values;
-            JSON columns stay text, see ``pl.col(...).str.json_decode()``).
+            The rows as a pandas DataFrame (types inferred from the values;
+            JSON columns stay text, see ``table[column].map(json.loads)``).
         """
-        import polars as pl
+        import pandas as pd
 
         cursor = self.store.db.execute(query, tuple(params))
         columns = [d[0] for d in cursor.description]
-        return pl.DataFrame([tuple(r) for r in cursor.fetchall()], schema=columns, orient="row",
-                            infer_schema_length=None)
+        return pd.DataFrame([tuple(r) for r in cursor.fetchall()], columns=columns)
 
     def entries(self, entries: Sequence[str] | str = "all", include_superseded: bool = False):
         """Entries with their queries, attributes and folders.
@@ -59,22 +58,18 @@ class ResultsMixin:
             include_superseded: Also list superseded entries.
 
         Returns:
-            A polars DataFrame, one row per entry: ``id``, ``title``, ``method``, dates,
+            A pandas DataFrame, one row per entry: ``id``, ``title``, ``method``, dates,
             ``version``, ``queries``, one column per attribute, ``emdb_ids``,
             ``path`` and ``superseded_by``. An entry-level attribute is its
             value; an entity-level one is the list of its entities' values.
         """
-        import polars as pl
+        from tfvp.frames import frame
 
         rows = self._entries(entries, include_superseded=include_superseded)
-        fixed = {"id": pl.String, "title": pl.String, "method": pl.String, "release_date": pl.Date, "revision_date": pl.Date,
-                 "version": pl.String, "queries": pl.List(pl.String)}
-        tail = {"emdb_ids": pl.List(pl.String), "path": pl.String, "superseded_by": pl.String}
-        columns = [pl.Series(name, [r[name] for r in rows], dtype=pl.String if dtype == pl.Date else dtype)
-                   for name, dtype in fixed.items()]
-        columns += [pl.Series(name, [r["values"][name] for r in rows], strict=False) for name in self.attributes]
-        columns += [pl.Series(name, [r[name] for r in rows], dtype=dtype) for name, dtype in tail.items()]
-        return pl.DataFrame(columns).with_columns(pl.col("release_date", "revision_date").str.to_date())
+        columns = {"id": "str", "title": "str", "method": "str", "release_date": "date", "revision_date": "date",
+                   "version": "str", "queries": "list", **{name: "any" for name in self.attributes},
+                   "emdb_ids": "list", "path": "str", "superseded_by": "str"}
+        return frame(({**r, **{name: r["values"][name] for name in self.attributes}} for r in rows), columns)
 
     def entities(self, entries: Sequence[str] | str = "all", include_superseded: bool = False):
         """The polymer entities found, with the queries that matched them and their attributes.
@@ -87,21 +82,17 @@ class ResultsMixin:
             include_superseded: Also list the entities of superseded entries.
 
         Returns:
-            A polars DataFrame, one row per entity: ``id`` (e.g. ``"9z45_1"``),
+            A pandas DataFrame, one row per entity: ``id`` (e.g. ``"9z45_1"``),
             ``entry_id``, ``queries`` and one column per entity-level attribute.
         """
-        import polars as pl
+        from tfvp.frames import frame
 
         shapes = {name: many for name, (level, many) in self._shapes().items() if level == "entity"}
         matched = self.store.entity_queries()
         rows = [{"id": entity_id, "entry_id": entry["id"], "queries": matched.get(entity_id, []), **values}
                 for entry in self._entries(entries, include_superseded=include_superseded)
                 for entity_id, values in self.store.entity_values(entry["id"], shapes).items()]
-        columns = [pl.Series("id", [r["id"] for r in rows], dtype=pl.String),
-                   pl.Series("entry_id", [r["entry_id"] for r in rows], dtype=pl.String),
-                   pl.Series("queries", [r["queries"] for r in rows], dtype=pl.List(pl.String))]
-        columns += [pl.Series(name, [r[name] for r in rows], strict=False) for name in shapes]
-        return pl.DataFrame(columns)
+        return frame(rows, {"id": "str", "entry_id": "str", "queries": "list", **{name: "any" for name in shapes}})
 
     def status(self, steps: Sequence = ALL_STEPS):
         """What is done and what is left, per validation step.
@@ -111,11 +102,11 @@ class ResultsMixin:
                 every built-in step, ``tfvp.steps.ALL``).
 
         Returns:
-            A polars DataFrame with one row per step and columns ``done``,
+            A pandas DataFrame with one row per step and columns ``done``,
             ``error``, ``no_input``, ``not_applicable``, ``to_do`` and
             ``missing`` (why the step cannot run here; empty if it can).
         """
-        import polars as pl
+        from tfvp.frames import frame
 
         classes = self._resolve_steps(steps)
         table = {name: {"done": 0, "error": 0, "no_input": 0, "not_applicable": 0, "to_do": 0,
@@ -131,7 +122,9 @@ class ResultsMixin:
                 status = records[name]["status"]
                 kind = next((k for k in ("error", "no_input", "not_applicable") if status.startswith(k)), "done")
                 table[name][kind] += 1
-        return pl.DataFrame([{"step": name, **values} for name, values in table.items()])
+        return frame([{"step": name, **values} for name, values in table.items()],
+                     {"step": "str", "done": "int", "error": "int", "no_input": "int", "not_applicable": "int",
+                      "to_do": "int", "missing": "str"})
 
     def metrics(self, names: Sequence[str] | str = "all", entries: Sequence[str] | str = "all",
                 include_superseded: bool = False):
@@ -151,14 +144,13 @@ class ResultsMixin:
             include_superseded: Also list superseded entries.
 
         Returns:
-            A polars DataFrame with ``id`` and one float column per metric
-            (null where a step has no result).
+            A pandas DataFrame with ``id`` and one float column per metric
+            (NaN where a step has no result).
 
         Raises:
             ValueError: For unknown or ambiguous metric names.
         """
-        import polars as pl
-
+        from tfvp.frames import frame
         from tfvp.validate.registry import LICENSED, STEPS
 
         self._update_metric_definitions()
@@ -183,7 +175,7 @@ class ResultsMixin:
         rows = [{"id": entry["id"], **{column: values.get(entry["id"], {}).get(key)
                                        for column, key in columns.items()}}
                 for entry in self._entries(entries, include_superseded=include_superseded)]
-        return pl.DataFrame(rows, schema={"id": pl.String, **{column: pl.Float64 for column in columns}})
+        return frame(rows, {"id": "str", **{column: "float" for column in columns}})
 
     def _update_metric_definitions(self) -> None:
         """Recompute stored numbers from results when the built-in steps' metric definitions changed."""

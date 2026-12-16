@@ -182,10 +182,10 @@ def test_steps_are_named_lists_and_none_run_unless_chosen(setup):
     assert not set(steps.OPEN_SOURCE) & set(steps.LICENSED) and "netnglyc" not in steps.ALL
     table = steps.describe()
     assert table["step"].to_list() == list(steps.ALL)
-    row = table.filter(table["step"] == "molprobity").row(0, named=True)
+    row = table[table["step"] == "molprobity"].iloc[0].to_dict()
     assert (row["kind"], row["software"], row["counterpart"]) == ("geometry", "open source", "phenix_molprobity")
     assert row["file_types"] == ["cif", "pdb", "mtz"]  # what update downloads for it
-    assert table.filter(table["step"] == "ccpem_em_map_fit").row(0, named=True)["software"] == "CCP-EM"
+    assert table.loc[table["step"] == "ccpem_em_map_fit", "software"].item() == "CCP-EM"
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
     db = make()

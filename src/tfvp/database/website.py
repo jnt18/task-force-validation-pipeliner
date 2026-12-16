@@ -6,6 +6,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+from tfvp.frames import plain, records
+
 WEBSITE_COLUMNS = ("pdbid", "datapath", "github", "protein", "virus", "method", "hasRerefinement", "resolution",
                    "rmsd_median", "rwork", "rfree", "description")
 WEBSITE_SCHEMA = """
@@ -52,13 +54,12 @@ class WebsiteMixin:
             rerefinement: Validation step whose success sets ``hasRerefinement``.
 
         Returns:
-            A polars DataFrame with the columns of the original table.
+            A pandas DataFrame with the columns of the original table.
 
         Raises:
             ValueError: For a source that is none of the above, or an unknown file type.
         """
-        import polars as pl
-
+        from tfvp.frames import frame
         from tfvp.validate.base import succeeded
 
         entries = self._entries()
@@ -77,9 +78,9 @@ class WebsiteMixin:
             for column in NUMBERS:
                 row[column] = _number(row[column])
             rows.append(tuple(row[column] for column in WEBSITE_COLUMNS))
-        schema = {column: (pl.Float64 if column in NUMBERS else pl.Int64 if column == "hasRerefinement"
-                           else pl.String) for column in WEBSITE_COLUMNS}
-        table = pl.DataFrame(rows, schema=schema, orient="row")
+        kinds = {column: ("float" if column in NUMBERS else "int" if column == "hasRerefinement" else "str")
+                 for column in WEBSITE_COLUMNS}
+        table = frame(rows, kinds)
         if path:
             _write(table, Path(path).resolve())
         return table
@@ -90,13 +91,13 @@ def _write(table, path: Path) -> None:
     temporary = path.with_name(path.name + ".part")
     temporary.unlink(missing_ok=True)
     if path.suffix.lower() == ".json":
-        temporary.write_text(json.dumps(table.to_dicts(), indent=1), encoding="utf-8")
+        temporary.write_text(json.dumps(records(table), indent=1), encoding="utf-8")
     elif path.suffix.lower() in (".db", ".sqlite", ".sqlite3"):
         connection = sqlite3.connect(temporary)
         with connection:
             connection.execute(WEBSITE_SCHEMA)
             connection.executemany(f"INSERT INTO stats VALUES ({', '.join('?' * len(WEBSITE_COLUMNS))})",
-                                   table.rows())
+                                   [tuple(row.values()) for row in records(table)])
         connection.close()
     else:
         raise ValueError(f"Unknown website format {path.suffix!r}; use .json, .db, .sqlite or .sqlite3")
@@ -118,7 +119,7 @@ def _source_values(db, entries: list[dict], source: str) -> dict[str, object]:
     except ValueError as exc:
         raise ValueError(f"{source!r} is not an entry field ({', '.join(ENTRY_FIELDS)}), 'query', an attribute "
                          f"({', '.join(db.attributes) or 'none'}) or a metric: {exc}") from None
-    return dict(zip(frame["id"].to_list(), frame[source].to_list()))
+    return {entry_id: plain(value) for entry_id, value in zip(frame["id"], frame[source], strict=True)}
 
 
 def _number(value):

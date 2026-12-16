@@ -13,24 +13,23 @@ class CompareMixin:
 
         Each row is the closest pair of chains, at the entries' current
         versions (see the ``rmsd`` step). For a matrix:
-        ``db.rmsd(folder).pivot(on="entry_2", index="entry_1", values="rmsd")``.
+        ``db.rmsd(folder).pivot_table(index="entry_1", columns="entry_2", values="rmsd", aggfunc="min")``.
 
         Args:
             folder: Folder relative to the data root, e.g.
                 ``"pdb/Neuraminidase/H1N1"``; ``""`` (the default) for all entries.
 
         Returns:
-            A polars DataFrame with ``entry_1``, ``chain_1``, ``entry_2``,
-            ``chain_2``, ``rmsd`` (Å; null where no chains matched) and ``aligned_atoms``.
+            A pandas DataFrame with ``entry_1``, ``chain_1``, ``entry_2``,
+            ``chain_2``, ``rmsd`` (Å; NaN where no chains matched) and ``aligned_atoms``.
         """
-        import polars as pl
+        from tfvp.frames import frame
 
         ids = [e["id"] for e in self.store.entries_under(folder)]
         rows = [(r["entry_1"], r["chain_1"], r["entry_2"], r["chain_2"], r["rmsd"], r["aligned_atoms"])
                 for r in self.store.current_pairs(ids)]
-        return pl.DataFrame(rows, orient="row", schema={
-            "entry_1": pl.String, "chain_1": pl.String, "entry_2": pl.String, "chain_2": pl.String,
-            "rmsd": pl.Float64, "aligned_atoms": pl.Int64})
+        return frame(rows, {"entry_1": "str", "chain_1": "str", "entry_2": "str", "chain_2": "str",
+                            "rmsd": "float", "aligned_atoms": "int"})
 
     def rmsd_heatmap(self, folder: str = "", path: str | Path | None = None) -> Path:
         """Draw the RMSD matrix of the entries in a folder (needs matplotlib).

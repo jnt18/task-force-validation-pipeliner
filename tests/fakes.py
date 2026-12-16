@@ -420,3 +420,21 @@ def make_entry(tmp_path: Path) -> Entry:
     path.mkdir(parents=True)
     (path / "1abc.pdb").write_text("")
     return Entry("1abc", path, exp_method="X-RAY DIFFRACTION", files={"pdb": path / "1abc.pdb"})
+
+
+def rows(table) -> list[tuple]:
+    """A DataFrame's rows as tuples of plain values: ``None`` for missing, ``date`` for dates."""
+    import pandas as pd
+
+    from tfvp.frames import plain
+
+    def cell(value):
+        return value.date() if isinstance(value, pd.Timestamp) else plain(value)
+
+    return [tuple(cell(v) for v in r) for r in table.itertuples(index=False, name=None)]
+
+
+def row(table, i: int = 0, named: bool = False):
+    """Row ``i`` of a DataFrame as a tuple of plain values, or a dict with ``named``."""
+    values = rows(table)[i]
+    return dict(zip(table.columns, values, strict=True)) if named else values

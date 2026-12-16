@@ -110,7 +110,7 @@ root mounted at the same path inside.
 
 ## Decisions
 
-- Users get polars DataFrames; inside, stages pass plain Python objects and
+- Users get pandas DataFrames (built by `tfvp.frames`, with consistent column types); inside, stages pass plain Python objects and
   talk to the database. SQL is the way to combine tables, and pandas users
   read the same file with `pandas.read_sql_query`.
 - Labels are attributes: a computed value is an attribute like a fetched

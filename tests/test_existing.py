@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 from fakes import FILES, VALIDATE, FakeStep, mmcif
+from fakes import row as fakes_row
 
 from tfvp.attributes import RcsbAttribute
 
@@ -87,7 +88,7 @@ def test_reading_asks_first_and_can_be_declined(setup, tmp_path, monkeypatch, ca
     declined = make(database=tmp_path / "a.sqlite")
     printed = capsys.readouterr().out
     assert "1 entry folders: 1 follow the layout '{query}/{entry}'" in printed and "fake 1" in printed
-    assert "Not read" in printed and declined.entries().is_empty()
+    assert "Not read" in printed and declined.entries().empty
 
     def no_input(prompt=""):
         raise OSError("reading from stdin while output is captured")
@@ -98,7 +99,7 @@ def test_reading_asks_first_and_can_be_declined(setup, tmp_path, monkeypatch, ca
     monkeypatch.setattr(builtins, "input", lambda prompt="": "y")
     assert make(database=tmp_path / "c.sqlite").entries()["id"].to_list() == ["1abc"]
     never_ask(monkeypatch)
-    assert make(database=tmp_path / "d.sqlite", read_existing=False).entries().is_empty()
+    assert make(database=tmp_path / "d.sqlite", read_existing=False).entries().empty
 
 
 def test_results_of_an_older_step_version_are_redone(setup, tmp_path):
@@ -135,7 +136,7 @@ def test_local_model_files_are_validated_without_rcsb(setup, tmp_path, capsys):
     db = Database(data_root=models, attributes={}, layout="{entry}", read_existing=True, rcsb=lambda: rcsb,
                   downloader=lambda connections: downloader)
     assert "two: models of several entries (a, b)" in capsys.readouterr().out
-    row = db.entries().row(0, named=True)
+    row = fakes_row(db.entries(), named=True)
     assert (row["id"], row["title"], row["method"], row["version"]) == ("mine", "My model", "X-RAY DIFFRACTION", "1.0")
     assert db.entities()["id"].to_list() == ["mine_1"] and db.sql("SELECT origin FROM entry")["origin"][0] == "local"
     assert db.download(file_types=FILES)["files"] == {"ok": 0, "unavailable": 0, "error": 0}
@@ -173,7 +174,7 @@ def test_original_repository_folders_and_outputs(setup, tmp_path):
     assert db.entries()["protein"].to_list() == [["nsp3"], ["nsp3"]]
     numbers = db.metrics(["phenix_molprobity.molprobity_score", "phenix_clashscore.clashscore",
                           "phenix_xtriage.completeness"])
-    assert numbers.row(0)[1:3] == (0.95, 1.89) and numbers.row(0)[3] is not None
+    assert fakes_row(numbers)[1:3] == (0.95, 1.89) and fakes_row(numbers)[3] is not None
     result = db.store.validations("1abc")["phenix_molprobity"]
     assert result["result"]["provenance"] == {"recovered": "validation/molprobity"}
     assert result["entry_version"] == "1.0" and db.validate(steps=["phenix_molprobity"], entries=["1abc"],

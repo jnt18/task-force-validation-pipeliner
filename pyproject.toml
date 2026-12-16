@@ -10,7 +10,7 @@ dependencies = [
     "certifi",
     "biopython>=1.88",
     "gemmi>=0.7.5",
-    "polars>=2.0.0",
+    "pandas>=2.2",
     "rcsb-api>=1.7.3",
     "requests>=2.34.2",
     "tqdm>=4.70.0",

@@ -29,7 +29,7 @@ for any query, any folder layout and any set of validation steps:
   documentation says by how much. PDB-REDO, AUSPEX and Haruspex (Docker) and
   CheckMyMetal run as in the original. You choose every step by name, and
   your own steps plug in as Python classes.
-* **Results:** everything is recorded in one SQLite file, read as polars
+* **Results:** everything is recorded in one SQLite file, read as pandas
   DataFrames or with SQL, with a `README.md` per entry and the
   insidecorona.net table.
 
@@ -76,7 +76,7 @@ h3n2 = attrs.rcsb_entity_source_organism.taxonomy_lineage.name == "H3N2"
 db = tfvp.Database("influenza.sqlite", queries={"H3N2": h3n2},
                    layout="pdb/{protein}/{query}/{entry}")
 found = db.search(start="2026-10-28", end="2026-11-25")  # the IDs of the entries found
-db.entries(found)                                 # their attributes, as a polars DataFrame
+db.entries(found)                                 # their attributes, as a pandas DataFrame
 
 db = tfvp.Database.open("influenza.sqlite", data_root="data",
                         tools={"phenix": "/Applications/phenix-1.21.2-5419"})

@@ -49,8 +49,8 @@ copy of one entry it applies to, and reports what came out. Nothing is
 stored and no result changes:
 
 ```python
-import polars as pl
-pl.Config.set_fmt_str_lengths(200)
+import pandas as pd
+pd.set_option("display.max_colwidth", 200)
 report = db.check_tools()                       # or check_tools(["phenix_molprobity", "auspex"])
 print(report)
 report["ok"].all()                              # everything checked passed
