@@ -3,7 +3,7 @@
 =========================== ===================================== =====================================
                             Download                              Validate
 =========================== ===================================== =====================================
-What you write              ``filetypes.FileType``: ``plan``,     ``base.ValidationStep``: ``run``
+What you write              ``filetypes.FileType``: ``plan``,     ``base.Validator``: ``run``
                             ``find``
 Use on its own              ``file_type.download(entry, folder)`` ``step.run(cif_path=...)``
 One unit of work            ``runner.download_group``             ``runner.validate_step``

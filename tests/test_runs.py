@@ -28,10 +28,10 @@ Failures guarded against:
 import json
 
 import pytest
-from fakes import FILES, VALIDATE, FakeStep, Flaky, NeedsPdbStep, NeedsToolStep
+from fakes import FILES, VALIDATE, FakeValidator, Flaky, NeedsPdb, NeedsTool
 
 from tfvp.frames import records
-from tfvp.validate.base import ValidationStep
+from tfvp.validate.base import Validator
 
 
 def test_update_can_search_first_and_download_later(setup):
@@ -64,7 +64,7 @@ def test_update_can_only_download_or_only_validate(setup):
     assert counts == {"validated": 0, "errors": 0, "up_to_date": 0, "waiting_for_files": 0, "files_deleted": 0}
     assert rcsb.searches == []
     counts = db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    assert counts["files"] == {"ok": 2, "unavailable": 0, "error": 0} and FakeStep.calls == []
+    assert counts["files"] == {"ok": 2, "unavailable": 0, "error": 0} and FakeValidator.calls == []
     downloader.calls.clear()
     assert db.validate(**VALIDATE)["validated"] == 1
     assert downloader.calls == [] and rcsb.searches == [(None, "2026-01-31")]  # no search either
@@ -198,16 +198,16 @@ def test_validation_runs_once_and_again_after_revision_or_new_step_version(setup
     rcsb.add("1abc", "2026-01-10", revision="2026-02-01", version="1.1")
     downloader.calls.clear()
     db.update(file_types=FILES, end="2026-02-02")
-    assert downloader.calls == [] and FakeStep.calls == ["1abc"]  # a minor revision: same model
+    assert downloader.calls == [] and FakeValidator.calls == ["1abc"]  # a minor revision: same model
     rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="2.0")
     db.update(file_types=FILES)
     assert len(downloader.calls) == 2  # both files belong to the old model
     db.validate(**VALIDATE)
-    assert FakeStep.calls == ["1abc", "1abc"]
+    assert FakeValidator.calls == ["1abc", "1abc"]
 
-    FakeStep.version = 2
+    FakeValidator.version = 2
     db.validate(**VALIDATE)
-    assert FakeStep.calls == ["1abc", "1abc", "1abc"]
+    assert FakeValidator.calls == ["1abc", "1abc", "1abc"]
     assert db.status(["fake"])["done"][0] == 1
 
 
@@ -246,12 +246,12 @@ def test_steps_and_file_types_can_be_added_later(setup):
     db.update(start="beginning", end="2026-01-31", file_types=["cif"])
     db.validate(steps=["fake"], readme=False)
     db.validate(steps=["fake", "needs_pdb"], readme=False)  # only the new step runs
-    assert FakeStep.calls == ["1abc"] and NeedsPdbStep.calls == []
+    assert FakeValidator.calls == ["1abc"] and NeedsPdb.calls == []
     assert db.store.validations("1abc")["needs_pdb"]["status"].startswith("no_input")
 
     db.update(end="2026-01-31", file_types=["cif", "pdb"])  # the missing file arrives
     db.validate(steps=["fake", "needs_pdb"], readme=False)
-    assert FakeStep.calls == ["1abc"] and NeedsPdbStep.calls == ["1abc"]
+    assert FakeValidator.calls == ["1abc"] and NeedsPdb.calls == ["1abc"]
 
 
 def test_an_added_file_type_is_validated_in_the_same_run(setup):
@@ -266,7 +266,7 @@ def test_an_added_file_type_is_validated_in_the_same_run(setup):
     kw = dict(steps=["fake", "needs_pdb"], readme=False)
     db.update(start="beginning", end="2026-01-31", file_types=["cif"], **kw)
     db.update(end="2026-01-31", file_types=["cif", "pdb"], **kw)
-    assert NeedsPdbStep.calls == ["1abc"], NeedsPdbStep.calls
+    assert NeedsPdb.calls == ["1abc"], NeedsPdb.calls
 
 
 def test_an_added_file_type_reaches_steps_that_lacked_it_with_keep_files_false(setup):
@@ -283,7 +283,7 @@ def test_an_added_file_type_reaches_steps_that_lacked_it_with_keep_files_false(s
     assert db.store.validations("1abc")["needs_pdb"]["status"].startswith("no_input")
     db.update(end="2026-01-31", file_types=["cif", "pdb"], **kw)   # add the file type the step lacked
     # Was: pdb never downloaded, needs_pdb never run
-    assert NeedsPdbStep.calls == ["1abc"], (NeedsPdbStep.calls, downloader.calls)
+    assert NeedsPdb.calls == ["1abc"], (NeedsPdb.calls, downloader.calls)
 
 
 def test_update_deletes_inputs_and_keeps_results(setup):
@@ -318,7 +318,7 @@ def test_delete_files_keeps_files_downloaded_earlier(setup):
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     db.update(end="2026-01-31", file_types=FILES, keep_files=False, **VALIDATE)
     assert (root / "q/1abc/1abc.cif").is_file()
-    assert FakeStep.calls == ["1abc"]
+    assert FakeValidator.calls == ["1abc"]
 
 
 def test_superseded_entries_are_kept_and_excluded(setup):
@@ -351,12 +351,12 @@ def test_steps_with_missing_tools_are_skipped_once(setup, capsys):
     rcsb.add("1abc", "2026-01-10")
     db = make()
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    counts = db.validate(steps=["fake", NeedsToolStep], readme=False)
+    counts = db.validate(steps=["fake", NeedsTool], readme=False)
     assert counts["errors"] == 0 and "needs_tool" not in db.store.validations("1abc")
     assert capsys.readouterr().out.count("Skipping needs_tool: the tool is not installed") == 1
-    status = {row["step"]: row for row in records(db.status(["fake", NeedsToolStep]))}
+    status = {row["step"]: row for row in records(db.status(["fake", NeedsTool]))}
     assert status["needs_tool"]["to_do"] == 1 and "install it with X" in status["needs_tool"]["missing"]
-    with pytest.raises(TypeError, match="ValidationStep subclass"):
+    with pytest.raises(TypeError, match="Validator subclass"):
         db.validate(steps=[object])
 
 
@@ -366,10 +366,10 @@ def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
     Protects against one corrupt file aborting the whole run (``validate_step``
     promises never to raise). Example: CheckMyMetal on a ``.cif`` that is not
     mmCIF returns ``error: ...``."""
-    from tfvp.validate.geometry.checkmymetal import CheckMyMetalStep
+    from tfvp.validate.geometry.checkmymetal import CheckMyMetal
     from tfvp.validate.runner import EntryData, validate_step
     (tmp_path / "1abc.cif").write_text("not a cif")
-    status, _ = validate_step(CheckMyMetalStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, _ = validate_step(CheckMyMetal(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status.startswith("error")
 
 
@@ -398,7 +398,7 @@ def test_update_downloads_only_what_the_steps_read(setup, monkeypatch):
     file; ``file_types=FILES`` downloads all of them."""
     from tfvp.validate import registry
 
-    class CifOnly(FakeStep):
+    class CifOnly(FakeValidator):
         name = "cif_only"
         file_types = ("cif",)
         calls: list = []
@@ -465,7 +465,7 @@ def test_workers_validate_entries_in_other_processes(setup):
         assert load_summary(root / entry["path"])["which_process"]["status"] == "done"
 
 
-class ReadsColumns(ValidationStep):
+class ReadsColumns(Validator):
     """Takes columns of the entries table: a built-in one, ``queries`` and an attribute."""
     name = "reads_columns"
 

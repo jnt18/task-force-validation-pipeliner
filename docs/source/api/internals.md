@@ -33,7 +33,7 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/tools.py` | Licensed programs: where they are, their versions, command templates and running them |
 | `tfvp/install.py` | chem_data and the Docker images: installing and removing them |
 | `tfvp/presets.py`, `tfvp/fasta/` | The task force's definitions and reference sequences |
-| `tfvp/validate/` | `base.py` (`ValidationStep`, `Metric`), `runner.py` (`arguments`, `validate_step`, `validate_entry`, `levels`), `workers.py` (entries in worker processes), `registry.py` (the step classes in run order; the names to choose from are in `tfvp/steps.py`), one subpackage per kind of check with one module per step, as in the Validation section of the documentation: `data/` (`xtriage.py`, `auspex.py`, `haruspex.py`), `fit/` (`em_map_fit.py`, `pdb_redo.py`), `geometry/` (`reduce.py`, `clashscore.py`, `cablam.py`, `molprobity.py`, `charts.py` with `plots.py`, `checkmymetal.py`), `comparisons/` (`sequence.py`, `rmsd.py`) and `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`); `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
+| `tfvp/validate/` | `base.py` (`Validator`, `Metric`), `runner.py` (`arguments`, `validate_step`, `validate_entry`, `levels`), `workers.py` (entries in worker processes), `registry.py` (the step classes in run order; the names to choose from are in `tfvp/steps.py`), one subpackage per kind of check with one module per step, as in the Validation section of the documentation: `data/` (`xtriage.py`, `auspex.py`, `haruspex.py`), `fit/` (`em_map_fit.py`, `pdb_redo.py`), `geometry/` (`reduce.py`, `clashscore.py`, `cablam.py`, `molprobity.py`, `charts.py` with `plots.py`, `checkmymetal.py`), `comparisons/` (`sequence.py`, `rmsd.py`) and `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`); `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
 
 ## The definition and the store
 
@@ -83,7 +83,7 @@ three layers. Knowing one stage tells you where to look in the others.
 
 | Layer | Search attributes | Download | Validate |
 |---|---|---|---|
-| **The extension**: what a user writes, knowing nothing about databases | An attribute (`attributes.py`): `compute(**columns)` returns one value per row | `FileType` (`download/filetypes.py`): `plan(entry)` lists an entry's files as `FileSpec`; `find(folder, entry_id)` finds them | `ValidationStep` (`validate/base.py`): `run(**inputs)` returns a dict |
+| **The extension**: what a user writes, knowing nothing about databases | An attribute (`attributes.py`): `compute(**columns)` returns one value per row | `FileType` (`download/filetypes.py`): `plan(entry)` lists an entry's files as `FileSpec`; `find(folder, entry_id)` finds them | `Validator` (`validate/base.py`): `run(**inputs)` returns a dict |
 | Its inputs | named by `compute`'s parameters: entry columns, other attributes, `rcsb`, `cache` | the entry's row | named by `run`'s parameters: files, entry columns, other steps' results |
 | Used on its own | `attribute.compute(id=[...])` | `file_type.download(entry, folder)` | `step.run(cif_path=...)` |
 | **The runner**: no database | `search/runner.py` | `download/runner.py` | `validate/runner.py` |

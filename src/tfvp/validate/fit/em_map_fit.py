@@ -45,7 +45,7 @@ from tfvp.validate.base import (
     Metric,
     NoInput,
     NotApplicable,
-    ValidationStep,
+    Validator,
     is_em,
     packages_missing,
 )
@@ -59,7 +59,7 @@ SMOC_OUTLIER_Z = -2.0
 CONTOUR_SIGMA_FACTOR = 1.5
 
 
-class EMMapFitStep(ValidationStep):
+class EMMapFit(Validator):
     """Model-map FSCavg, TEMPy global scores and SMOC outliers for an EM entry (``validation/em_validation``).
 
     Writes ``model_map_validation.json`` and the programs' output

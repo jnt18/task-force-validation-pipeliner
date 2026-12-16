@@ -101,11 +101,11 @@ MIGRATIONS = [
         step_version INTEGER NOT NULL,
         entry_version TEXT,
         status TEXT NOT NULL,
-        result TEXT,                 -- JSON from ValidationStep.summarize
+        result TEXT,                 -- JSON from Validator.summarize
         finished TEXT NOT NULL,
         PRIMARY KEY (entry_id, step)
     );
-    -- Numbers from validation results (see ValidationStep.metrics) and, as step
+    -- Numbers from validation results (see Validator.metrics) and, as step
     -- "deposited", the resolution and R values from the entry's header; one row each.
     CREATE TABLE metric (
         entry_id TEXT NOT NULL REFERENCES entry(id) ON DELETE CASCADE,
@@ -804,7 +804,7 @@ class Store:
             step_version: The step's ``version``.
             entry_version: Entry version that was validated.
             status: Status string returned by the step.
-            result: Findings from ``ValidationStep.summarize``.
+            result: Findings from ``Validator.summarize``.
         """
         with self.db:
             self.db.execute(

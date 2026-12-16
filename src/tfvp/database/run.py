@@ -97,7 +97,7 @@ class RunMixin:
         Args:
             steps: The steps to run: step names (``tfvp.steps.describe()``
                 lists them, and ``tfvp.steps.GEOMETRY``, ``tfvp.steps.PHENIX``
-                etc. group them) and/or ``ValidationStep`` subclasses. Steps
+                etc. group them) and/or ``Validator`` subclasses. Steps
                 whose tools are not installed are reported and left out.
             entries: Entry IDs, e.g. those ``search`` returned, to work on only
                 them; ``"all"``: every entry that still needs it.

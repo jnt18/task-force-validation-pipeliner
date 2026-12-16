@@ -11,11 +11,11 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from tfvp.validate.base import Metric, ValidationStep, chem_data_missing
+from tfvp.validate.base import Metric, Validator, chem_data_missing
 from tfvp.validate.geometry import model_file
 
 
-class CablamStep(ValidationStep):
+class Cablam(Validator):
     """Run CaBLAM for one model and save the ``phenix.cablam`` text report.
 
     Parameters of ``run``: ``out_dir`` (``validation/molprobity``, where

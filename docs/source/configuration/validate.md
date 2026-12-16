@@ -1,7 +1,7 @@
 ---
 # API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
 owns:
-  - tfvp.validate.base.ValidationStep
+  - tfvp.validate.base.Validator
   - tfvp.validate.base.Metric
   - tfvp.validate.base.NotApplicable
   - tfvp.validate.base.NoInput
@@ -16,9 +16,9 @@ parameters are everything it reads. It returns its findings as a dict:
 from pathlib import Path
 
 import gemmi
-from tfvp.validate.base import Metric, ValidationStep
+from tfvp.validate.base import Metric, Validator
 
-class ResolutionCheck(ValidationStep):
+class ResolutionCheck(Validator):
     """The resolution in the model file's header."""
     name = "resolution_check"
     version = 1     # raise it when the step changes, to redo it for every entry
@@ -108,7 +108,7 @@ inputs `entry_id`, `method` and `entry_dir`.
 A step reading the release year and the result of `resolution_check`:
 
 ```python
-class ReleaseYear(ValidationStep):
+class ReleaseYear(Validator):
     """The year the entry was released, next to the resolution in its header."""
     name = "release_year"
     metrics = {"year": Metric("Year of release")}

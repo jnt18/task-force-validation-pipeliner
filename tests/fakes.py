@@ -15,7 +15,7 @@ from tfvp import Database
 from tfvp.attributes import FastaMatch, RcsbAttribute
 from tfvp.search.runner import MemoryCache
 from tfvp.download.downloader import NotAvailable
-from tfvp.validate.base import Metric, ValidationStep
+from tfvp.validate.base import Metric, Validator
 from tfvp.validate.runner import EntryData
 
 #: The search node of the test query ``q`` (any query: the fake RCSB ignores it).
@@ -108,7 +108,7 @@ class FakeDownloader:
         return len(url)
 
 
-class FakeStep(ValidationStep):
+class FakeValidator(Validator):
     """A minimal validation step (``fake``): records its calls and reports ``value`` 42 and its half."""
     name = "fake"
     version = 1
@@ -120,7 +120,7 @@ class FakeStep(ValidationStep):
         return {"value": 42}
 
 
-class NeedsPdbStep(FakeStep):
+class NeedsPdb(FakeValidator):
     """Like the X-ray steps: needs a file type that may not have been downloaded."""
 
     name = "needs_pdb"
@@ -195,7 +195,7 @@ class Journals:
         return [f"{len(d)} in {j}" for d, j in zip(description, journal)]
 
 
-class CustomStep(ValidationStep):
+class CustomValidator(Validator):
     """Not registered anywhere: passed to the run as a class."""
 
     name = "custom"
@@ -205,7 +205,7 @@ class CustomStep(ValidationStep):
         return {"value": 7}
 
 
-class NeedsToolStep(FakeStep):
+class NeedsTool(FakeValidator):
     """A step whose tool is not installed (``missing_requirements`` says so)."""
     name = "needs_tool"
 
@@ -255,7 +255,7 @@ def validated_database(setup):
     return db, root
 
 
-class Flaky(FakeStep):
+class Flaky(FakeValidator):
     """The ``fake`` step, failing while ``Flaky.fail`` is set."""
     name = "fake"
     fail = False
@@ -374,7 +374,7 @@ class FakeLinks:
         return (probe or url) in self.existing
 
 
-class Score(ValidationStep):
+class Score(Validator):
     """A step that reports ``value`` (or raises when ``fail``)."""
     name = "score"
 
@@ -388,7 +388,7 @@ class Score(ValidationStep):
         return {"value": self.value}
 
 
-class EmOnly(ValidationStep):
+class EmOnly(Validator):
     """A step that applies to cryo-EM entries only: it needs a map."""
     name = "em_only"
 
@@ -422,7 +422,7 @@ def row(table, i: int = 0, named: bool = False):
     return dict(zip(table.columns, values, strict=True)) if named else values
 
 
-def run_and_record(step: ValidationStep, data: EntryData) -> str:
+def run_and_record(step: Validator, data: EntryData) -> str:
     """Run a step on an entry as the database does, store its outcome in the summary, and return its status."""
     from tfvp.validate.base import write_summary
     from tfvp.validate.runner import validate_step
@@ -446,7 +446,7 @@ def readme_entry(data: EntryData):
     return ReadmeEntry(data.entry_id, data.entry_dir, data.method)
 
 
-class WhichProcess(ValidationStep):
+class WhichProcess(Validator):
     """Reports the process it ran in, to see which steps ran in worker processes."""
     name = "which_process"
 

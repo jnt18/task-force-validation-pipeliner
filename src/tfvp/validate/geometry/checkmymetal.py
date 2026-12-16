@@ -25,7 +25,7 @@ from pathlib import Path
 
 import requests
 
-from tfvp.validate.base import Metric, NotApplicable, ValidationStep
+from tfvp.validate.base import Metric, NotApplicable, Validator
 from tfvp.validate.geometry import model_file
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ RESULTS_URL = SERVER + "static/neighborhood_temp/{id}/"
 SITES_FILE = "json_data.json"
 
 
-class CheckMyMetalStep(ValidationStep):
+class CheckMyMetal(Validator):
     """Validate an entry's metal sites with the CheckMyMetal web server.
 
     Parameters of ``run``: ``entry_id`` (the PDB ID the server looks up),

@@ -13,7 +13,7 @@ import contextlib
 import io
 from pathlib import Path
 
-from tfvp.validate.base import Metric, ValidationStep, chem_data_missing, require_all_atoms
+from tfvp.validate.base import Metric, Validator, chem_data_missing, require_all_atoms
 from tfvp.validate.geometry import model_file
 
 
@@ -313,7 +313,7 @@ def run_clashscore(
     return result
 
 
-class ClashscoreStep(ValidationStep):
+class Clashscore(Validator):
     """Calculate the all-atom clashscore and save its text report.
 
     Parameters of ``run``: ``out_dir`` (``validation/molprobity``, where

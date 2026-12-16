@@ -23,7 +23,7 @@ from fakes import (
     FILES,
     GLYCOPROTEIN,
     QUERY,
-    CustomStep,
+    CustomValidator,
     EmOnly,
     FakeLinks,
     Score,
@@ -54,7 +54,7 @@ def test_metrics_are_stored_and_tabulated(setup):
     rcsb.add("2def", "2026-01-11")
     db = make()
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    db.validate(steps=["fake", CustomStep], entries=["1abc"], readme=False)
+    db.validate(steps=["fake", CustomValidator], entries=["1abc"], readme=False)
     table = db.metrics()
     assert list(table.columns) == ["id", "custom.value", "deposited.resolution", "fake.half", "fake.value"]
     assert rows(table) == [("1abc", 7.0, 2.0, 21.0, 42.0), ("2def", None, 2.0, None, None)]

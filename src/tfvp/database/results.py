@@ -98,7 +98,7 @@ class ResultsMixin:
         """What is done and what is left, per validation step.
 
         Args:
-            steps: Step names and/or ``ValidationStep`` subclasses (default:
+            steps: Step names and/or ``Validator`` subclasses (default:
                 every built-in step, ``tfvp.steps.ALL``).
 
         Returns:

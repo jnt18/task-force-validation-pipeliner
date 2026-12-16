@@ -23,7 +23,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from fakes import FILES, VALIDATE, FakeStep, mmcif
+from fakes import FILES, VALIDATE, FakeValidator, mmcif
 from fakes import row as fakes_row
 
 from tfvp.attributes import RcsbAttribute
@@ -68,7 +68,7 @@ def test_lost_database_is_rebuilt_from_its_folders(setup, tmp_path, monkeypatch)
                                                                                                    "1abc.pdb"}
     assert fresh.store.validations("1abc")["fake"]["result"] == {"value": 42}
     assert fresh.metrics(["fake.value"])["fake.value"].to_list() == [42.0]
-    assert fresh.validate(**VALIDATE)["up_to_date"] == 1 and FakeStep.calls == ["1abc"]  # nothing ran again
+    assert fresh.validate(**VALIDATE)["up_to_date"] == 1 and FakeValidator.calls == ["1abc"]  # nothing ran again
     fresh.close()
     never_ask(monkeypatch)
     assert make(database=tmp_path / "fresh.sqlite").entries()["id"].to_list() == ["1abc"]  # no second reading
@@ -111,10 +111,10 @@ def test_results_of_an_older_step_version_are_redone(setup, tmp_path):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
     make().update(steps=["fake"], start="beginning", end="2026-01-31", file_types=FILES, readme=False)
-    FakeStep.version = 2
+    FakeValidator.version = 2
     fresh = make(database=tmp_path / "fresh.sqlite", read_existing=True)
     fresh.validate(steps=["fake"], readme=False)
-    assert FakeStep.calls == ["1abc", "1abc"]
+    assert FakeValidator.calls == ["1abc", "1abc"]
 
 
 def test_local_model_files_are_validated_without_rcsb(setup, tmp_path, capsys):
@@ -142,7 +142,7 @@ def test_local_model_files_are_validated_without_rcsb(setup, tmp_path, capsys):
     assert db.download(file_types=FILES)["files"] == {"ok": 0, "unavailable": 0, "error": 0}
     assert downloader.calls == [] and rcsb.requests == []  # neither looked up nor downloaded
     db.validate(**VALIDATE)
-    assert FakeStep.calls == ["mine"]
+    assert FakeValidator.calls == ["mine"]
 
 
 def test_original_repository_folders_and_outputs(setup, tmp_path):
