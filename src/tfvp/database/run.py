@@ -251,7 +251,7 @@ class RunMixin:
         counts.update(validated=0, errors=0, up_to_date=0, waiting_for_files=0, files_deleted=0)
 
         work, unplaced, validated = [], [], set()
-        for entry in self._entries(entries):
+        for entry in self._chosen_entries(entries):
             if not entry["path"]:  # found by a search that was interrupted before folders were assigned
                 unplaced.append(entry["id"])
                 continue
@@ -352,5 +352,5 @@ class RunMixin:
         from tfvp.validate.registry import STEPS
 
         writer = Readme(step_classes={**STEPS, **classes})
-        rows = [e for e in self._entries(entries) if e["id"] not in skip]
+        rows = [e for e in self._chosen_entries(entries) if e["id"] not in skip]
         return sum(writer.write(self, entry) is not None for entry in tqdm(rows, desc="README", unit="entry"))

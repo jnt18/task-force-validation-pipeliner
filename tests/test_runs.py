@@ -493,6 +493,26 @@ def test_steps_take_any_column_of_the_entries_table(setup):
     assert result == {"title": row["title"], "queries": row["queries"], "protein": row["protein"]}
 
 
+def test_unknown_or_superseded_entry_ids_are_an_error(setup):
+    """``entries=`` naming an ID the database does not have is an error, not a run that does nothing.
+
+    Protects against ``db.download(entries=["5rvt"])`` silently downloading
+    nothing because 5rvt was never searched. Example: 9zzz is unknown and
+    named in the error, which points to ``search`` and ``FileType.download``;
+    1abc, superseded by 2def, is named with its replacement."""
+    make, rcsb, _, _ = setup
+    rcsb.add("1abc", "2026-01-10")
+    db = make()
+    db.search(start="beginning", end="2026-01-31")
+    with pytest.raises(ValueError, match=r"not in the database: 9zzz.*db\.search\(\).*download\("):
+        db.download(file_types=["cif"], entries=["1abc", "9zzz"])
+    with pytest.raises(ValueError, match="9zzz"):
+        db.validate(steps=["fake"], entries=["9zzz"])
+    db.store.mark_superseded({"1abc": "2def"})
+    with pytest.raises(ValueError, match=r"superseded: 1abc \(superseded by 2def\)"):
+        db.download(file_types=["cif"], entries=["1abc"])
+
+
 def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatch):
     """``FileType.download`` fetches one entry's files into a folder and returns them; again, nothing is fetched.
 
