@@ -132,7 +132,7 @@ class ValidationMixin:
         from tfvp.database.context import StepContext
         from tfvp.tools import PACKAGES, detect_version, render
         from tfvp.validate.base import NoInput, NotApplicable, ValidationStep, succeeded
-        from tfvp.validate.runner import arguments, run_step
+        from tfvp.validate.runner import arguments, validate_step
         from tfvp.validate.licensed.base import LicensedStep
         from tfvp.validate.licensed.netnglyc import predict
         from tfvp.validate.registry import LICENSED, STEPS
@@ -262,7 +262,7 @@ class ValidationMixin:
                         add(name, program(cls), "run", None,
                             "no entry to run on" + (f" ({reasons[0]})" if reasons else ""))
                         continue
-                    status, data = run_step(step, copy(chosen), db=StepContext(self))
+                    status, data = validate_step(step, copy(chosen), db=StepContext(self))
                     if succeeded(status):
                         numbers = [f"{k}={v:g}" for k, v in (data or {}).items()
                                    if isinstance(v, (int, float)) and not isinstance(v, bool)]
@@ -382,12 +382,12 @@ class ValidationMixin:
     def _end_entry(self, steps: dict, started: tuple) -> list[tuple]:
         """Finish an entry started by ``_start_entry``: the steps left, its summary and README.
 
-        Steps run in dependency order (``tfvp.validate.runner.run_entry``),
+        Steps run in dependency order (``tfvp.validate.runner.validate_entry``),
         those comparing the entry with others (taking ``db``) last.
         """
         from tfvp.database.context import StepContext
         from tfvp.validate.base import write_summary
-        from tfvp.validate.runner import compares, run_entry
+        from tfvp.validate.runner import compares, validate_entry
 
         entry, data, names, future = started
         outcomes = []
@@ -396,8 +396,8 @@ class ValidationMixin:
             data.results.update(results)
         local = {name: steps[name] for name in names}
         single = {name: step for name, step in local.items() if not compares(step)}
-        outcomes += run_entry(single, data)
-        outcomes += run_entry({n: s for n, s in local.items() if n not in single}, data, db=StepContext(self))
+        outcomes += validate_entry(single, data)
+        outcomes += validate_entry({n: s for n, s in local.items() if n not in single}, data, db=StepContext(self))
         # Results of an earlier revision must not survive a failure of the rerun
         # (write_summary never replaces a success with a failure).
         records = self.store.validations(entry["id"])

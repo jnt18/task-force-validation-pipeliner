@@ -35,7 +35,7 @@ A name is looked up in the order of the table (fixed inputs, step results,
 files, columns), and the first match wins. ``check_parameters`` warns when a
 parameter's name matches more than one of them.
 
-``run_entry`` runs steps in dependency order. ``levels`` groups them into
+``validate_entry`` runs steps in dependency order. ``levels`` groups them into
 levels whose steps do not depend on each other, the basis for running the
 steps of one entry in parallel.
 """
@@ -249,7 +249,7 @@ def arguments(step: ValidationStep, data: EntryData, *, out_dir: Path | None = N
     return values
 
 
-def run_step(step: ValidationStep, data: EntryData, *, cache: dict | None = None, db=None) -> tuple[str, dict | None]:
+def validate_step(step: ValidationStep, data: EntryData, *, cache: dict | None = None, db=None) -> tuple[str, dict | None]:
     """Run a step on an entry. Never raises.
 
     Creates the step's ``out_dir`` if it takes one, and removes the files a
@@ -288,7 +288,7 @@ def run_step(step: ValidationStep, data: EntryData, *, cache: dict | None = None
     return status, (relative(result or {}, data.entry_dir) if succeeded(status) else None)
 
 
-def run_entry(steps: Mapping[str, ValidationStep], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
+def validate_entry(steps: Mapping[str, ValidationStep], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
     """Run steps on one entry, in dependency order (see ``levels``).
 
     A step whose results another step takes runs first; if it did not
@@ -307,7 +307,7 @@ def run_entry(steps: Mapping[str, ValidationStep], data: EntryData, db=None) -> 
     outcomes = []
     for level in levels(steps):
         for name in level:
-            status, result = run_step(steps[name], data, cache=cache, db=db)
+            status, result = validate_step(steps[name], data, cache=cache, db=db)
             if succeeded(status):
                 data.results[name] = result
             outcomes.append((name, status, result))

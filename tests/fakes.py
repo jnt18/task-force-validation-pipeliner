@@ -434,9 +434,9 @@ def row(table, i: int = 0, named: bool = False):
 def run_and_record(step: ValidationStep, data: EntryData) -> str:
     """Run a step on an entry as the database does, store its outcome in the summary, and return its status."""
     from tfvp.validate.base import write_summary
-    from tfvp.validate.runner import run_step
+    from tfvp.validate.runner import validate_step
 
-    status, result = run_step(step, data)
+    status, result = validate_step(step, data)
     write_summary(data.entry_dir, {step.name: {"status": status, "data": result, "version": step.version}})
     return status
 

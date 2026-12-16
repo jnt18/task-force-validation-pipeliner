@@ -28,7 +28,7 @@ from tfvp.validate.base import NoInput, NotApplicable
 from tfvp.validate.data import haruspex
 from tfvp.validate.data.haruspex import HaruspexStep
 from tfvp.validate.fit import em_map_fit as eb
-from tfvp.validate.runner import EntryData, run_step
+from tfvp.validate.runner import EntryData, validate_step
 
 HEADER = """<emd emdb_id="EMD-1234"><map><contour_list><contour primary="true"><level>0.25</level></contour>
 </contour_list></map><structure_determination_list><structure_determination><image_processing>
@@ -185,7 +185,7 @@ def test_em_map_fit_writes_its_report_in_em_validation(tmp_path, monkeypatch):
         (tmp_path / name).write_text("")
     (tmp_path / "emd-1234.xml").write_text(HEADER)
 
-    status, result = run_step(eb.EMMapFitStep(), EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    status, result = validate_step(eb.EMMapFitStep(), EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
     assert status == "done", status
     out_dir = tmp_path / "validation/em_validation"
     assert scored == [("1abc.pdb", "emd_1234.map", 3.2, 0.25, out_dir / "tool_output")]
@@ -202,7 +202,7 @@ def test_em_map_fit_writes_its_report_in_em_validation(tmp_path, monkeypatch):
         step.run(method="ELECTRON MICROSCOPY", em_map_path=tmp_path / "emd_1234.map", out_dir=out_dir)
     (tmp_path / "emd_1234.map").unlink()
     (tmp_path / "emd_1234_half_map_1.map").unlink()
-    status, _ = run_step(step, EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    status, _ = validate_step(step, EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
     assert status == "no_input: needs em_map_path"
 
 
@@ -224,7 +224,7 @@ def test_haruspex_runs_on_the_full_map(tmp_path, monkeypatch):
     for name in ("emd_1234_half_map_1.map", "emd_1234.map"):
         (tmp_path / name).write_bytes(b"")
 
-    status, result = run_step(HaruspexStep(render=False), EntryData.from_folder("1abc", tmp_path,
+    status, result = validate_step(HaruspexStep(render=False), EntryData.from_folder("1abc", tmp_path,
                                                                                "ELECTRON MICROSCOPY"))
     assert status == "done", status
     assert calls[0][2] == str((tmp_path / "emd_1234.map").resolve())

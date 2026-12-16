@@ -363,13 +363,13 @@ def test_steps_with_missing_tools_are_skipped_once(setup, capsys):
 def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
     """A step failing on an unreadable model records an error instead of raising.
 
-    Protects against one corrupt file aborting the whole run (``run_step``
+    Protects against one corrupt file aborting the whole run (``validate_step``
     promises never to raise). Example: CheckMyMetal on a ``.cif`` that is not
     mmCIF returns ``error: ...``."""
     from tfvp.validate.geometry.checkmymetal import CheckMyMetalStep
-    from tfvp.validate.runner import EntryData, run_step
+    from tfvp.validate.runner import EntryData, validate_step
     (tmp_path / "1abc.cif").write_text("not a cif")
-    status, _ = run_step(CheckMyMetalStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, _ = validate_step(CheckMyMetalStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status.startswith("error")
 
 

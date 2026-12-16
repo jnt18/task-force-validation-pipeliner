@@ -83,7 +83,7 @@ files found by the database's file types, `tfvp.filetypes`, the method,
 attribute values, other steps' results), decides `not_applicable`
 (`applies_to`) and `no_input` (a required parameter without a value)
 before calling the step, and turns exceptions into `error: …` statuses,
-removing the step's new output files (`run_step`). `levels` orders the
+removing the step's new output files (`validate_step`). `levels` orders the
 steps of an entry by their dependencies (parameters named after other
 steps, `after`), in levels whose steps are independent: the basis for
 running them concurrently later. The database writes

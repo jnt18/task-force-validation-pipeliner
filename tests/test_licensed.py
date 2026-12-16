@@ -197,12 +197,12 @@ def test_phenix_steps_run_on_an_entrys_files_without_a_database(tmp_path):
     ``phenix_reduce``; ``phenix_xtriage`` does not apply to cryo-EM; without
     the tool the step is an error."""
     from tfvp.validate.licensed.phenix import PHENIX_STEPS
-    from tfvp.validate.runner import run_entry, run_step
+    from tfvp.validate.runner import validate_entry, validate_step
 
     phenix = fake_phenix(tmp_path / "phenix")
     steps = {name: cls(tool=Tool(str(phenix), "1.19.2-4158")) for name, cls in PHENIX_STEPS.items()}
     data = _entry(tmp_path, "5rvt", {"cif": "5rvt.cif", "pdb": "5rvt.pdb", "mtz": "5rvt.mtz"})
-    outcomes = {name: (status, result) for name, status, result in run_entry(steps, data)}
+    outcomes = {name: (status, result) for name, status, result in validate_entry(steps, data)}
     assert {name: status for name, (status, _) in outcomes.items()} == dict.fromkeys(PHENIX_STEPS, "done")
     molprobity = outcomes["phenix_molprobity"][1]
     assert molprobity["clashscore"] == 1.89 and molprobity["directory"] == "validation/licensed/phenix/molprobity"
@@ -216,12 +216,12 @@ def test_phenix_steps_run_on_an_entrys_files_without_a_database(tmp_path):
     assert f"phenix.reduce -NOFLIP {(data.entry_dir / '5rvt.pdb').resolve()}" in (phenix / "calls.log").read_text()
 
     large = _entry(tmp_path, "7big", {"cif": "7big.cif"})
-    statuses = {name: status for name, status, _ in run_entry(steps, large)}
+    statuses = {name: status for name, status, _ in validate_entry(steps, large)}
     assert statuses["phenix_reduce"] == "no_input: needs pdb_path" and statuses["phenix_xtriage"] == "no_input: needs mtz_path"
     assert statuses["phenix_charts"].startswith("no_input: run phenix_reduce first") and statuses["phenix_molprobity"] == "done"
     em = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "mtz": "6vsb.mtz"}, method="ELECTRON MICROSCOPY")
-    assert run_step(steps["phenix_xtriage"], em)[0].startswith("not_applicable: only for x-ray diffraction")
-    assert run_step(PHENIX_STEPS["phenix_clashscore"](), data)[0].startswith("error: phenix_clashscore needs the Phenix tool")
+    assert validate_step(steps["phenix_xtriage"], em)[0].startswith("not_applicable: only for x-ray diffraction")
+    assert validate_step(PHENIX_STEPS["phenix_clashscore"](), data)[0].startswith("error: phenix_clashscore needs the Phenix tool")
 
 
 def test_original_phenix_output_is_recovered_from_the_original_layout(tmp_path):
@@ -257,7 +257,7 @@ def test_ccpem_job_names_the_entrys_model_map_and_header_values(tmp_path):
     and FSCavg is 0.4248; an X-ray entry is not applicable, a cryo-EM entry
     without a map has no input."""
     from tfvp.validate.licensed.ccpem import CcpemEmMapFitStep
-    from tfvp.validate.runner import run_step
+    from tfvp.validate.runner import validate_step
 
     step = CcpemEmMapFitStep(tool=Tool(str(fake_programs(tmp_path / "ccpem", PIPELINER)), "1.6.1"))
     data = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "em_map": "emd_21375.map", "em_header": "emd-21375.xml"},
@@ -265,17 +265,17 @@ def test_ccpem_job_names_the_entrys_model_map_and_header_values(tmp_path):
     (data.entry_dir / "emd-21375.xml").write_text(
         "<emd><map><contour_list><contour><level>0.1</level></contour></contour_list></map>"
         "<final_reconstruction><resolution>3.5</resolution></final_reconstruction></emd>")
-    status, result = run_step(step, data)
+    status, result = validate_step(step, data)
     assert status == "done" and result["fsc_avg"] == 0.4248
     assert result["report"] == "validation/licensed/ccpem/AtomicModelValidation/job001/global_report.txt"
     job = (data.entry_dir / "validation/licensed/ccpem/job.star").read_text()
     assert f"input_model {(data.entry_dir / '6vsb.cif').resolve()}" in job
     assert f"input_map {(data.entry_dir / 'emd_21375.map').resolve()}" in job
     assert "resolution 3.5" in job and "contourlevel 0.1" in job
-    assert run_step(step, _entry(tmp_path, "5rvt", {"cif": "5rvt.cif"}))[0] == (
+    assert validate_step(step, _entry(tmp_path, "5rvt", {"cif": "5rvt.cif"}))[0] == (
         "not_applicable: only for electron microscopy entries")
     no_map = _entry(tmp_path, "7emx", {"cif": "7emx.cif"}, method="ELECTRON MICROSCOPY")
-    assert run_step(step, no_map)[0] == "no_input: no .mrc/.map/.ccp4 file found"
+    assert validate_step(step, no_map)[0] == "no_input: no .mrc/.map/.ccp4 file found"
 
 
 def test_privateer_needs_reflections_and_sugars(tmp_path):
@@ -286,18 +286,18 @@ def test_privateer_needs_reflections_and_sugars(tmp_path):
     2abc without sugars is not applicable; 3abc without an MTZ is
     ``no_input: needs mtz_path``."""
     from tfvp.validate.licensed.ccp4 import Ccp4PrivateerStep
-    from tfvp.validate.runner import run_step
+    from tfvp.validate.runner import validate_step
 
     step = Ccp4PrivateerStep(tool=Tool(str(fake_programs(tmp_path / "ccp4", PRIVATEER)), "9.0"))
     glycan = _entry(tmp_path, "1abc", {"cif": "1abc.cif", "mtz": "1abc.mtz"})
     _model(glycan.files["cif"][0], ["ASN", "NAG"])
-    status, result = run_step(step, glycan)
+    status, result = validate_step(step, glycan)
     assert status == "done" and (result["issues"], result["wrong_configuration"]) == (3, 1)
     assert result["log"] == "validation/licensed/ccp4/privateer/privateer.log"
     plain = _entry(tmp_path, "2abc", {"cif": "2abc.cif", "mtz": "2abc.mtz"})
     _model(plain.files["cif"][0], ["ASN"])
-    assert run_step(step, plain)[0] == "not_applicable: no sugars in the model"
-    assert run_step(step, _entry(tmp_path, "3abc", {"cif": "3abc.cif"}))[0] == "no_input: needs mtz_path"
+    assert validate_step(step, plain)[0] == "not_applicable: no sugars in the model"
+    assert validate_step(step, _entry(tmp_path, "3abc", {"cif": "3abc.cif"}))[0] == "no_input: needs mtz_path"
 
 
 def test_phenix_steps_run_the_tool_and_record_what_made_their_numbers(phenix_db):

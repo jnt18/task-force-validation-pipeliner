@@ -215,7 +215,7 @@ this:
    values in `db.entries()`, and the stored results of the steps the
    needed ones read.
 4. **Running.** `runner.levels` sorts the steps into levels whose steps do
-   not depend on each other, and `runner.run_step` runs each: it checks
+   not depend on each other, and `runner.validate_step` runs each: it checks
    `applies_to`, fills the parameters (`runner.arguments`), creates
    `out_dir`, calls `run`, and turns the outcome into a status: `done`,
    `no_input: ...`, `not_applicable: ...` or `error: ...`. It never

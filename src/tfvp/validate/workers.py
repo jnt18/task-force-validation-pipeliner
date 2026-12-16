@@ -1,7 +1,7 @@
 """Validating several entries at once, in worker processes (``validate(workers=n)``).
 
 Each worker process gets its own copy of the step objects when it starts
-and runs the steps of one entry at a time (``tfvp.validate.runner.run_entry``).
+and runs the steps of one entry at a time (``tfvp.validate.runner.validate_entry``).
 It never opens the database: the main process sends it the entry's data
 (``EntryData``) and records the outcomes it sends back. Steps that read the
 database (``db``) or share a Docker container run in the main process.
@@ -20,7 +20,7 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from multiprocessing import get_context
 
 from tfvp.validate.base import ValidationStep
-from tfvp.validate.runner import EntryData, compares, run_entry
+from tfvp.validate.runner import EntryData, compares, validate_entry
 
 _STEPS: dict[str, ValidationStep] = {}
 
@@ -31,7 +31,7 @@ def _start(steps: dict[str, ValidationStep]) -> None:
 
 
 def _run(names: list[str], data: EntryData) -> tuple[list[tuple], dict[str, dict]]:
-    outcomes = run_entry({name: _STEPS[name] for name in names}, data)
+    outcomes = validate_entry({name: _STEPS[name] for name in names}, data)
     return outcomes, data.results
 
 
