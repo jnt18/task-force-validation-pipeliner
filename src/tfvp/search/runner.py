@@ -67,24 +67,14 @@ class MemoryCache:
         self.data.setdefault(namespace, {}).update(values)
 
 
-def level_of(attribute) -> str:
-    """An attribute's level: its ``level``, or ``"entity"``."""
-    return getattr(attribute, "level", "entity")
-
-
-def many_of(attribute) -> bool:
-    """Whether an attribute has a list of values: its ``many``, or ``False``."""
-    return bool(getattr(attribute, "many", False))
-
-
 def parameters(attribute) -> dict[str, inspect.Parameter]:
     """The inputs an attribute reads: its ``compute``'s parameters by name."""
     return {name: parameter for name, parameter in inspect.signature(attribute.compute).parameters.items()
             if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)}
 
 
-def inputs(attribute, names: Iterable[str]) -> list[str]:
-    """The attributes (among ``names``) an attribute reads."""
+def dependencies(attribute, names: Iterable[str]) -> list[str]:
+    """The attributes (among ``names``) an attribute reads: the counterpart of ``tfvp.validate.runner.dependencies``."""
     names = set(names)
     return [name for name in parameters(attribute) if name in names]
 
@@ -117,7 +107,7 @@ def order(attributes: Mapping[str, object]) -> list[str]:
     Raises:
         ValueError: If attributes read each other in a circle.
     """
-    needs = {name: set(inputs(attribute, attributes)) - {name} for name, attribute in attributes.items()}
+    needs = {name: set(dependencies(attribute, attributes)) - {name} for name, attribute in attributes.items()}
     ordered: list[str] = []
     while needs:
         ready = next((name for name, wanted in needs.items() if wanted <= set(ordered)), None)
@@ -134,7 +124,7 @@ def readers(attributes: Mapping[str, object], changed: Iterable[str]) -> set[str
     frontier = set(changed)
     while frontier:
         new = {name for name, attribute in attributes.items()
-               if name not in found and set(inputs(attribute, attributes)) & frontier}
+               if name not in found and set(dependencies(attribute, attributes)) & frontier}
         found |= new
         frontier = new
     return found - set(changed)
@@ -235,7 +225,7 @@ def compute_attributes(attributes: Mapping[str, object], entries: Iterable[str],
     rows = {"entity": entity_rows, "entry": list(entry_rows.values())}
     for name in order(attributes):
         attribute = attributes[name]
-        level, many = level_of(attribute), many_of(attribute)
+        level, many = attribute.level, attribute.many
         values = compute_attribute(attribute, rows[level], rcsb=rcsb, cache=cache)
         for row, value in zip(rows[level], values):
             row[name] = shape(name, row["id"], value, many)

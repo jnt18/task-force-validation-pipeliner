@@ -172,7 +172,7 @@ force's FASTA files (SARS-CoV, SARS-CoV-2 and H3N2) in `tfvp.presets.FASTA_DIR`;
 H3N2's proteins also name most H1N1 entities:
 
 ```python
-from tfvp.attributes import FastaMatch
+from tfvp.search.attributes import FastaMatch
 from tfvp.presets import FASTA_DIR
 
 protein = FastaMatch([FASTA_DIR / "H3N2.fasta"])   # or FastaMatch(["my_proteome.fasta"])
@@ -180,7 +180,7 @@ protein = FastaMatch([FASTA_DIR / "H3N2.fasta"])   # or FastaMatch(["my_proteome
 
 A FASTA file has one record per protein. Without FASTA files, leave the
 `protein` attribute out: by default it is the UniProt protein each entity
-comes from (`tfvp.attributes.UniProtMatch()`), with polyproteins split.
+comes from (`tfvp.search.attributes.UniProtMatch()`), with polyproteins split.
 
 ## 5. Add attributes
 
@@ -191,7 +191,7 @@ depositors'), the entity's names, the source organism and the entity's
 chains:
 
 ```python
-from tfvp.attributes import RcsbAttribute
+from tfvp.search.attributes import RcsbAttribute
 
 attributes = {
     "protein": protein,

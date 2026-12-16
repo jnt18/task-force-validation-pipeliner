@@ -44,7 +44,7 @@ def setup(tmp_path, monkeypatch):
 
 def fake_uniprot(monkeypatch):
     """UniProt without network; returns the list of fetched accessions."""
-    from tfvp import attributes
+    from tfvp.search import attributes
 
     fetched = []
 

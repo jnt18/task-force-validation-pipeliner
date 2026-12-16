@@ -1,7 +1,7 @@
 ---
 # API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
 owns:
-  - tfvp.attributes.*
+  - tfvp.search.attributes.*
 ---
 
 # Attributes (`attributes`)
@@ -13,7 +13,7 @@ a column: of the `entity` table for an entity-level attribute, of the
 `{name: attribute}`; the default is `{"protein": UniProtMatch()}`.
 
 ```python
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import FastaMatch, RcsbAttribute
 from tfvp.presets import FASTA_DIR
 
 attributes = {

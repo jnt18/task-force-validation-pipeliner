@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from tfvp.attributes import describe
+from tfvp.search.attributes import describe
 
 
 def stored(data_root: Path | None, layout: str, attributes: dict, base: Path | None, tools: dict | None = None) -> dict:
@@ -34,7 +34,7 @@ def stored(data_root: Path | None, layout: str, attributes: dict, base: Path | N
 
     Returns:
         ``{"data_root", "layout", "attributes", "tools"}`` with attributes as
-        descriptions (see ``tfvp.attributes.describe``) and tools as
+        descriptions (see ``tfvp.search.attributes.describe``) and tools as
         ``{"path", "version", "commands"}``.
     """
     root = Path(data_root).resolve() if data_root else None

@@ -24,7 +24,7 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/store.py` | `Store`, the SQLite file: schema, migrations, reading and writing records |
 | `tfvp/settings.py` | The definition as stored, and which changes are structural |
 | `tfvp/rcsb.py` | RCSB search and data API through rcsb-api; path checks (`resolve_path`, `find_paths`) |
-| `tfvp/attributes.py` | `UniProtMatch`, `FastaMatch`, `RcsbAttribute`, the attribute protocol and the database's cache |
+| `tfvp/search/attributes.py` | `UniProtMatch`, `FastaMatch`, `RcsbAttribute`, the attribute protocol and the database's cache |
 | `tfvp/search/` | The search stage's runner, laid out like `tfvp/validate/` and `tfvp/download/`: `runner.py` (`order`, `readers`, `compute_attribute`, `compute_attributes`, `MemoryCache`) |
 | `tfvp/layout.py` | Folder templates |
 | `tfvp/download/` | The download stage, laid out like `tfvp/validate/`: `filetypes.py` (`FileType`, `FileSpec`, the built-in types, structure factors to MTZ), `runner.py` (`plan_entry`, `download_group`, `download_entry`) and `downloader.py` (the asynchronous HTTP `Downloader`) |

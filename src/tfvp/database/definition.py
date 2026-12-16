@@ -10,7 +10,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tfvp import settings as settings_io
-from tfvp.attributes import Cache, UniProtMatch, column_type, level_of, many_of, rebuild
+from tfvp.search.attributes import Attribute, Cache, UniProtMatch, column_type, rebuild
 from tfvp.download.downloader import Downloader
 from tfvp.layout import BUILT_IN_FIELDS, check_template
 from tfvp.search import runner as attribute_runner
@@ -76,11 +76,12 @@ class DefinitionMixin:
                 raise ValueError(f"Attribute name {name!r} must be a Python identifier and not one of {RESERVED}")
             if isinstance(value, str):
                 raise TypeError(f"Attribute {name!r} is a string; pass RCSB paths as "
-                                f"tfvp.attributes.RcsbAttribute({value!r})")
-            if not callable(getattr(value, "compute", None)):
-                raise TypeError(f"Attribute {name!r} must have a compute method (see tfvp.search.runner)")
-            if level_of(value) not in ("entity", "entry"):
-                raise ValueError(f"Attribute {name!r} has level {level_of(value)!r}; use 'entity' or 'entry'")
+                                f"tfvp.search.attributes.RcsbAttribute({value!r})")
+            if not isinstance(value, Attribute):
+                raise TypeError(f"Attribute {name!r} must be a tfvp.search.attributes.Attribute, e.g. "
+                                f"RcsbAttribute(path) or a subclass of your own; got {value!r}")
+            if value.level not in ("entity", "entry"):
+                raise ValueError(f"Attribute {name!r} has level {value.level!r}; use 'entity' or 'entry'")
             attribute_runner.check_parameters(name, value, self.attributes)
         attribute_runner.order(self.attributes)  # raises for attributes reading each other in a circle
         check_template(layout, self.attributes)
@@ -234,7 +235,7 @@ class DefinitionMixin:
 
     def _shapes(self) -> dict[str, tuple[str, bool]]:
         """``{name: (level, many)}`` of the attributes, as the store needs them."""
-        return {name: (level_of(value), many_of(value)) for name, value in self.attributes.items()}
+        return {name: (value.level, value.many) for name, value in self.attributes.items()}
 
     def __repr__(self) -> str:
         return (f"Database({self.database_path and str(self.database_path)!r}, "
@@ -258,9 +259,11 @@ class DefinitionMixin:
                                   + "\nUndo the changes, or pass accept_changes=True to apply them.")
         before = (old or {}).get("attributes", {})
         for name, description in new["attributes"].items():
-            check = getattr(self.attributes[name], "check", None)
-            if before.get(name) != description and callable(check):
-                check(**self._services(check))
+            attribute = self.attributes[name]
+            if before.get(name) != description:
+                reason = attribute.missing_requirements(**self._services(attribute.missing_requirements))
+                if reason:
+                    raise ValueError(f"Attribute {name!r} cannot work: {reason}")
         # An attribute keeps its values unless it changed or reads (directly or not) one that changed.
         changed = [name for name in before if new["attributes"].get(name) != before[name]]
         stale = [*changed, *sorted(attribute_runner.readers(self.attributes, changed))]
@@ -270,7 +273,7 @@ class DefinitionMixin:
             if stored_queries.get(name) != node:
                 self.store.save_query(name, node)
         self.store.sync_attribute_columns(
-            {name: (level_of(value), column_type(value)) for name, value in self.attributes.items()}, stale)
+            {name: (value.level, column_type(value)) for name, value in self.attributes.items()}, stale)
         self.store.set_meta("definition", new)
 
     def remove(self, entries: Sequence[str] | str = (), queries: Sequence[str] | str = (),

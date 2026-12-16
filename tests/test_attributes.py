@@ -40,7 +40,7 @@ from fakes import (
 )
 
 from tfvp import Database, SettingsChanged
-from tfvp.attributes import RcsbAttribute, UniProtMatch
+from tfvp.search.attributes import Attribute, RcsbAttribute, UniProtMatch
 
 
 def test_attributes_are_stored_used_in_layout_and_backfilled(setup):
@@ -116,7 +116,7 @@ def test_attributes_read_the_attributes_their_parameters_name(setup):
     make(attributes=reordered, layout="{journal}/{entry}")  # the order given does not matter
 
     with pytest.raises(ValueError, match="'titel', which the database cannot give"):
-        class Typo:
+        class Typo(Attribute):
             def compute(self, titel):
                 return titel
         make(attributes={**DESCRIPTION, "typo": Typo()}, layout="{entry}")
@@ -163,7 +163,7 @@ def test_computed_attribute_is_stored_rebuilt_or_must_be_passed_again(setup):
     reopened = Database.open(root / "db.sqlite", attributes={"shout": Local("!")}, rcsb=lambda: rcsb)
     assert list(reopened.attributes) == ["description", "shout"]  # passed again, same place
     reopened.close()
-    with pytest.raises(TypeError, match="compute"):
+    with pytest.raises(TypeError, match="must be a tfvp.search.attributes.Attribute"):
         make(attributes={"shout": object()}, layout="{shout}/{entry}")
 
 
@@ -208,7 +208,7 @@ def test_uniprot_match_uses_rcsb_mappings_and_splits_polyproteins(fake_uniprot):
     "Replicase polyprotein 1ab", and against fetching UniProt repeatedly.
     Example: residues 67–138 of P1 give ``nsp2``; 67–216 give ``nsp3, nsp2``; an
     unmapped entity is aligned to the cached entries; RNA gives ``rna``."""
-    from tfvp.attributes import UniProtMatch
+    from tfvp.search.attributes import UniProtMatch
 
     rcsb = FakeRcsb()
     rcsb.alignments = {"a_1": [{"accession": "P1", "start": 67, "end": 138}],      # nsp2
@@ -235,7 +235,7 @@ def test_uniprot_products_with_the_same_sequence_keep_one_name():
     Protects against nsp2 from pp1a and from pp1ab ending up in two folders
     because UniProt names them differently. Example: a second entry's
     "nsp2 (other name)" with the same sequence is renamed ``nsp2``."""
-    from tfvp.attributes import Product, Reference, consistent_names
+    from tfvp.search.attributes import Product, Reference, consistent_names
 
     short = Reference("P2", "Polyprotein 1a", POLYPROTEIN[:138], (Product("nsp2 (other name)", 67, 138),))
     renamed = consistent_names([uniprot_entries()[0], short])
@@ -328,3 +328,25 @@ def test_attributes_run_on_their_own_and_in_dependency_order():
 
     with pytest.raises(ValueError, match="returned 1 values for 2 rows"):
         compute_attribute(TooFew(), [{"id": "x"}, {"id": "y"}])
+
+
+def test_an_attribute_that_cannot_work_is_refused_when_added(setup):
+    """``missing_requirements`` says why an attribute cannot work; the database refuses it then, not mid-search.
+
+    Protects against a search failing after an hour because a file is
+    missing. Example: an attribute whose FASTA file is gone is refused with
+    the reason; it gets the database's ``rcsb`` when it asks for it."""
+    make, rcsb, _, root = setup
+    seen = []
+
+    class NeedsFile(Attribute):
+        def compute(self, id):
+            return id
+
+        def missing_requirements(self, rcsb):
+            seen.append(rcsb)
+            return "refs.fasta does not exist"
+
+    with pytest.raises(ValueError, match="Attribute 'refs' cannot work: refs.fasta does not exist"):
+        make(attributes={"refs": NeedsFile()}, layout="{entry}")
+    assert seen == [rcsb]

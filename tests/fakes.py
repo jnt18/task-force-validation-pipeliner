@@ -12,7 +12,7 @@ from pathlib import Path
 import gemmi
 
 from tfvp import Database
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import Attribute, FastaMatch, RcsbAttribute
 from tfvp.search.runner import MemoryCache
 from tfvp.download.downloader import NotAvailable
 from tfvp.validate.base import Metric, Validator
@@ -132,7 +132,7 @@ class NeedsPdb(FakeValidator):
         return {"value": 42}
 
 
-class Shout:
+class Shout(Attribute):
     """A computed attribute defined at module level, so it can be rebuilt."""
 
     calls = 0
@@ -184,7 +184,7 @@ def reopen(root, rcsb):
     return Database.open(root / "db.sqlite", rcsb=lambda: rcsb)
 
 
-class Journals:
+class Journals(Attribute):
     """An entry-level attribute that reads an entity attribute, an entry attribute and an entry column."""
 
     level = "entry"
@@ -214,7 +214,7 @@ class NeedsTool(FakeValidator):
         return "the tool is not installed; install it with X"
 
 
-class Antibody:
+class Antibody(Attribute):
     """A category of your own, as in the docs: reads the description attribute."""
 
     level = "entity"
@@ -230,7 +230,7 @@ RECEPTOR = "MSSSSWLLLSLVAVTAAQSTIEEQAKTFLDKFNHEAEDLFYQSSLASWNYNTNITEENVQNMNNAGDK
 
 def uniprot_entries():
     """Two UniProt entries: a polyprotein P1 with products nsp1-nsp4 and a receptor Q1."""
-    from tfvp.attributes import Product, Reference
+    from tfvp.search.attributes import Product, Reference
 
     return [Reference("P1", "Polyprotein", POLYPROTEIN, (
                 Product("Polyprotein", 1, 336), Product("nsp1", 1, 66), Product("nsp2", 67, 138),

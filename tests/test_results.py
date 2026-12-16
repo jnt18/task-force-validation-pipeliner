@@ -38,7 +38,7 @@ from fakes import (
 )
 
 from tfvp import Database
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import FastaMatch, RcsbAttribute
 from tfvp.validate.base import load_summary
 from tfvp.validate.readme import render_readme
 

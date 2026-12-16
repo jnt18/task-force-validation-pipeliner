@@ -2,7 +2,7 @@
 
 `db.search` stores, for every entity (or entry) it finds, the values of
 the database's attributes: columns of the `entity` and `entry` tables. Most
-come from RCSB (`tfvp.attributes.RcsbAttribute`, see
+come from RCSB (`tfvp.search.attributes.RcsbAttribute`, see
 [Attributes](../database/attributes.md)); an attribute of your own is a
 class with a `compute` method.
 
@@ -15,7 +15,7 @@ fetching data from elsewhere can ask for many at a time.
 ```python
 import tfvp
 from rcsbapi.search import search_attributes as attrs
-from tfvp.attributes import RcsbAttribute
+from tfvp.search.attributes import RcsbAttribute
 
 class Kind:
     """Antibody or not, from the description RCSB gives each entity."""

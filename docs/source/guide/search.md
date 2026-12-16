@@ -28,7 +28,7 @@ DOI:
 ```python
 import tfvp
 from rcsbapi.search import search_attributes as attrs
-from tfvp.attributes import RcsbAttribute
+from tfvp.search.attributes import RcsbAttribute
 
 query = ((attrs.rcsb_entity_source_organism.scientific_name == "Severe acute respiratory syndrome coronavirus 2")
          & (attrs.rcsb_entry_info.resolution_combined <= 0.9))

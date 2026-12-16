@@ -26,7 +26,7 @@ import pytest
 from fakes import DESCRIPTION, FILES, QUERY, VALIDATE, reopen
 
 from tfvp import Database, MissingDataRoot, SettingsChanged, presets
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import FastaMatch, RcsbAttribute
 from tfvp.rcsb import load_query
 
 

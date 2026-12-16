@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from tfvp.attributes import level_of, many_of
 from tfvp.layout import entry_path
 from tfvp.store import gaps, merge_ranges
 
@@ -109,9 +108,9 @@ class SearchMixin:
         stored = 0
         for name in runner.order(self.attributes):
             attribute = self.attributes[name]
-            level, many = level_of(attribute), many_of(attribute)
-            reads = {other: (level_of(self.attributes[other]), many_of(self.attributes[other]))
-                     for other in runner.inputs(attribute, self.attributes)}
+            level, many = attribute.level, attribute.many
+            reads = {other: (self.attributes[other].level, self.attributes[other].many)
+                     for other in runner.dependencies(attribute, self.attributes)}
             rows = self.store.records_without(name, level, reads)
             if not rows:
                 continue

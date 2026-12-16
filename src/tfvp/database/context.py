@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 
-from tfvp.attributes import level_of, many_of
 from tfvp.rcsb import same_model
 
 
@@ -121,8 +120,8 @@ class StepContext:
         Returns:
             ``{entity_id: {attribute: value}}``, e.g. ``{"6m0j_2": {"protein": ["Spike glycoprotein"]}}``.
         """
-        shapes = {name: many_of(attribute) for name, attribute in self._db.attributes.items()
-                  if level_of(attribute) == "entity"}
+        shapes = {name: attribute.many for name, attribute in self._db.attributes.items()
+                  if attribute.level == "entity"}
         return self._db.store.entity_values(entry_id, shapes)
 
     def references(self, values: Mapping[str, object], attribute: str) -> dict[str, list[dict]]:

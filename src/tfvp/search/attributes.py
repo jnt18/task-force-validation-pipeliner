@@ -13,11 +13,11 @@ A value is a single number or text, or, for an attribute with
         "protein": UniProtMatch(),
     }
 
-    class Antibody:
+    class Antibody(Attribute):
         def compute(self, description: list) -> list:
             return ["antibody" if "Fab" in (d or "") else "other" for d in description]
 
-An attribute's ``compute`` names what it reads, as a validation step's
+An attribute's ``compute`` names what it reads, as a validator's
 ``run`` does: ``id`` and ``entry_id``, any column of ``Database.entries()``
 (``title``, ``method``, ...), other attributes, and the services ``rcsb``
 (the RCSB client) and ``cache`` (data fetched from elsewhere, kept in the
@@ -37,9 +37,9 @@ built-in attributes create their own RCSB client and an in-memory cache.
 ``tfvp.search.runner.compute_attributes`` computes several for real
 entries, straight from RCSB.
 
-An optional ``check`` method, taking ``rcsb`` and ``cache`` like
-``compute``, runs when the attribute is added to a database and raises
-``ValueError`` if it cannot work.
+An optional ``missing_requirements`` method, as validators have, says why
+the attribute cannot work (``None`` if it can) when it is added to a
+database; it may take ``rcsb`` and ``cache`` like ``compute``.
 
 An attribute that names entities after reference sequences can also give
 those sequences, for the ``sequence`` validation step, with a
@@ -82,32 +82,51 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Protocol
 
 from tqdm.auto import tqdm
 
-from tfvp.search.runner import level_of, many_of
 
-logger = logging.getLogger("tfvp.attributes")
+logger = logging.getLogger("tfvp.search.attributes")
 NOT_ASSIGNED = "not_assigned"
 
 
-class Attribute(Protocol):
-    """What the database needs from an attribute: a ``compute`` whose parameters name what it reads.
+class Attribute:
+    """Base class of attributes; subclasses implement ``compute``.
 
-    ``level`` (default ``"entity"``) and ``many`` (default ``False``) are optional.
+    The counterpart of ``tfvp.download.filetypes.FileType`` and
+    ``tfvp.validate.base.Validator``. Unlike those, an attribute's name is
+    the key it is given under in ``Database(attributes={...})``.
+
+    Attributes:
+        level: ``"entity"`` (one value per polymer entity, the default) or
+            ``"entry"`` (one per entry).
+        many: Whether ``compute`` gives a list of values per row; stored
+            sorted and without duplicates.
     """
 
-    level: str
-    many: bool
+    level = "entity"
+    many = False
 
     def compute(self, **columns) -> list:
-        """One value per row (see ``tfvp.search.runner``)."""
+        """One value per row; the parameters name what the attribute reads (see ``tfvp.search.runner``)."""
+        raise NotImplementedError
+
+    def settings(self) -> dict:
+        """The arguments that recreate this attribute (stored in the database's definition)."""
+        return {}
+
+    def missing_requirements(self) -> str | None:
+        """Why the attribute cannot work here (a missing file, a service that does not answer), or ``None``.
+
+        Asked when the attribute is added to a database, which then refuses
+        it. Like ``compute``, it may take ``rcsb`` and ``cache``.
+        """
+        return None
 
 
 def column_type(attribute) -> str:
     """The SQLite type of an attribute's column: ``TEXT`` (JSON) for lists, else its ``sql_type`` or none."""
-    return "TEXT" if many_of(attribute) else getattr(attribute, "sql_type", "")
+    return "TEXT" if attribute.many else getattr(attribute, "sql_type", "")
 
 
 def read_fasta(paths: Sequence[str | Path]) -> list[tuple[str, str]]:
@@ -177,7 +196,7 @@ def fasta_records(paths: Sequence[str | Path]) -> list[dict]:
     return proteins
 
 
-class FastaMatch:
+class FastaMatch(Attribute):
     """Names entities after the reference sequence they match (an entity-level attribute).
 
     Each reference sequence is searched against the entities with RCSB
@@ -362,7 +381,7 @@ def _services(rcsb, cache, need_rcsb: bool = True):
 # RCSB --------------------------------------------------------------------------------------
 
 
-class RcsbAttribute:
+class RcsbAttribute(Attribute):
     """A field of RCSB's data API.
 
     The path says where the values belong. Paths from a polymer entity
@@ -584,7 +603,7 @@ def name_region(reference: Reference, start: int, end: int) -> list[str]:
     return names
 
 
-class UniProtMatch:
+class UniProtMatch(Attribute):
     """Names entities after the UniProt proteins they come from.
 
     No setup needed: RCSB records which UniProt entry each entity comes from
@@ -793,8 +812,8 @@ def describe(attribute) -> dict:
     """
     cls = type(attribute)
     settings = attribute.settings() if hasattr(attribute, "settings") else {}
-    return {"class": f"{cls.__module__}:{cls.__qualname__}", "settings": settings, "level": level_of(attribute),
-            "many": many_of(attribute), "type": column_type(attribute)}
+    return {"class": f"{cls.__module__}:{cls.__qualname__}", "settings": settings, "level": attribute.level,
+            "many": attribute.many, "type": column_type(attribute)}
 
 
 def rebuild(description: dict):

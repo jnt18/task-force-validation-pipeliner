@@ -31,7 +31,7 @@ def _organism(name: str, without: str | None = None):
 
 
 def _definition(queries: dict, fasta: list[str]) -> dict:
-    from tfvp.attributes import FastaMatch
+    from tfvp.search.attributes import FastaMatch
 
     return {"queries": queries, "attributes": {"protein": FastaMatch([FASTA_DIR / name for name in fasta])},
             "layout": LAYOUT}

@@ -69,9 +69,9 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
         attributes: ``{name: attribute}`` stored for every polymer entity
             (or entry, for entry-level attributes) and usable in ``layout``.
             An attribute is an object with a ``compute`` method, such as
-            ``tfvp.attributes.UniProtMatch()``,
+            ``tfvp.search.attributes.UniProtMatch()``,
             ``RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")``
-            or your own class (see ``tfvp.attributes``). Each is computed
+            or your own class (see ``tfvp.search.attributes``). Each is computed
             after the attributes its ``compute`` reads.
         layout: Folder template over the attributes and ``entry``, ``query``,
             ``method`` and ``year`` (see ``tfvp.layout``).
