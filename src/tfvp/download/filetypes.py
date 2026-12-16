@@ -1,9 +1,10 @@
 """File types: where an entry's files come from, and where they are in its folder.
 
-A file type has a name, its ``kind``: the ``kind`` column of the ``file``
-table, the name ``db.download(file_types=[...])`` takes, and the parameter
-through which a validation step receives the file (``<kind>_path``, or
-``<kind>_paths`` for every file of that kind). It does two things:
+A file type has a ``name``, as a validator does: the name
+``db.download(file_types=[...])`` takes, the ``kind`` column of the
+``file`` table, and the parameter through which a validator receives the
+file (``<name>_path``, or ``<name>_paths`` for every file of that type). It
+does two things:
 
 - ``plan(entry)``: what to download for an entry, as ``FileSpec``
   (URL and file name); ``[]`` if the type does not apply to it;
@@ -31,10 +32,11 @@ Built in (the defaults):
 
 Your own, from any URL::
 
-    db = tfvp.Database(..., file_types={"alphafold": UrlFile(
-        "https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.cif", name="{id}_alphafold.cif")})
+    db = tfvp.Database(..., file_types=[UrlFile(
+        "alphafold", "https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.cif",
+        file_name="{id}_alphafold.cif")])
 
-and a step that takes ``alphafold_path: Path`` gets the file. For anything a
+and a validator that takes ``alphafold_path: Path`` gets the file. For anything a
 URL template cannot say (conditions, several files), subclass ``FileType``;
 the built-in types below are short examples.
 """
@@ -56,7 +58,7 @@ class FileSpec:
     """One file an entry needs.
 
     Attributes:
-        name: File name inside the entry folder.
+        file_name: File name inside the entry folder.
         url: Download URL; ``None`` for files made from another one (``mtz``).
         file_type: The name of the file type it is recorded under in the ``file``
             table, e.g. ``"sf_cif"``; empty (the default): that of the file type
@@ -66,7 +68,7 @@ class FileSpec:
             and the ``.mtz`` made from it); default: each file on its own.
     """
 
-    name: str
+    file_name: str
     url: str | None
     file_type: str = ""
     gunzip: bool = True
@@ -81,10 +83,14 @@ class FileType:
     """Base class of file types; subclasses implement ``plan`` and ``find``.
 
     Attributes:
-        many: Whether an entry can have several files of this type; steps then
-            read them with ``<kind>_paths`` (a list).
+        name: The file type's name (``"cif"``, ``"mtz"``): what
+            ``db.download(file_types=[...])`` takes and validators read as
+            ``<name>_path``. A Python identifier.
+        many: Whether an entry can have several files of this type; validators
+            then read them with ``<name>_paths`` (a list).
     """
 
+    name = ""
     many = False
 
     def plan(self, entry: dict) -> list[FileSpec]:
@@ -149,12 +155,12 @@ class FileType:
 
         async def fetch() -> list[dict]:
             async with Downloader(connections=connections) as downloader:
-                return await download_entry({type(self).__name__: self}, row, folder, downloader,
-                                            needed=lambda spec: not (folder / spec.name).is_file())
+                return await download_entry({self.name: self}, row, folder, downloader,
+                                            needed=lambda spec: not (folder / spec.file_name).is_file())
 
         with ThreadPoolExecutor(1) as pool:  # its own event loop: works inside Jupyter too
             results = pool.submit(asyncio.run, fetch()).result()
-        failed = [f"{r['spec'].name}: {r['error']}" for r in results if r["status"] == "error"]
+        failed = [f"{r['spec'].file_name}: {r['error']}" for r in results if r["status"] == "error"]
         if failed:
             raise RuntimeError(f"Downloading {row['id']} failed: {'; '.join(failed)}")
         return self.find(folder, row["id"])
@@ -187,21 +193,24 @@ class UrlFile(FileType):
     a field gets no file (the file type does not apply to it).
 
     Args:
+        name: The file type's name, e.g. ``"alphafold"``; validators read the
+            file as ``alphafold_path``.
         url: URL template, e.g. ``"https://example.org/models/{id}.cif"``.
-        name: File name template in the entry folder (default: the URL's last part).
+        file_name: File name template in the entry folder (default: the URL's last part).
         gunzip: Whether the server sends gzip data to decompress (``.gz`` URLs).
     """
 
-    def __init__(self, url: str, name: str | None = None, gunzip: bool | None = None):
+    def __init__(self, name: str, url: str, file_name: str | None = None, gunzip: bool | None = None):
+        self.name = name
         self.url = url
-        self.name = name or url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".gz")
+        self.file_name = file_name or url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".gz")
         self.gunzip = url.endswith(".gz") if gunzip is None else gunzip
 
     def __repr__(self) -> str:
-        return f"UrlFile({self.url!r}, name={self.name!r})"
+        return f"UrlFile({self.name!r}, {self.url!r}, file_name={self.file_name!r})"
 
     def settings(self) -> dict:
-        return {"url": self.url, "name": self.name, "gunzip": self.gunzip}
+        return {"name": self.name, "url": self.url, "file_name": self.file_name, "gunzip": self.gunzip}
 
     def _fill(self, template: str, entry: dict) -> str | None:
         fields = [f for _, f, _, _ in string.Formatter().parse(template) if f]
@@ -216,14 +225,14 @@ class UrlFile(FileType):
         return template.format(**values)
 
     def plan(self, entry: dict) -> list[FileSpec]:
-        url, name = self._fill(self.url, entry), self._fill(self.name, entry)
-        if url is None or name is None:
+        url, file_name = self._fill(self.url, entry), self._fill(self.file_name, entry)
+        if url is None or file_name is None:
             return []
-        return [FileSpec(name, url, gunzip=self.gunzip)]
+        return [FileSpec(file_name, url, gunzip=self.gunzip)]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         # the name template may use attributes; match the parts we know
-        pattern = self.name.replace("{id}", entry_id)
+        pattern = self.file_name.replace("{id}", entry_id)
         if "{" not in pattern:
             path = Path(folder) / pattern
             return [path] if path.is_file() else []
@@ -240,6 +249,13 @@ class Model(FileType):
 
     def __init__(self, extension: str):
         self.extension = extension
+        self.name = extension
+
+    def __repr__(self) -> str:
+        return f"Model({self.extension!r})"
+
+    def settings(self) -> dict:
+        return {"extension": self.extension}
 
     def plan(self, entry: dict) -> list[FileSpec]:
         name = f"{entry['id']}.{self.extension}"
@@ -254,6 +270,8 @@ class Model(FileType):
 
 class StructureFactors(FileType):
     """``{id}-sf.cif``: deposited structure factors, for diffraction entries that have them."""
+
+    name = "sf_cif"
 
     def plan(self, entry: dict) -> list[FileSpec]:
         if not any(m in _methods(entry) for m in DIFFRACTION_METHODS) or entry.get("has_experimental_data") == 0:
@@ -315,6 +333,8 @@ def _free_set_from_status(block) -> None:
 class Mtz(FileType):
     """``{id}.mtz``, converted from the structure factors (which are downloaded for it)."""
 
+    name = "mtz"
+
     def plan(self, entry: dict) -> list[FileSpec]:
         sources = StructureFactors().plan(entry)
         if not sources:
@@ -339,6 +359,8 @@ class EmdbMap(FileType):
     maps and masks.
     """
 
+    name = "em_map"
+
     def plan(self, entry: dict) -> list[FileSpec]:
         emd = _first_emdb(entry)
         if emd is None:
@@ -355,6 +377,8 @@ class EmdbMap(FileType):
 class EmdbHeader(FileType):
     """The EMDB header (``emd-{n}.xml``) of the entry's map: resolution, recommended contour level."""
 
+    name = "em_header"
+
     def plan(self, entry: dict) -> list[FileSpec]:
         emd = _first_emdb(entry)
         if emd is None:
@@ -367,14 +391,8 @@ class EmdbHeader(FileType):
 
 
 #: The built-in file types, by name.
-BUILT_IN: dict[str, FileType] = {
-    "cif": Model("cif"),
-    "pdb": Model("pdb"),
-    "sf_cif": StructureFactors(),
-    "mtz": Mtz(),
-    "em_map": EmdbMap(),
-    "em_header": EmdbHeader(),
-}
+BUILT_IN: dict[str, FileType] = {file_type.name: file_type for file_type in (
+    Model("cif"), Model("pdb"), StructureFactors(), Mtz(), EmdbMap(), EmdbHeader())}
 
 
 def find_files(folder: Path, entry_id: str, file_types: dict[str, FileType] | None = None) -> dict[str, list[Path]]:

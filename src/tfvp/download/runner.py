@@ -48,16 +48,16 @@ async def download_group(downloader, directory: Path, specs: list[FileSpec]) -> 
             continue
         try:
             if spec.url:
-                size = await downloader.get(spec.url, directory / spec.name, spec.gunzip)
+                size = await downloader.get(spec.url, directory / spec.file_name, spec.gunzip)
             else:  # derived file
-                size = await asyncio.to_thread(sf_cif_to_mtz, directory / specs[0].name, directory / spec.name)
+                size = await asyncio.to_thread(sf_cif_to_mtz, directory / specs[0].file_name, directory / spec.file_name)
             results.append({"spec": spec, "status": "ok", "size": size, "error": None})
         except NotAvailable:
             failed = "unavailable"
             results.append({"spec": spec, "status": "unavailable", "size": None, "error": None})
         except Exception as exc:  # noqa: BLE001 - recorded and retried on the next run
             failed = "error"
-            logger.warning("Could not fetch %s: %s", spec.name, exc)
+            logger.warning("Could not fetch %s: %s", spec.file_name, exc)
             results.append({"spec": spec, "status": "error", "size": None, "error": str(exc)[:500]})
     return results
 
@@ -84,10 +84,10 @@ def plan_entry(file_types: Mapping[str, FileType], entry: Mapping,
     specs: dict[str, FileSpec] = {}
     for name, file_type in file_types.items():
         for spec in file_type.plan(dict(entry)):
-            specs.setdefault(spec.name, replace(spec, file_type=spec.file_type or name))
+            specs.setdefault(spec.file_name, replace(spec, file_type=spec.file_type or name))
     groups: dict[str, list[FileSpec]] = {}
     for spec in specs.values():
-        groups.setdefault(spec.group or spec.name, []).append(spec)
+        groups.setdefault(spec.group or spec.file_name, []).append(spec)
     return [group for group in groups.values() if needed is None or any(needed(spec) for spec in group)]
 
 

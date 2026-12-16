@@ -24,7 +24,7 @@ class FilesMixin:
         unknown = [kind for kind in file_types if kind not in self.file_types]
         if unknown:
             raise ValueError(f"Unknown file type(s) {unknown}; this database has {list(self.file_types)} "
-                             f"(add your own with tfvp.Database(..., file_types={{name: UrlFile(...)}}))")
+                             f"(add your own with tfvp.Database(..., file_types=[UrlFile(name, url)]))")
         return {kind: self.file_types[kind] for kind in file_types}
 
     @staticmethod
@@ -54,12 +54,12 @@ class FilesMixin:
         records = self.store.files(entry["id"])
         adopted = 0
         for specs in plan_entry(self._entry_file_types(file_types), self._row(entry)):
-            if any(s.name in records for s in specs):
+            if any(s.file_name in records for s in specs):
                 continue
-            paths = [directory / s.name for s in specs]
+            paths = [directory / s.file_name for s in specs]
             if all(p.is_file() and p.stat().st_mtime >= since for p in paths):
                 for spec, path in zip(specs, paths):
-                    self.store.set_file(entry["id"], spec.name, spec.file_type, status="ok", revision=entry["version"],
+                    self.store.set_file(entry["id"], spec.file_name, spec.file_type, status="ok", revision=entry["version"],
                                         url=spec.url, size=path.stat().st_size)
                 adopted += 1
         return adopted
@@ -76,15 +76,15 @@ class FilesMixin:
         directory = self.data_root / entry["path"]
 
         def needed(spec):
-            record = records.get(spec.name)
+            record = records.get(spec.file_name)
             if record is None or not same_model(record["revision"], entry["version"]) or record["status"] == "error":
                 return True
             if record["status"] == "ok":
-                return not (directory / spec.name).is_file()
+                return not (directory / spec.file_name).is_file()
             return record["status"] == "deleted" and refetch_deleted
 
         groups = plan_entry(self._entry_file_types(file_types), self._row(entry), needed)
-        return {spec.name for group in groups for spec in group}
+        return {spec.file_name for group in groups for spec in group}
 
     def _files_ready(self, entry: dict) -> bool:
         """Whether the entry's downloads for its current revision finished (none failed or deleted)."""
@@ -97,7 +97,7 @@ class FilesMixin:
     def _record_fetch(self, entry: dict, results: list[dict], transient: bool) -> None:
         for result in results:
             spec = result["spec"]
-            self.store.set_file(entry["id"], spec.name, spec.file_type, status=result["status"],
+            self.store.set_file(entry["id"], spec.file_name, spec.file_type, status=result["status"],
                                 revision=entry["version"], url=spec.url, size=result["size"],
                                 transient=transient, error=result["error"])
 
@@ -137,7 +137,7 @@ class FilesMixin:
                 async def one(entry, file_types, names):
                     results = await download_entry(self._entry_file_types(file_types), self._row(entry),
                                                    self.data_root / entry["path"], downloader,
-                                                   needed=lambda spec: spec.name in names)
+                                                   needed=lambda spec: spec.file_name in names)
                     return entry, results
 
                 if ahead:

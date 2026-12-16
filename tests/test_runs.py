@@ -171,7 +171,7 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
 
     def names(method):
         entry = {"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1}
-        return [s.name for kind in ("cif", "mtz") for s in BUILT_IN[kind].plan(entry)]
+        return [s.file_name for kind in ("cif", "mtz") for s in BUILT_IN[kind].plan(entry)]
 
     assert "1abc-sf.cif" in names("ELECTRON CRYSTALLOGRAPHY")  # MicroED
     assert "1abc-sf.cif" in names("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
@@ -537,3 +537,33 @@ def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatc
     calls = len(downloader.calls)
     assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
     assert len(downloader.calls) == calls
+
+
+def test_own_file_types_are_named_by_their_name_attribute(setup):
+    """A database's own file types are a list; each is known by its ``name``, as a validator is.
+
+    Protects against a file type stored under one name and read under
+    another, and against two types silently sharing a name. Example:
+    ``UrlFile("assembly", ...)`` is downloaded as ``file_types=["assembly"]``
+    into ``1abc-assembly1.cif`` and survives reopening; two types named
+    ``assembly``, or one named ``my-assembly``, are refused."""
+    from fakes import FILES, reopen
+
+    from tfvp.download.filetypes import UrlFile
+
+    make, rcsb, downloader, root = setup
+    rcsb.add("1abc", "2026-01-10")
+    assembly = UrlFile("assembly", "https://example.org/{id}-assembly1.cif.gz", file_name="{id}-assembly1.cif")
+    db = make(file_types=[assembly])
+    db.update(start="beginning", end="2026-01-31", file_types=[*FILES, "assembly"])
+    assert [p.name for p in root.rglob("*-assembly1.cif")] == ["1abc-assembly1.cif"]
+    assert db.config()["file_types"] == [assembly]
+    db.close()
+    reopened = reopen(root, rcsb)
+    assert reopened.file_types["assembly"].settings() == assembly.settings()
+    reopened.close()
+
+    with pytest.raises(ValueError, match="Two file types are named 'assembly'"):
+        make(file_types=[assembly, assembly])
+    with pytest.raises(ValueError, match="must be a Python identifier"):
+        make(file_types=[UrlFile("my-assembly", "https://example.org/{id}.cif")])

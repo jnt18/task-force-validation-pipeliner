@@ -44,7 +44,7 @@ class DefinitionMixin:
     def __init__(self, database_path: str | Path | None = None, *, queries: Mapping[str, object] = NO_OPTIONS,
                  data_root: str | Path | None = None, attributes: Mapping[str, object] = DEFAULT_ATTRIBUTES,
                  layout: str = DEFAULT_LAYOUT, tools: Mapping[str, object] = NO_OPTIONS,
-                 file_types: Mapping[str, object] = NO_OPTIONS,
+                 file_types: Sequence[object] = (),
                  accept_changes: bool = False, read_existing: bool | None = None,
                  rcsb: Callable[[], RcsbClient] = RcsbClient, downloader: Callable[..., Downloader] = Downloader):
         from tfvp.download.filetypes import BUILT_IN, FileType
@@ -52,15 +52,20 @@ class DefinitionMixin:
         self.database_path = Path(database_path).resolve() if database_path else None
         self.layout_template = layout
         self.attributes = dict(attributes)
-        for name, value in file_types.items():
-            if not name.isidentifier():
-                raise ValueError(f"File type name {name!r} must be a Python identifier (steps take it as {name}_path)")
+        own: dict[str, FileType] = {}
+        for value in file_types:
             if not isinstance(value, FileType):
-                raise TypeError(f"File type {name!r} must be a tfvp.download.filetypes.FileType, e.g. UrlFile(url), "
-                                f"got {value!r}")
-        #: ``{kind: FileType}``: the built-in file types and the database's own (which may replace them).
-        self.file_types = {**BUILT_IN, **file_types}
-        self._own_file_types = dict(file_types)
+                raise TypeError(f"File types must be tfvp.download.filetypes.FileType objects, e.g. "
+                                f"UrlFile(name, url); got {value!r}")
+            if not value.name.isidentifier():
+                raise ValueError(f"File type name {value.name!r} of {value!r} must be a Python identifier "
+                                 f"(validators take it as {value.name or 'name'}_path)")
+            if value.name in own:
+                raise ValueError(f"Two file types are named {value.name!r}")
+            own[value.name] = value
+        #: ``{name: FileType}``: the built-in file types and the database's own (which may replace them).
+        self.file_types = {**BUILT_IN, **own}
+        self._own_file_types = own
         self.queries = {}
         for name, query in queries.items():
             if not NAME.fullmatch(name):
@@ -124,7 +129,7 @@ class DefinitionMixin:
     def open(cls, database_path: str | Path, *, data_root: str | Path | None = None,
              queries: Mapping[str, object] = NO_OPTIONS, attributes: Mapping[str, object] = NO_OPTIONS,
              layout: str = "", tools: Mapping[str, object] = NO_OPTIONS,
-             file_types: Mapping[str, object] = NO_OPTIONS, accept_changes: bool = False,
+             file_types: Sequence[object] = (), accept_changes: bool = False,
              read_existing: bool | None = None, rcsb: Callable[[], RcsbClient] = RcsbClient,
              downloader: Callable[..., Downloader] = Downloader) -> "Database":
         """Open an existing database, optionally adding to its definition.
@@ -190,18 +195,19 @@ class DefinitionMixin:
             except ValueError as exc:
                 raise ValueError(f"Attribute {name!r}: {exc}. Pass it when opening: "
                                  f"Database.open(database_path, attributes={{{name!r}: ...}})") from None
+        given_types = {file_type.name: file_type for file_type in file_types}
         stored_types = {}
         for name, description in (saved.get("file_types") or {}).items():
-            if name in file_types:
+            if name in given_types:
                 continue
             try:
                 stored_types[name] = rebuild(description)
             except ValueError as exc:
                 raise ValueError(f"File type {name!r}: {exc}. Pass it when opening: "
-                                 f"Database.open(database_path, file_types={{{name!r}: ...}})") from None
+                                 f"Database.open(database_path, file_types=[...])") from None
         return cls(database_path, data_root=data_root, queries={**stored_queries, **queries},
                    attributes={**stored_attributes, **attributes}, layout=layout or saved["layout"],
-                   tools=tools, file_types={**stored_types, **file_types}, accept_changes=accept_changes, read_existing=read_existing, rcsb=rcsb,
+                   tools=tools, file_types=list({**stored_types, **given_types}.values()), accept_changes=accept_changes, read_existing=read_existing, rcsb=rcsb,
                    downloader=downloader)
 
     def config(self) -> dict:
@@ -224,7 +230,7 @@ class DefinitionMixin:
         return {"database_path": self.database_path and str(self.database_path),
                 "data_root": self._data_root and str(self._data_root), "queries": dict(self.queries),
                 "attributes": dict(self.attributes), "layout": self.layout_template, "tools": dict(self.tools),
-                "file_types": dict(self._own_file_types)}
+                "file_types": list(self._own_file_types.values())}
 
     def _shapes(self) -> dict[str, tuple[str, bool]]:
         """``{name: (level, many)}`` of the attributes, as the store needs them."""
