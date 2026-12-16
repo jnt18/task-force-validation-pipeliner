@@ -7,10 +7,14 @@ owns:
   - tfvp.validate.base.NoInput
 ---
 
-# Validate: your own steps
+# Validate: your own validators
 
-A validation step is a class with a `name` and a `run` method whose
-parameters are everything it reads. It returns its findings as a dict:
+`db.validate` and `db.update` run **validators** on each entry: the
+built-in ones are listed in [Validation](../validation/index.md), and
+`tfvp.validate.registry.STEPS` has their classes. A validator of your own
+subclasses `tfvp.validate.base.Validator`, with a `name` and a `run`
+method whose parameters name what it reads. It returns its findings as a
+dict:
 
 ```python
 from pathlib import Path
@@ -21,7 +25,7 @@ from tfvp.validate.base import Metric, Validator
 class ResolutionCheck(Validator):
     """The resolution in the model file's header."""
     name = "resolution_check"
-    version = 1     # raise it when the step changes, to redo it for every entry
+    version = 1     # raise it when the validator changes, to redo it for every entry
     metrics = {"resolution": Metric("Resolution from the header", better="lower", unit="Å")}
 
     def run(self, cif_path: Path) -> dict:
@@ -30,8 +34,8 @@ class ResolutionCheck(Validator):
 
 ## On its own
 
-Because the step names its inputs, it runs on any file, without a
-database: this is how to test it while writing it. A file type's
+A validator needs no database: because it names its inputs, it runs on
+any file. This is how to test it while writing it. A file type's
 `download` fetches an entry's files into a folder, also without a
 database (see [Download: on its own](../guide/download.md#on-its-own-files-of-particular-entries)):
 
@@ -48,10 +52,9 @@ ResolutionCheck().run(cif_path=cif_paths[0])
 
 ## In a database
 
-Passed to `validate` or `update` next to the built-in steps, it runs on
-every entry the database has, and its result is stored like theirs: in the
-entry's `validation/validation_summary.json`, the `validation` table, and
-its metrics in the `metric` table.
+Passed to `validate` or `update` next to the built-in validators, it
+runs on every entry the database has, and its result is stored like
+theirs:
 
 ```python
 import tfvp
@@ -70,16 +73,16 @@ db.metrics(["resolution_check.resolution"])
 0  5rvt                         1.26
 ```
 
-## How parameters get their values
+## What `run` gets and returns
 
-The runner (`tfvp.validate.runner`) reads the parameter names of `run`
-and looks each name up, in this order; the first match gives the value:
+`tfvp.validate.runner` fills each parameter of `run` by its name, looking
+the name up in this order; the first match gives the value:
 
 | Order | Parameter name | Value |
 |---|---|---|
 | 1 | `entry_id`, `method`, `entry_dir`, `out_dir`, `cache`, `db` | Fixed inputs, see below |
-| 2 | Another step's name | That step's result for the entry; that step runs first |
-| 3 | `<kind>_path`, `<kind>_paths` | The entry's file of that [file type](download.md), or all of them as a list |
+| 2 | Another validator's name | Its result for the entry; that validator runs first |
+| 3 | `<name>_path`, `<name>_paths` | The entry's file of the [file type](download.md) of that name, or all of them as a list |
 | 4 | A column of `db.entries()` | The entry's value in that column |
 
 The fixed inputs:
@@ -89,15 +92,15 @@ The fixed inputs:
 | `entry_id` | The entry's ID |
 | `method` | Its experimental method(s), e.g. `"X-RAY DIFFRACTION"` |
 | `entry_dir` | The entry folder |
-| `out_dir` | The step's folder, `validation/<name>` (or `validation/<folder>`), created for it |
-| `cache` | A dict shared by the steps of one entry, for objects worth reusing (the step must work without it) |
-| `db` | The database, for steps comparing the entry with others (they run after the other steps) |
+| `out_dir` | The validator's folder, `validation/<name>` (or `validation/<folder>`), created for it |
+| `cache` | A dict shared by the validators of one entry, for objects worth reusing (a validator must work without it) |
+| `db` | The database, for validators comparing the entry with others (they run after the others) |
 
-The file kinds are the built-in `cif`, `pdb`, `sf_cif`, `mtz`, `em_map`
+The file types are the built-in `cif`, `pdb`, `sf_cif`, `mtz`, `em_map`
 and `em_header` (`cif_path`, `em_map_path`, ...) and the database's own
 [file types](download.md) (`assembly_path`).
 
-The columns of `db.entries()` a step can take are `title`,
+The columns of `db.entries()` a validator can take are `title`,
 `release_date`, `revision_date` (as `"YYYY-MM-DD"`), `version`, `queries`,
 `emdb_ids`, `superseded_by` and every attribute, including your
 [own](search.md). An entry-level attribute (`level = "entry"`) gives its
@@ -105,7 +108,7 @@ value; an entity-level one gives the list of the entry's entities' values,
 as in `db.entries()`. The columns `id`, `method` and `path` are the fixed
 inputs `entry_id`, `method` and `entry_dir`.
 
-A step reading the release year and the result of `resolution_check`:
+A validator reading the release year and the result of `resolution_check`:
 
 ```python
 class ReleaseYear(Validator):
@@ -128,19 +131,22 @@ db.metrics(["release_year.year"])
 `resolution_check` ran in the earlier run and is up to date, so this run
 only runs `release_year`, which gets the stored result.
 
+`run` returns the findings as a dict; `Path` values are stored relative
+to the entry folder.
+
 - **Missing values.** A parameter without a default is required: an entry
   without the file or value gets `no_input: needs <parameter>`, and the
-  step is not called. One with a default (`mtz_path: Path | None = None`)
+  validator is not called. One with a default (`mtz_path: Path | None = None`)
   is optional and keeps its default.
 - **Names nothing matches.** A parameter the database cannot give (a typo
   such as `cif_pth`) is a `ValueError` when the run starts, before
   anything is downloaded or run, listing every name there is.
-- **Names that match twice.** An attribute named like a step, or
-  `<kind>_path` for a file kind, would get the step's result or the file,
-  not the attribute. `validate` warns about such a name, saying which value
+- **Names that match twice.** An attribute named like a validator, or
+  `<name>_path` for a file type, would get the validator's result or the
+  file, not the attribute. `validate` warns about such a name, saying which value
   it gets; rename the attribute or the parameter.
 
-To see what a step would get for an entry without running it, give
+To see what a validator would get for an entry without running it, give
 `runner.arguments` the entry's data:
 
 ```python
@@ -159,75 +165,88 @@ Without the result of `resolution_check`, `arguments` raises
 `NoInput("needs resolution_check")`, which a run records as the status
 `no_input: needs resolution_check`.
 
-## Writing the step
+## Writing your own
 
-- **Downloads.** The file kinds a step's parameters name are what
-  `update` downloads for it.
-- **Not applicable.** `applies_to = tfvp.methods.DIFFRACTION_METHODS` (or
-  `(tfvp.methods.EM_METHOD,)`) limits a step to entries of those methods;
-  others get `not_applicable`, before any file is looked for. Inside
-  `run`, `raise NotApplicable("...")` or `raise NoInput("...")` for what
-  only the step can tell (no metal atoms in the model). Any other
-  exception is recorded as `error: ...`, and the files the run wrote in
-  `out_dir` are removed.
-- **Results.** `Path` values in the result are stored relative to the
-  entry folder. The numbers named in `metrics` (or computed from the
-  result by a `Metric`'s `extract`) go to the `metric` table.
+| On the class | Meaning |
+|---|---|
+| `name` | The validator's name: what `validate(steps=[...])` takes, the parameter other validators read its result through, and its folder `validation/<name>`. A Python identifier |
+| `version` | Raise it when the validator changes, to run it again for every entry |
+| `metrics` | `{key: Metric(...)}`: the numbers of the result that go to the `metric` table (a `Metric`'s `extract` can compute one from the result) |
+| `applies_to` | Methods it applies to, e.g. `tfvp.methods.DIFFRACTION_METHODS` or `(tfvp.methods.EM_METHOD,)`; other entries get `not_applicable` before any file is looked for |
+| `after` | Validators to run after without taking their result (it reads their files), e.g. `("molprobity",)` |
+| `folder` | Another folder for `out_dir` than `validation/<name>` |
+| `missing_requirements()` | A class method: why the validator cannot run on this computer (a program not installed), or `None`; reported once instead of failing every entry |
+| `finish(db)` | Called once after the last entry of a run, e.g. to draw a figure over several entries |
+
 - **Options** passed as `step_options={"resolution_check": {...}}` are in
-  `self.options`. A step keeps nothing about an entry on `self`: entries
-  may be validated in other processes (`workers`).
-- **Order.** A step runs after those whose results it takes. To run after
-  a step without taking its result (it reads that step's files), name it
-  in `after = ("molprobity",)`.
-- **After the last entry** of a run, `finish(db)` is called once, e.g. to
-  draw a figure over several entries.
-- **Tools.** A class method `missing_requirements()` returns why the step
-  cannot run on this computer (a program not installed), reported once
-  instead of failing every entry.
+  `self.options`.
+- **Nothing on `self` about an entry.** Entries may be validated in other
+  processes (`workers`).
+- **Inside `run`**, `raise NotApplicable("...")` or `raise NoInput("...")`
+  for what only the validator can tell (no metal atoms in the model). Any
+  other exception is recorded as `error: ...`, and the files the run
+  wrote in `out_dir` are removed.
 
-## Several entries at once
+## How the database runs them
 
-`db.validate(steps=..., workers=4)` validates four entries at a time, each
-in its own process. Steps taking `db` and Docker-based steps run in the
-main process, one entry at a time. Processes are started fresh, so in a
-script the code must be under `if __name__ == "__main__":`, and a step
-class must be importable to run in a worker (one defined in a notebook
-runs in the main process).
+`db.validate(steps=...)` (and the validation part of `db.update`) runs
+the same code as `validate_entry` in `tfvp.validate.runner`, for every
+entry that needs it:
 
-## How a validation run works
-
-`db.validate(steps=...)` (and the validation part of `db.update`) does
-this:
-
-1. **Steps.** Each step class is created with its `step_options`; steps
-   using the same Docker container share one. A step whose
+1. **Validators.** Each class is created with its `step_options`;
+   validators using the same Docker container share one. One whose
    `missing_requirements()` names something is reported and left out.
-   Each step's parameters are checked against the database's file types,
-   columns and steps (errors and warnings above).
-2. **Which steps an entry needs.** A step runs for an entry without a
-   result, or whose result is outdated: the entry's model was revised (a
-   new major version), the step's `version` went up, or the step lacked an
-   input or did not apply and a file was downloaded since. `force=True`
-   reruns everything, `retry_failed=True` the errors.
+   Each one's parameters are checked against the database's file types,
+   columns and validators (errors and warnings above).
+2. **Which steps an entry needs** (database only). A validator runs for
+   an entry without a result, or whose result is outdated: the entry's
+   model was revised (a new major version), its `version` went up, or it
+   lacked an input or did not apply and a file was downloaded since.
+   `force=True` reruns everything, `retry_failed=True` the errors.
 3. **The entry's data.** `tfvp.validate.runner.EntryData` holds what the
    parameters can take: the entry's files, found in its folder by each
    file type's `find` (so files placed there by hand count too), its
-   values in `db.entries()`, and the stored results of the steps the
+   values in `db.entries()`, and the stored results of the validators the
    needed ones read.
-4. **Running.** `runner.levels` sorts the steps into levels whose steps do
+4. **Running.** `runner.levels` sorts the validators into levels that do
    not depend on each other, and `runner.validate_step` runs each: it checks
    `applies_to`, fills the parameters (`runner.arguments`), creates
    `out_dir`, calls `run`, and turns the outcome into a status: `done`,
    `no_input: ...`, `not_applicable: ...` or `error: ...`. It never
-   raises, so one failing step or entry does not stop the run.
-5. **Recording.** The outcomes go into the entry's
+   raises, so one failing validator or entry does not stop the run.
+5. **Recording** (database only). The outcomes go into the entry's
    `validation/validation_summary.json`, where a failed rerun never
    replaces an earlier success (unless the model was revised), the
-   `validation` table (status, step version, entry version, times) and the
+   `validation` table (status, validator version, entry version, times) and the
    `metric` table, and the entry's README is written again (unless
    `readme=False`).
-6. **After the last entry,** each step's `finish(db)` runs.
+6. **After the last entry,** each validator's `finish(db)` runs.
 
-With `workers`, step 4 for the steps that can run in another process
+With `workers`, step 4 for the validators that can run in another process
 happens there, while the main process starts the next entries; steps 5
 and 6 stay in the main process, in the order the entries were started.
+
+### Several entries at once
+
+`db.validate(steps=..., workers=4)` validates four entries at a time, each
+in its own process. Validators taking `db` and Docker-based ones run in the
+main process, one entry at a time. Processes are started fresh, so in a
+script the code must be under `if __name__ == "__main__":`, and a
+validator class must be importable to run in a worker (one defined in a notebook
+runs in the main process).
+
+## Where the results are used
+
+A validator's result goes into the entry's
+`validation/validation_summary.json`, the `validation` table (its status)
+and, for the numbers named in `metrics`, the `metric` table, which
+`db.metrics([...])` reads; the entry's `README.md` is written from the
+summary. A validator whose `run` has a parameter named after another
+gets that one's result.
+
+## Reopening
+
+Validators are not part of a database's definition: they are chosen for
+each run (`db.validate(steps=[...])`), so there is nothing to store or
+pass again when opening. Their results are kept, and `version` decides
+when they are out of date.
