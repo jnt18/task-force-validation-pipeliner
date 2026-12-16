@@ -61,7 +61,7 @@ class Metric:
         description: What the number is, e.g. ``"Clashscore"``.
         better: ``"lower"``, ``"higher"`` or ``None`` (neither).
         unit: Unit, e.g. ``"%"`` or ``"Å"``; empty if none.
-        extract: Function computing the number from the step's ``summarize``
+        extract: Function computing the number from the step's ``run``
             result; default: the result's value under the metric's name.
     """
 
@@ -75,7 +75,7 @@ class Metric:
 
         Args:
             name: The metric's name (its key in ``ValidationStep.metrics``).
-            result: The step's ``summarize`` result.
+            result: The step's ``run`` result.
 
         Returns:
             The value as a float, or ``None`` if the result has none.
