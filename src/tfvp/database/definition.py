@@ -106,6 +106,10 @@ class DefinitionMixin:
             attribute_runner.check_parameters(name, value, self.attributes)
         attribute_runner.order(self.attributes)  # raises for attributes reading each other in a circle
         check_template(layout, self.attributes)
+        from tfvp.download.runner import check_parameters as check_download
+
+        for name, file_type in own.items():
+            check_download(name, file_type, [*FIXED_COLUMNS["entry"], "queries", *self.attributes])
         self.rcsb = rcsb()
         self._downloader = downloader
 

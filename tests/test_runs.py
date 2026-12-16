@@ -170,8 +170,14 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
     from tfvp.download.filetypes import BUILT_IN
 
     def names(method):
-        entry = {"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1}
-        return [s.file_name for kind in ("cif", "mtz") for s in BUILT_IN[kind].plan(entry)]
+        asked = []
+
+        def fetch(url, file_name, gunzip=None):  # records what a file type asks for; the server has nothing
+            asked.append(file_name)
+
+        BUILT_IN["cif"].download(id="1abc", fetch=fetch)
+        BUILT_IN["mtz"].download(id="1abc", method=method, has_experimental_data=1, fetch=fetch)
+        return asked
 
     assert "1abc-sf.cif" in names("ELECTRON CRYSTALLOGRAPHY")  # MicroED
     assert "1abc-sf.cif" in names("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
@@ -514,30 +520,65 @@ def test_unknown_or_superseded_entry_ids_are_an_error(setup):
 
 
 def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatch):
-    """``FileType.download`` fetches one entry's files into a folder and returns them; again, nothing is fetched.
+    """``FileType.download``, the method a file type writes, also downloads on its own; again, nothing is fetched.
 
     Protects against the quick, database-free download differing from
     ``db.download``: the MTZ made from the structure factors, an EM map not
-    asked for for an X-ray entry. Example: the mtz type downloads
-    ``1abc-sf.cif`` and makes ``1abc.mtz``; a second call downloads nothing."""
+    asked for for an X-ray entry, a file two types need fetched twice.
+    Example: ``Mtz().download(id=..., folder=...)`` downloads ``1abc-sf.cif``
+    and makes ``1abc.mtz``; a second call downloads nothing;
+    ``download_entry`` with ``sf_cif`` and ``mtz`` fetches the ``-sf.cif`` once."""
     import tfvp.download.downloader
     from fakes import FakeDownloader
 
-    from tfvp.download.filetypes import EmdbMap, Model, Mtz
+    from tfvp.download.filetypes import EmdbMap, Model, Mtz, StructureFactors
+    from tfvp.download.runner import download_entry
 
     downloader = FakeDownloader()
     monkeypatch.setattr(tfvp.download.downloader, "Downloader", lambda connections: downloader)
-    monkeypatch.setattr("tfvp.download.runner.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
-    row = {"id": "1abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
+    monkeypatch.setattr("tfvp.download.filetypes.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
     folder = tmp_path / "1abc"
-    assert Model("cif").download(row, folder) == [folder / "1abc.cif"]
-    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert Model("cif").download(id="1abc", folder=folder) == [folder / "1abc.cif"]
+    assert Mtz().download(id="1abc", method="X-RAY DIFFRACTION", folder=folder) == [folder / "1abc.mtz"]
     assert (folder / "1abc-sf.cif").is_file()
-    assert EmdbMap().download(row, folder) == []
+    assert EmdbMap().download(method="X-RAY DIFFRACTION", emdb_ids=[], folder=folder) == []
     calls = len(downloader.calls)
-    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert Mtz().download(id="1abc", method="X-RAY DIFFRACTION", folder=folder) == [folder / "1abc.mtz"]
     assert len(downloader.calls) == calls
 
+    row = {"id": "2abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
+    found = download_entry([StructureFactors(), Mtz(), EmdbMap()], row, tmp_path / "2abc")
+    assert found == {"sf_cif": [tmp_path / "2abc/2abc-sf.cif"], "mtz": [tmp_path / "2abc/2abc.mtz"], "em_map": []}
+    assert sum(c.endswith("2abc-sf.cif.gz") for c in downloader.calls) == 1
+
+
+def test_the_database_records_each_file_type_and_fetches_a_shared_file_once(setup, monkeypatch):
+    """``db.download`` runs each file type's ``download``; the ``download`` table says which are done.
+
+    Protects against downloading the same file twice in one run, against
+    downloading everything again every run, and against a file deleted by
+    hand never coming back. Example: ``sf_cif`` and ``mtz`` fetch
+    ``1abc-sf.cif`` once and ``1abc.mtz`` is made from it; ``em_map`` does not
+    apply to an X-ray entry; the next run fetches nothing; after deleting the
+    MTZ, only ``mtz`` runs again."""
+    make, rcsb, downloader, root = setup
+    monkeypatch.setattr("tfvp.download.filetypes.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
+    rcsb.add("1abc", "2026-01-10")
+    db = make()
+    db.search(start="beginning", end="2026-01-31")
+    assert db.download(file_types=["cif", "sf_cif", "mtz", "em_map"]) == \
+        {"files": {"ok": 3, "unavailable": 0, "error": 0}}  # cif, -sf.cif, mtz
+    assert sum(c.endswith("1abc-sf.cif.gz") for c in downloader.calls) == 1
+    statuses = {name: (r["status"], r["files"]) for name, r in db.store.downloads("1abc").items()}
+    assert statuses == {"cif": ("ok", ["1abc.cif"]), "sf_cif": ("ok", ["1abc-sf.cif"]),
+                        "mtz": ("ok", ["1abc.mtz"]), "em_map": ("not_applicable", [])}
+    calls = len(downloader.calls)
+    assert db.download(file_types=["cif", "sf_cif", "mtz", "em_map"])["files"]["ok"] == 0
+    assert len(downloader.calls) == calls
+    folder = root / db.entries()["path"][0]
+    (folder / "1abc.mtz").unlink()
+    assert db.download(file_types=["cif", "sf_cif", "mtz", "em_map"])["files"]["ok"] == 1  # the MTZ, made again
+    assert len(downloader.calls) == calls and (folder / "1abc.mtz").is_file()
 
 def test_own_file_types_are_named_by_their_name_attribute(setup):
     """A database's own file types are a list; each is known by its ``name``, as a validator is.
@@ -567,3 +608,14 @@ def test_own_file_types_are_named_by_their_name_attribute(setup):
         make(file_types=[assembly, assembly])
     with pytest.raises(ValueError, match="must be a Python identifier"):
         make(file_types=[UrlFile("my-assembly", "https://example.org/{id}.cif")])
+
+    from tfvp.download.filetypes import FileType
+
+    class Typo(FileType):
+        name = "typo"
+
+        def download(self, emdb_id, fetch):  # emdb_ids
+            return []
+
+    with pytest.raises(ValueError, match="download takes 'emdb_id', which the database cannot give"):
+        make(file_types=[Typo()])

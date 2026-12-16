@@ -256,7 +256,7 @@ class RunMixin:
                 unplaced.append(entry["id"])
                 continue
             needed = self._needed_steps(entry, classes, force, retry_failed) if validate else {}
-            pending: set[str] = set()
+            pending: list[str] = []
             if download and entry["origin"] != "local":  # local files are not at RCSB
                 # deleted inputs only come back (refetch_deleted) for an entry that needs a step
                 pending = self._pending_files(entry, file_types, refetch_deleted=bool(needed))
@@ -275,9 +275,8 @@ class RunMixin:
                 counts["up_to_date"] += 1
 
         waiting = []
-        items = (self._download_stream([(e, file_types, p) for e, p, _ in work], connections,
-                                       ahead=max(prefetch, 1))
-                 if download else ((e, []) for e, _, _ in work))
+        items = (self._download_stream([(e, p) for e, p, _ in work], connections, ahead=max(prefetch, 1))
+                 if download else ((e, {}) for e, _, _ in work))
         needs = {entry["id"]: needed for entry, _, needed in work}
         pending: list[tuple] = []  # entries started, in order: (entry, what _end_entry needs)
 
@@ -293,8 +292,8 @@ class RunMixin:
         with ExitStack() as stack:
             validator = self._validator(classes, stack, step_options, readme) if any(needs.values()) else None
             pool = None
-            for entry, results in tqdm(items, total=len(work), desc="Updating", unit="entry"):
-                self._record_fetch(entry, results, transient=not keep_files)
+            for entry, outcomes in tqdm(items, total=len(work), desc="Updating", unit="entry"):
+                results = self._record_downloads(entry, outcomes, transient=not keep_files)
                 for result in results:
                     counts["files"][result["status"]] += 1
                 needed = needs[entry["id"]]
