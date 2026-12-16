@@ -453,3 +453,13 @@ def readme_entry(data: EntryData):
     from tfvp.validate.readme import ReadmeEntry
 
     return ReadmeEntry(data.entry_id, data.entry_dir, data.method)
+
+
+class WhichProcess(ValidationStep):
+    """Reports the process it ran in, to see which steps ran in worker processes."""
+    name = "which_process"
+
+    def run(self, entry_id: str, cif_path: Path) -> dict:
+        import os
+
+        return {"pid": os.getpid()}

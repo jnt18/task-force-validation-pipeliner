@@ -437,3 +437,28 @@ def test_search_returns_the_ids_that_scope_the_other_methods(setup):
     assert db.metrics(entries=found)["id"].to_list() == ["2def"]
     assert db.sql("SELECT entry_id FROM validation")["entry_id"].to_list() == ["2def"]
     assert db.download(file_types=FILES)["files"]["ok"] == 2  # "all": 1abc, still missing its files
+
+
+def test_workers_validate_entries_in_other_processes(setup):
+    """With ``workers=2`` entries are validated in worker processes, and recorded as with one.
+
+    Protects against parallel runs losing or mixing up results. Example:
+    three entries are validated by processes other than this one, each
+    result stored under its own entry, the summary files written."""
+    import os
+
+    from fakes import WhichProcess
+
+    from tfvp.validate.base import load_summary
+
+    make, rcsb, _, root = setup
+    for entry_id in ("1abc", "2def", "3ghi"):
+        rcsb.add(entry_id, "2026-01-10")
+    db = make()
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"])
+    counts = db.validate(steps=[WhichProcess], workers=2)
+    assert counts["validated"] == 3 and counts["errors"] == 0
+    pids = {e: db.store.validations(e)["which_process"]["result"]["pid"] for e in ("1abc", "2def", "3ghi")}
+    assert os.getpid() not in pids.values()
+    for entry in db._entries():
+        assert load_summary(root / entry["path"])["which_process"]["status"] == "done"
