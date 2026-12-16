@@ -60,7 +60,8 @@ class RunMixin:
         ``file`` table (each file's status and checksum).
 
         Args:
-            file_types: File types to download (see ``tfvp.fetch``); the
+            file_types: File types to download (see ``tfvp.filetypes``):
+                by default the built-in ones; also the database's own. The
                 validation steps say which they read (``tfvp.steps.describe()``).
             entries: Entry IDs, e.g. those ``search`` returned, to work on only
                 them; ``"all"``: every entry that still needs it.
@@ -225,11 +226,15 @@ class RunMixin:
         return self._runnable(self._resolve_steps(steps))
 
     def _file_types(self, classes: dict) -> tuple[str, ...]:
-        """The file types the steps read, in ``FILE_TYPES`` order."""
+        """The file types the steps read (their ``<kind>_path`` parameters), in the database's order."""
+        from tfvp.validate.runner import file_kinds
+
         wanted = set()
         for cls in classes.values():
-            wanted.update(cls.needed_file_types(self.tools.get(getattr(cls, "package", ""))))
-        return tuple(t for t in FILE_TYPES if t in wanted)
+            tool = self.tools.get(getattr(cls, "package", ""))
+            step = cls(tool=tool) if getattr(cls, "package", "") else cls()
+            wanted.update(file_kinds(step))
+        return tuple(kind for kind in self.file_types if kind in wanted)
 
     def _download_and_validate(self, counts: dict, entries, file_types, classes: dict, step_options, download: bool,
                                validate: bool, keep_files: bool, readme: bool, connections: int, prefetch: int,
@@ -257,7 +262,7 @@ class RunMixin:
                     if needed:
                         groups = self._pending_groups(entry, file_types, refetch_deleted=True)
             elif needed:
-                self._adopt_files(entry, FILE_TYPES)
+                self._adopt_files(entry, list(self.file_types))
             if needed or groups:
                 work.append((entry, groups, needed))
             else:

@@ -1,18 +1,11 @@
-"""Which files an entry needs, and downloading them.
+"""Downloading files.
 
-File types (the ``file_types`` setting):
-
-========== ==================================================================
-``cif``    Model, ``{id}.cif`` (PDBx/mmCIF)
-``pdb``    Model, ``{id}.pdb`` (not available for very large entries)
-``mtz``    Diffraction entries with deposited data: ``{id}-sf.cif`` and the
-           ``{id}.mtz`` converted from it with gemmi
-``em_map`` EM entries: ``emd_{n}.map`` and its header ``emd-{n}.xml`` for
-           each EMDB entry
-========== ==================================================================
-
-Files are downloaded gzip-compressed, decompressed on the fly and written to
-``*.part`` first, so an interrupted download never leaves a truncated file.
+What an entry needs is said by its file types (``tfvp.filetypes``): each
+gives ``FileSpec`` objects (file name, URL), which ``fetch_group``
+downloads. Files are downloaded gzip-compressed where the server offers it,
+decompressed on the fly and written to ``*.part`` first, so an interrupted
+download never leaves a truncated file. ``{id}.mtz`` is converted from
+``{id}-sf.cif`` with gemmi after downloading it.
 """
 
 from __future__ import annotations
@@ -27,7 +20,8 @@ logger = logging.getLogger("tfvp.fetch")
 
 RCSB_FILES = "https://files.rcsb.org/download"
 EMDB_FILES = "https://ftp.ebi.ac.uk/pub/databases/emdb/structures"
-FILE_TYPES = ("cif", "pdb", "mtz", "em_map")
+#: The built-in file types, downloaded by default (see ``tfvp.filetypes``).
+FILE_TYPES = ("cif", "pdb", "sf_cif", "mtz", "em_map", "em_header")
 EM_METHOD = "ELECTRON MICROSCOPY"
 # Methods whose deposited data are structure factors (as in tfvp.validate.base).
 DIFFRACTION_METHODS = ("X-RAY DIFFRACTION", "NEUTRON DIFFRACTION", "ELECTRON CRYSTALLOGRAPHY", "FIBER DIFFRACTION",
@@ -40,7 +34,7 @@ class FileSpec:
 
     Attributes:
         name: File name inside the entry folder.
-        kind: ``cif``, ``pdb``, ``sf_cif``, ``mtz``, ``em_map`` or ``em_header``.
+        kind: The file type, e.g. ``cif``, ``mtz`` or one of the database's own.
         url: Download URL; ``None`` for files made from another one (``mtz``).
         gunzip: Whether the URL serves gzip data to decompress.
         group: Files of one group are fetched together (``-sf.cif`` and ``.mtz``).
@@ -51,40 +45,6 @@ class FileSpec:
     url: str | None
     gunzip: bool = True
     group: str = ""
-
-
-def plan_files(entry: dict, types: list[str]) -> list[FileSpec]:
-    """Files an entry needs, given the wanted file types.
-
-    Args:
-        entry: An entry dict (``id``, ``method``, ``emdb_ids``,
-            ``has_experimental_data``).
-        types: Wanted types from ``FILE_TYPES``.
-
-    Returns:
-        The file specs; types that do not apply (structure factors of an EM
-        entry, maps of a crystal structure) are left out.
-    """
-    unknown = set(types) - set(FILE_TYPES)
-    if unknown:
-        raise ValueError(f"Unknown file type(s) {sorted(unknown)}; choose from {FILE_TYPES}")
-    pdb_id, method = entry["id"], (entry.get("method") or "").upper()
-    specs = []
-    for kind in ("cif", "pdb"):
-        if kind in types:
-            specs.append(FileSpec(f"{pdb_id}.{kind}", kind, f"{RCSB_FILES}/{pdb_id}.{kind}.gz", group=kind))
-    diffraction = any(m in method for m in DIFFRACTION_METHODS)  # incl. MicroED (electron crystallography)
-    if "mtz" in types and diffraction and entry.get("has_experimental_data") != 0:
-        specs.append(FileSpec(f"{pdb_id}-sf.cif", "sf_cif", f"{RCSB_FILES}/{pdb_id}-sf.cif.gz", group="mtz"))
-        specs.append(FileSpec(f"{pdb_id}.mtz", "mtz", None, group="mtz"))
-    if "em_map" in types and EM_METHOD in method:
-        for emd in entry.get("emdb_ids") or []:
-            number = emd.split("-")[-1]
-            specs.append(FileSpec(f"emd_{number}.map", "em_map",
-                                  f"{EMDB_FILES}/{emd}/map/emd_{number}.map.gz", group=emd))
-            specs.append(FileSpec(f"emd-{number}.xml", "em_header",
-                                  f"{EMDB_FILES}/{emd}/header/emd-{number}.xml", gunzip=False, group=emd))
-    return specs
 
 
 class NotAvailable(Exception):

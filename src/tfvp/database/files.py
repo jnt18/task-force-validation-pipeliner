@@ -8,12 +8,34 @@ import threading
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 
-from tfvp.fetch import FileSpec, fetch_group, plan_files
+from dataclasses import replace
+
+from tfvp.fetch import FileSpec, fetch_group
 from tfvp.rcsb import same_model
 
 
 class FilesMixin:
     """The download stage (``download``, and ``update``)."""
+
+    def _plan_files(self, entry: dict, file_types: Sequence[str]) -> list[FileSpec]:
+        """What to download for an entry: the ``downloads`` of each wanted file type (see ``tfvp.filetypes``).
+
+        File types see the entry's columns and its attribute values
+        (``entry["values"]``); a file two types name is fetched once.
+
+        Raises:
+            ValueError: For a file type the database does not have.
+        """
+        unknown = [kind for kind in file_types if kind not in self.file_types]
+        if unknown:
+            raise ValueError(f"Unknown file type(s) {unknown}; this database has {list(self.file_types)} "
+                             f"(add your own with tfvp.Database(..., file_types={{name: UrlFile(...)}}))")
+        row = {**(entry.get("values") or {}), **entry}
+        specs: dict[str, FileSpec] = {}
+        for kind in file_types:
+            for spec in self.file_types[kind].downloads(row):
+                specs.setdefault(spec.name, replace(spec, kind=spec.kind or kind))
+        return list(specs.values())
 
     def _adopt_files(self, entry: dict, file_types: Sequence[str]) -> int:
         """Record complete files on disk that the database does not know (e.g. after an interrupted run).
@@ -36,7 +58,7 @@ class FilesMixin:
         since = (datetime.fromisoformat(revised).replace(tzinfo=timezone.utc) + timedelta(days=1)).timestamp()
         records = self.store.files(entry["id"])
         groups: dict[str, list[FileSpec]] = {}
-        for spec in plan_files(entry, list(file_types)):
+        for spec in self._plan_files(entry, file_types):
             groups.setdefault(spec.group, []).append(spec)
         adopted = 0
         for specs in groups.values():
@@ -55,7 +77,7 @@ class FilesMixin:
         records = self.store.files(entry["id"])
         directory = self.data_root / entry["path"]
         groups: dict[str, list[FileSpec]] = {}
-        for spec in plan_files(entry, list(file_types)):
+        for spec in self._plan_files(entry, file_types):
             groups.setdefault(spec.group, []).append(spec)
 
         def needed(spec):

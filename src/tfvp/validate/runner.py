@@ -38,7 +38,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tfvp.validate.base import NoInput, NotApplicable, ValidationStep, relative, remove_new_files, succeeded
+from tfvp.validate.base import (
+    NoInput,
+    NotApplicable,
+    ValidationStep,
+    relative,
+    remove_new_files,
+    succeeded,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +213,7 @@ def run_step(step: ValidationStep, data: EntryData, *, cache: dict | None = None
         status, result = f"not_applicable: {exc}", None
     except NoInput as exc:
         status, result = f"no_input: {exc}", None
-    except Exception as exc:  # noqa: BLE001 - recorded as the step's status
+    except Exception as exc:
         logger.exception("%s failed for %s", step.name, data.entry_id)
         status, result = f"error: {exc}", None
     else:

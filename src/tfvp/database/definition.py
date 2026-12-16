@@ -43,11 +43,23 @@ class DefinitionMixin:
     def __init__(self, database_path: str | Path | None = None, *, queries: Mapping[str, object] = NO_OPTIONS,
                  data_root: str | Path | None = None, attributes: Mapping[str, object] = DEFAULT_ATTRIBUTES,
                  layout: str = DEFAULT_LAYOUT, tools: Mapping[str, object] = NO_OPTIONS,
+                 file_types: Mapping[str, object] = NO_OPTIONS,
                  accept_changes: bool = False, read_existing: bool | None = None,
                  rcsb: Callable[[], RcsbClient] = RcsbClient, downloader: Callable[..., Downloader] = Downloader):
+        from tfvp.filetypes import BUILT_IN, FileType
+
         self.database_path = Path(database_path).resolve() if database_path else None
         self.layout_template = layout
         self.attributes = dict(attributes)
+        for name, value in file_types.items():
+            if not name.isidentifier():
+                raise ValueError(f"File type name {name!r} must be a Python identifier (steps take it as {name}_path)")
+            if not isinstance(value, FileType):
+                raise TypeError(f"File type {name!r} must be a tfvp.filetypes.FileType, e.g. UrlFile(url), "
+                                f"got {value!r}")
+        #: ``{kind: FileType}``: the built-in file types and the database's own (which may replace them).
+        self.file_types = {**BUILT_IN, **file_types}
+        self._own_file_types = dict(file_types)
         self.queries = {}
         for name, query in queries.items():
             if not NAME.fullmatch(name):
@@ -108,7 +120,8 @@ class DefinitionMixin:
     @classmethod
     def open(cls, database_path: str | Path, *, data_root: str | Path | None = None,
              queries: Mapping[str, object] = NO_OPTIONS, attributes: Mapping[str, object] = NO_OPTIONS,
-             layout: str = "", tools: Mapping[str, object] = NO_OPTIONS, accept_changes: bool = False,
+             layout: str = "", tools: Mapping[str, object] = NO_OPTIONS,
+             file_types: Mapping[str, object] = NO_OPTIONS, accept_changes: bool = False,
              read_existing: bool | None = None, rcsb: Callable[[], RcsbClient] = RcsbClient,
              downloader: Callable[..., Downloader] = Downloader) -> "Database":
         """Open an existing database, optionally adding to its definition.
@@ -135,6 +148,8 @@ class DefinitionMixin:
             layout: A new layout (default: the stored one).
             tools: Licensed programs to add or update, e.g. a new path for
                 the stored Phenix on this computer (see ``tfvp.tools``).
+            file_types: File types to add or replace (see ``tfvp.filetypes``);
+                also how to pass one whose class cannot be imported again.
             accept_changes: Apply structural changes.
             read_existing: Read entry folders already in the data root (see
                 ``tfvp.Database``): ``None`` asks when the data root is new
@@ -172,9 +187,18 @@ class DefinitionMixin:
             except ValueError as exc:
                 raise ValueError(f"Attribute {name!r}: {exc}. Pass it when opening: "
                                  f"Database.open(database_path, attributes={{{name!r}: ...}})") from None
+        stored_types = {}
+        for name, description in (saved.get("file_types") or {}).items():
+            if name in file_types:
+                continue
+            try:
+                stored_types[name] = rebuild(description)
+            except ValueError as exc:
+                raise ValueError(f"File type {name!r}: {exc}. Pass it when opening: "
+                                 f"Database.open(database_path, file_types={{{name!r}: ...}})") from None
         return cls(database_path, data_root=data_root, queries={**stored_queries, **queries},
                    attributes={**stored_attributes, **attributes}, layout=layout or saved["layout"],
-                   tools=tools, accept_changes=accept_changes, read_existing=read_existing, rcsb=rcsb,
+                   tools=tools, file_types={**stored_types, **file_types}, accept_changes=accept_changes, read_existing=read_existing, rcsb=rcsb,
                    downloader=downloader)
 
     def config(self) -> dict:
@@ -187,7 +211,7 @@ class DefinitionMixin:
         dict and pass it back.
 
         Returns:
-            ``{"database_path", "data_root", "queries", "attributes", "layout", "tools"}``:
+            ``{"database_path", "data_root", "queries", "attributes", "layout", "tools", "file_types"}``:
             absolute paths (``None`` for a database in memory or without a
             data root), the queries as RCSB Search API nodes (the JSON
             rcsb.org shows), each attribute in definition order as the
@@ -196,7 +220,8 @@ class DefinitionMixin:
         """
         return {"database_path": self.database_path and str(self.database_path),
                 "data_root": self._data_root and str(self._data_root), "queries": dict(self.queries),
-                "attributes": dict(self.attributes), "layout": self.layout_template, "tools": dict(self.tools)}
+                "attributes": dict(self.attributes), "layout": self.layout_template, "tools": dict(self.tools),
+                "file_types": dict(self._own_file_types)}
 
     def _shapes(self) -> dict[str, tuple[str, bool]]:
         """``{name: (level, many)}`` of the attributes, as the store needs them."""
@@ -213,6 +238,10 @@ class DefinitionMixin:
         old = self.store.get_meta("definition")
         new = settings_io.stored(self._data_root, self.layout_template, self.attributes,
                                  self.database_path and self.database_path.parent, self.tools)
+        if self._own_file_types:
+            new["file_types"] = {name: {"class": f"{type(value).__module__}:{type(value).__qualname__}",
+                                        "settings": value.settings()}
+                                 for name, value in self._own_file_types.items()}
         changes = settings_io.structural_changes(old, new, stored_queries, self.queries)
         if changes and not accept_changes:
             raise SettingsChanged("The definition changes what this database was built with:\n  - "

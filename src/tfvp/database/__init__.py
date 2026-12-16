@@ -75,6 +75,10 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
             in this order; each sees the values of those before it.
         layout: Folder template over the attributes and ``entry``, ``query``,
             ``method`` and ``year`` (see ``tfvp.layout``).
+        file_types: ``{kind: file type}``, files to download besides (or
+            instead of) the built-in ones, e.g.
+            ``{"alphafold": UrlFile("https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.cif")}``.
+            Validation steps read them as ``<kind>_path`` (see ``tfvp.filetypes``).
         read_existing: Whether to read entry folders already in the data
             root: ``None`` (the default) lists what it holds and asks when
             the data root is new to the database; ``True`` reads without

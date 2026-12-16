@@ -91,6 +91,13 @@ def structural_changes(old: dict | None, new: dict, old_queries: dict, new_queri
         if now["commands"] != tool["commands"]:
             changes.append(f"the commands of tool {name!r} changed from {tool['commands']} to {now['commands']} "
                            f"(the steps whose commands changed are redone)")
+    for name, description in (old.get("file_types") or {}).items():
+        now = (new.get("file_types") or {}).get(name)
+        if now is None:
+            changes.append(f"file type {name!r} was removed (its files stay; steps reading it get no input)")
+        elif now != description:
+            changes.append(f"file type {name!r} changed from {description!r} to {now!r} (new files are "
+                           f"downloaded; the files already downloaded stay)")
     kept = [name for name in new["attributes"] if name in old["attributes"]]
     if kept != [name for name in old["attributes"] if name in new["attributes"]]:
         changes.append(f"the order of the attributes changed to {kept} (attributes see the ones before them, "
