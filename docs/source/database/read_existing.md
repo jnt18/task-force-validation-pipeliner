@@ -6,7 +6,7 @@ meets it:
 - the folders of a database whose file was lost, or was never saved;
 - the task force's repository, with its results;
 - files downloaded with another tool, or your own models (see
-  [Validate](../guide/validate.md#on-its-own-models-you-already-have)).
+  [the example below](#example-your-own-models)).
 
 When a database is created with such a data root, or given one it did not
 have, it lists what it can read from the folders and asks whether to read
@@ -93,6 +93,87 @@ interaction partners (ACE2, ...) were sorted by protein, not by organism,
 so their folder names become labels. Then search once from the beginning,
 which links the entries to the queries that find them, and continue with
 `update` as usual.
+
+## Example: your own models
+
+To validate models you already have in a database, your own or files
+downloaded elsewhere, put each in a folder of its own, named like the model, and make
+that folder the data root of a database. For example, the deposited 5rvt
+and a model of your own (here 5rvu, renamed):
+
+```python
+from pathlib import Path
+
+import requests
+
+for folder, entry in {"5rvt": "5rvt", "nsp3_refined": "5rvu"}.items():
+    Path("my_models", folder).mkdir(parents=True, exist_ok=True)
+    text = requests.get(f"https://files.rcsb.org/download/{entry}.cif").text
+    Path("my_models", folder, f"{folder}.cif").write_text(text)
+```
+
+```text
+my_models/
+├── 5rvt/          5rvt.cif
+└── nsp3_refined/  nsp3_refined.cif
+```
+
+```python
+import tfvp
+
+db = tfvp.Database("my_models.sqlite", data_root="my_models", layout="{entry}", attributes={}, read_existing=True)
+```
+
+```text
+The data root /…/my_models holds what this database does not have yet:
+  2 entry folders: 2 follow the layout '{entry}'
+  1 look like PDB IDs and are looked up at RCSB; the others and any RCSB does not know are read as local files (metadata from the model file)
+  files: cif 2
+Nothing in the data root is changed; entry folders read in keep their place.
+```
+
+`read_existing=True` reads the folders: each becomes an entry, named after
+its folder. `5rvt` is an RCSB entry, so its metadata comes from RCSB;
+`nsp3_refined` is not, so it is a local entry, described by its model
+file and never downloaded. Without `read_existing=True` the database lists
+the folders and asks first (see the top of this page).
+The database needs no queries. Then validate:
+
+```python
+db.validate(steps=["reduce", "clashscore", "cablam"])
+db.metrics(["clashscore.clashscore", "cablam.outliers_percent"])
+```
+
+```text
+             id  clashscore.clashscore  cablam.outliers_percent
+0          5rvt               1.888931                 0.609756
+1  nsp3_refined               2.808989                 0.609756
+```
+
+This takes about half a minute. Each folder now also holds `validation/`
+with the tools' output and a `README.md`. To validate a model added later,
+put it in a new folder and open the database with `read_existing=True`:
+only the new folder is read, and only it is validated:
+
+```python
+Path("my_models/nsp3_refined_v2").mkdir()
+Path("my_models/nsp3_refined_v2/nsp3_refined_v2.cif").write_text(Path("my_models/nsp3_refined/nsp3_refined.cif").read_text())
+
+db = tfvp.Database.open("my_models.sqlite", read_existing=True)
+db.validate(steps=["reduce", "clashscore", "cablam"])
+```
+
+```text
+The data root /…/my_models holds what this database does not have yet:
+  1 entry folders: 1 follow the layout '{entry}'
+  0 look like PDB IDs and are looked up at RCSB; the others are read as local files (metadata from the model file)
+  files: cif 1
+Nothing in the data root is changed; entry folders read in keep their place.
+{'validated': 1, 'errors': 0, 'up_to_date': 2, 'waiting_for_files': 0, 'files_deleted': 0, 'protein_folders': 0}
+```
+
+A model replaced in its folder is not noticed; pass `force=True` with that
+entry (`entries=["nsp3_refined"]`) to validate it again.
 
 ## What is read
 

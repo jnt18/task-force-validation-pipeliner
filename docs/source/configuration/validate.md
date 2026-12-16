@@ -33,7 +33,7 @@ class ResolutionCheck(ValidationStep):
 Because the step names its inputs, it runs on any file, without a
 database: this is how to test it while writing it. A file type's
 `download` fetches an entry's files into a folder, also without a
-database (see [Download](download.md#on-its-own)):
+database (see [Download: on its own](../guide/download.md#on-its-own-files-of-particular-entries)):
 
 ```python
 from tfvp.download.filetypes import Model
