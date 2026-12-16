@@ -638,7 +638,7 @@ def test_netnglyc_predictions_are_listed_in_protein_folders(setup, tmp_path, mon
     "NetNGlyc failed: ..." in the README."""
     from fakes import GLYCOPROTEIN, database
 
-    from tfvp.search.attributes import FastaMatch
+    from tfvp.search.fasta_match import FastaMatch
 
     (tmp_path / "VirusA.fasta").write_text(f">AA_000001.1 (prot)\n{GLYCOPROTEIN}\n")
     monkeypatch.setattr(FastaMatch, "_search", lambda self, sequence, ids: set(ids))

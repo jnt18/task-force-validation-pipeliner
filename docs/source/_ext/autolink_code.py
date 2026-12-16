@@ -54,7 +54,7 @@ ARGUMENT = re.compile(r"^([a-z_]+)(=.*)?$", re.S)
 CODE = re.compile(r"^([A-Za-z_][\w.]*)(\(.*\))?(\[.*\])?$", re.S)
 PYTHON = {"True", "False", "None"}
 # Base classes: a method named without its class (``compute``, ``run``) means theirs.
-BASES = ("tfvp.validate.base.Validator.", "tfvp.validate.base.Metric.", "tfvp.search.attributes.Attribute.")
+BASES = ("tfvp.validate.base.Validator.", "tfvp.validate.base.Metric.", "tfvp.search.base.Attribute.")
 
 RCSBAPI = "https://rcsbapi.readthedocs.io/en/latest/"
 # (pattern, target): a target is an API object, "doc:<page>[#<section>]", "url:<address>" or

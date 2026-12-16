@@ -58,7 +58,7 @@ SKIP_IN_NAME = ("half", "mask", "msk")  # prefer the full map over half maps and
 class FileType:
     """Base class of file types; subclasses implement ``download`` and ``find``.
 
-    The counterpart of ``tfvp.search.attributes.Attribute`` and
+    The counterpart of ``tfvp.search.base.Attribute`` and
     ``tfvp.validate.base.Validator``.
 
     Attributes:

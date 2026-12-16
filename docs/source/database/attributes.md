@@ -1,7 +1,10 @@
 ---
 # API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
 owns:
-  - tfvp.search.attributes.*
+  - tfvp.search.base.*
+  - tfvp.search.rcsb_attribute.*
+  - tfvp.search.uniprot_match.*
+  - tfvp.search.fasta_match.*
 ---
 
 # Attributes (`attributes`)
@@ -16,7 +19,8 @@ attributes, each with its `name`; the default is `[UniProtMatch()]`, named
 `protein` unless given `name=...`.
 
 ```python
-from tfvp.search.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.fasta_match import FastaMatch
+from tfvp.search.rcsb_attribute import RcsbAttribute
 from tfvp.presets import FASTA_DIR
 
 attributes = [

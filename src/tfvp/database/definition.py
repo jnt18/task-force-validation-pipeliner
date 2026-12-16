@@ -10,7 +10,9 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tfvp.database import settings as settings_io
-from tfvp.search.attributes import Attribute, Cache, UniProtMatch, column_type, rebuild
+from tfvp.database.settings import column_type, rebuild
+from tfvp.search.base import Attribute, Cache
+from tfvp.search.uniprot_match import UniProtMatch
 from tfvp.download.downloader import Downloader
 from tfvp.database.layout import BUILT_IN_FIELDS, check_template
 from tfvp.search import runner as attribute_runner
@@ -52,9 +54,9 @@ def _by_name(attributes: Sequence[object]) -> dict:
     for value in attributes:
         if isinstance(value, str):
             raise TypeError(f"Attribute {value!r} is a string; pass RCSB paths as "
-                            f"tfvp.search.attributes.RcsbAttribute(name, {value!r})")
+                            f"tfvp.search.rcsb_attribute.RcsbAttribute(name, {value!r})")
         if not isinstance(value, Attribute):
-            raise TypeError(f"Attributes must be tfvp.search.attributes.Attribute objects, e.g. "
+            raise TypeError(f"Attributes must be tfvp.search.base.Attribute objects, e.g. "
                             f"RcsbAttribute(name, path) or a subclass of your own; got {value!r}")
         name = value.name
         if not name.isidentifier() or name in RESERVED:

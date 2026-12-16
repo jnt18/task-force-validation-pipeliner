@@ -13,7 +13,9 @@ import gemmi
 
 from tfvp import Database
 from tfvp.download.downloader import NotAvailable
-from tfvp.search.attributes import Attribute, FastaMatch, RcsbAttribute
+from tfvp.search.base import Attribute
+from tfvp.search.fasta_match import FastaMatch
+from tfvp.search.rcsb_attribute import RcsbAttribute
 from tfvp.search.runner import MemoryCache
 from tfvp.validate.base import Metric, Validator, status_text
 from tfvp.validate.runner import EntryData
@@ -234,7 +236,7 @@ RECEPTOR = "MSSSSWLLLSLVAVTAAQSTIEEQAKTFLDKFNHEAEDLFYQSSLASWNYNTNITEENVQNMNNAGDK
 
 def uniprot_entries():
     """Two UniProt entries: a polyprotein P1 with products nsp1-nsp4 and a receptor Q1."""
-    from tfvp.search.attributes import Product, Reference
+    from tfvp.search.uniprot_match import Product, Reference
 
     return [Reference("P1", "Polyprotein", POLYPROTEIN, (
                 Product("Polyprotein", 1, 336), Product("nsp1", 1, 66), Product("nsp2", 67, 138),

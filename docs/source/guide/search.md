@@ -31,7 +31,7 @@ DOI:
 ```python
 import tfvp
 from rcsbapi.search import search_attributes as attrs
-from tfvp.search.attributes import RcsbAttribute
+from tfvp.search.rcsb_attribute import RcsbAttribute
 
 query = ((attrs.rcsb_entity_source_organism.scientific_name == "Severe acute respiratory syndrome coronavirus 2")
          & (attrs.rcsb_entry_info.resolution_combined <= 0.9))
@@ -105,7 +105,7 @@ and make their own RCSB client when no database gives them one.
 `RcsbAttribute` takes its name first, then the RCSB path:
 
 ```python
-from tfvp.search.attributes import RcsbAttribute
+from tfvp.search.rcsb_attribute import RcsbAttribute
 
 description = RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description")
 description.compute(id=["6xc2_1", "6xc2_2"])

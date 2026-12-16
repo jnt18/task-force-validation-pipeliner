@@ -26,7 +26,7 @@ import pytest
 from fakes import FILES, VALIDATE, FakeValidator, mmcif
 from fakes import row as fakes_row
 
-from tfvp.search.attributes import RcsbAttribute
+from tfvp.search.rcsb_attribute import RcsbAttribute
 
 ORIGINAL = Path(__file__).parent / "data" / "phenix_5rvt"
 

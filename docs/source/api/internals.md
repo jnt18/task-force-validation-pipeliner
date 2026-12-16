@@ -82,7 +82,7 @@ three layers. Knowing one stage tells you where to look in the others.
 
 | Layer | Search attributes | Download | Validate |
 |---|---|---|---|
-| **The extension**: what a user writes, knowing nothing about databases | `Attribute` (`search/attributes.py`): `compute(**columns)` returns one value per row | `FileType` (`download/filetypes.py`): `download(**columns)` fetches an entry's files with `fetch` and returns them; `find(folder, entry_id)` finds them | `Validator` (`validate/base.py`): `run(**inputs)` returns a dict |
+| **The extension**: what a user writes, knowing nothing about databases | `Attribute` (`search/base.py`): `compute(**columns)` returns one value per row | `FileType` (`download/filetypes.py`): `download(**columns)` fetches an entry's files with `fetch` and returns them; `find(folder, entry_id)` finds them | `Validator` (`validate/base.py`): `run(**inputs)` returns a dict |
 | Its inputs | named by `compute`'s parameters: entry columns, other attributes, `rcsb`, `cache` | named by `download`'s parameters: entry columns, attribute values, `fetch`, `folder` | named by `run`'s parameters: files, entry columns, other steps' results |
 | Used on its own | `attribute.compute(id=[...])` | `file_type.download(id=..., folder=...)` | `step.run(cif_path=...)` |
 | **The runner**: no database | `search/runner.py` | `download/runner.py` | `validate/runner.py` |

@@ -488,7 +488,7 @@ def test_steps_take_any_column_of_the_entries_table(setup):
     attribute ``protein`` arrive as they are in ``db.entries()``."""
     from fakes import DESCRIPTION_PATH
 
-    from tfvp.search.attributes import RcsbAttribute
+    from tfvp.search.rcsb_attribute import RcsbAttribute
 
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
