@@ -3,7 +3,7 @@
 Validate every PDB entry that matches your RCSB searches, and keep the results up to date.
 
 `tfvp` rests entirely on the work of the
-[Coronavirus Structural Task Force](https://github.com/thorn-lab/coronavirus_structural_task_force),;`tfvp` turns that validation pipeline into a Python package.
+[Coronavirus Structural Task Force](https://github.com/thorn-lab/coronavirus_structural_task_force);`tfvp` turns that validation pipeline into a Python package.
 
 ## What is this?
 
