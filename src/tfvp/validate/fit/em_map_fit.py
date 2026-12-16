@@ -40,7 +40,7 @@ import xml.etree.ElementTree as ET
 from importlib.metadata import version
 from pathlib import Path
 
-from tfvp.fetch import EM_METHOD
+from tfvp.methods import EM_METHOD
 from tfvp.validate.base import (
     Metric,
     NoInput,

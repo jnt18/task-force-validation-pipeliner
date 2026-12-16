@@ -8,7 +8,7 @@ from datetime import date
 
 from tqdm.auto import tqdm
 
-from tfvp.fetch import FILE_TYPES
+from tfvp.download.filetypes import FILE_TYPES
 from tfvp.database.definition import NO_OPTIONS
 from tfvp.database.search import _date_text
 
@@ -60,7 +60,7 @@ class RunMixin:
         ``file`` table (each file's status and checksum).
 
         Args:
-            file_types: File types to download (see ``tfvp.filetypes``):
+            file_types: File types to download (see ``tfvp.download.filetypes``):
                 by default the built-in ones; also the database's own. The
                 validation steps say which they read (``tfvp.steps.describe()``).
             entries: Entry IDs, e.g. those ``search`` returned, to work on only

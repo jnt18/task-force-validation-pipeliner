@@ -36,7 +36,7 @@ database: this is how to test it while writing it. A file type's
 database (see [Download](download.md#on-its-own)):
 
 ```python
-from tfvp.filetypes import Model
+from tfvp.download.filetypes import Model
 
 cif_paths = Model("cif").download("5rvt", "5rvt")
 ResolutionCheck().run(cif_path=cif_paths[0])
@@ -163,8 +163,8 @@ Without the result of `resolution_check`, `arguments` raises
 
 - **Downloads.** The file kinds a step's parameters name are what
   `update` downloads for it.
-- **Not applicable.** `applies_to = tfvp.fetch.DIFFRACTION_METHODS` (or
-  `(tfvp.fetch.EM_METHOD,)`) limits a step to entries of those methods;
+- **Not applicable.** `applies_to = tfvp.methods.DIFFRACTION_METHODS` (or
+  `(tfvp.methods.EM_METHOD,)`) limits a step to entries of those methods;
   others get `not_applicable`, before any file is looked for. Inside
   `run`, `raise NotApplicable("...")` or `raise NoInput("...")` for what
   only the step can tell (no metal atoms in the model). Any other

@@ -91,7 +91,7 @@ class EntryData:
     def from_folder(cls, entry_id: str, entry_dir, method: str | None = None, file_types=None,
                     columns: Mapping | None = None) -> EntryData:
         """The data of an entry folder, its files found by the file types (default: the built-in ones)."""
-        from tfvp.filetypes import find_files
+        from tfvp.download.filetypes import find_files
 
         entry_dir = Path(entry_dir)
         return cls(entry_id, entry_dir, method, find_files(entry_dir, entry_id, file_types), dict(columns or {}))

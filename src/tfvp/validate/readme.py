@@ -37,12 +37,12 @@ class ReadmeEntry:
         entry_id: The entry's ID.
         path: The entry folder.
         method: Its experimental method(s).
-        files: ``{kind: path}`` of its primary files (see ``tfvp.filetypes.find_files``);
+        files: ``{kind: path}`` of its primary files (see ``tfvp.download.filetypes.find_files``);
             found in the folder if not given.
     """
 
     def __init__(self, entry_id: str, path, method: str | None = None, files: Mapping | None = None):
-        from tfvp.filetypes import find_files
+        from tfvp.download.filetypes import find_files
 
         self.pdb_id = entry_id
         self.path = Path(path)

@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 from fakes import Score, make_entry, record, run_and_record
 
-from tfvp.filetypes import find_files
+from tfvp.download.filetypes import find_files
 from tfvp.validate.base import Metric, NotApplicable, ValidationStep, is_diffraction, is_em, load_summary
 from tfvp.validate.runner import EntryData, arguments, check_parameters, levels, validate_step
 

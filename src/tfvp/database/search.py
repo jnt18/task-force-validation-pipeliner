@@ -167,7 +167,7 @@ class SearchMixin:
                 if unknown:
                     parts.append(f"not in the database: {', '.join(unknown)}. Add entries with a query and "
                                  "db.search(), or download an entry's files without a database with a file type's "
-                                 "download(), e.g. tfvp.filetypes.Model('cif').download('5rvt', 'structures/5rvt')")
+                                 "download(), e.g. tfvp.download.filetypes.Model('cif').download('5rvt', 'structures/5rvt')")
                 if superseded:
                     parts.append(f"superseded: {', '.join(superseded)}")
                 raise ValueError("Entries " + "; ".join(parts))

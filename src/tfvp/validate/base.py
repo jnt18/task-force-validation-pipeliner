@@ -43,12 +43,11 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from tfvp.methods import DIFFRACTION_METHODS, EM_METHOD
+
 logger = logging.getLogger(__name__)
 
 SUMMARY_NAME = "validation_summary.json"
-EM_METHOD = "ELECTRON MICROSCOPY"
-# Methods whose deposited data are structure factors (reflections).
-from tfvp.fetch import DIFFRACTION_METHODS  # noqa: E402
 # Status prefixes that mean a step produced no usable results.
 UNSUCCESSFUL = ("error", "no_input", "not_applicable")
 

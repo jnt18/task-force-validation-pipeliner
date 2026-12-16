@@ -65,8 +65,8 @@ class MolprobityStep(ValidationStep):
         converted = None
         if mtz is not None and sf_cif_path is not None and Path(sf_cif_path).is_file():
             # Converted afresh, so the free set is the one wwPDB annotates even
-            # for MTZs made before tfvp.fetch took it from _refln.status.
-            from tfvp.fetch import sf_cif_to_mtz
+            # for MTZs made before tfvp took it from _refln.status.
+            from tfvp.download.filetypes import sf_cif_to_mtz
 
             mtz = converted = Path(out_dir) / "free_set.mtz"
             mtz.parent.mkdir(parents=True, exist_ok=True)

@@ -78,7 +78,7 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
         file_types: ``{kind: file type}``, files to download besides (or
             instead of) the built-in ones, e.g.
             ``{"alphafold": UrlFile("https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.cif")}``.
-            Validation steps read them as ``<kind>_path`` (see ``tfvp.filetypes``).
+            Validation steps read them as ``<kind>_path`` (see ``tfvp.download.filetypes``).
         read_existing: Whether to read entry folders already in the data
             root: ``None`` (the default) lists what it holds and asks when
             the data root is new to the database; ``True`` reads without

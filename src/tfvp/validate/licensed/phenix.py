@@ -31,7 +31,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from tfvp.fetch import DIFFRACTION_METHODS
+from tfvp.methods import DIFFRACTION_METHODS
 from tfvp.validate.base import Metric, NoInput, NotApplicable, is_diffraction
 from tfvp.validate.data.xtriage import XtriageStep
 from tfvp.validate.geometry.cablam import CablamStep

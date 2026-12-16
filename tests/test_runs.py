@@ -106,7 +106,7 @@ def test_downloads_are_retried_after_connection_failures(tmp_path, monkeypatch):
 
     import aiohttp
 
-    import tfvp.fetch as fetch
+    import tfvp.download.downloader as fetch
 
     monkeypatch.setattr(fetch, "RETRY_WAITS", (0.0, 0.0))
     calls = []
@@ -167,7 +167,7 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
     Protects against MicroED and neutron entries never getting their data
     (the method name of MicroED, "ELECTRON CRYSTALLOGRAPHY", has no
     "DIFFRACTION" in it). Example: an NMR entry gets only its model."""
-    from tfvp.filetypes import BUILT_IN
+    from tfvp.download.filetypes import BUILT_IN
 
     def names(method):
         entry = {"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1}
@@ -520,14 +520,14 @@ def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatc
     ``db.download``: the MTZ made from the structure factors, an EM map not
     asked for for an X-ray entry. Example: the mtz type downloads
     ``1abc-sf.cif`` and makes ``1abc.mtz``; a second call downloads nothing."""
-    import tfvp.filetypes
+    import tfvp.download.downloader
     from fakes import FakeDownloader
 
-    from tfvp.filetypes import EmdbMap, Model, Mtz
+    from tfvp.download.filetypes import EmdbMap, Model, Mtz
 
     downloader = FakeDownloader()
-    monkeypatch.setattr(tfvp.filetypes, "Downloader", lambda connections: downloader)
-    monkeypatch.setattr("tfvp.fetch.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
+    monkeypatch.setattr(tfvp.download.downloader, "Downloader", lambda connections: downloader)
+    monkeypatch.setattr("tfvp.download.runner.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
     row = {"id": "1abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
     folder = tmp_path / "1abc"
     assert Model("cif").download(row, folder) == [folder / "1abc.cif"]

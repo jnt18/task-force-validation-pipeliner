@@ -24,7 +24,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from tfvp.fetch import DIFFRACTION_METHODS
+from tfvp.methods import DIFFRACTION_METHODS
 from tfvp.validate.base import (
     Metric,
     NoInput,

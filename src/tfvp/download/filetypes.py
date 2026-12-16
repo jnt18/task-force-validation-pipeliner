@@ -43,16 +43,35 @@ from __future__ import annotations
 
 import string
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
-from tfvp.fetch import (
-    DIFFRACTION_METHODS,
-    EM_METHOD,
-    EMDB_FILES,
-    RCSB_FILES,
-    Downloader,
-    FileSpec,
-)
+from tfvp.methods import DIFFRACTION_METHODS, EM_METHOD
+
+RCSB_FILES = "https://files.rcsb.org/download"
+EMDB_FILES = "https://ftp.ebi.ac.uk/pub/databases/emdb/structures"
+
+@dataclass(frozen=True)
+class FileSpec:
+    """One file an entry needs.
+
+    Attributes:
+        name: File name inside the entry folder.
+        url: Download URL; ``None`` for files made from another one (``mtz``).
+        file_type: The name of the file type it is recorded under in the ``file``
+            table, e.g. ``"sf_cif"``; empty (the default): that of the file type
+            that lists it.
+        gunzip: Whether the URL serves gzip data to decompress.
+        group: Files of one group are fetched together, in order (``-sf.cif``
+            and the ``.mtz`` made from it); default: each file on its own.
+    """
+
+    name: str
+    url: str | None
+    file_type: str = ""
+    gunzip: bool = True
+    group: str = ""
+
 
 MAP_SUFFIXES = (".mrc", ".map", ".ccp4")
 SKIP_IN_NAME = ("half", "mask", "msk")  # prefer the full map over half maps and masks
@@ -122,7 +141,8 @@ class FileType:
         import asyncio
         from concurrent.futures import ThreadPoolExecutor
 
-        from tfvp.fetch import download_entry
+        from tfvp.download.downloader import Downloader
+        from tfvp.download.runner import download_entry
 
         row = dict(entry) if isinstance(entry, Mapping) else _rcsb_row(entry)
         folder = Path(folder)
@@ -245,6 +265,53 @@ class StructureFactors(FileType):
         return [p for p in _files(folder) if p.name.lower().endswith("-sf.cif")]
 
 
+def sf_cif_to_mtz(cif_path: Path, mtz_path: Path) -> int:
+    """Convert a deposited structure-factor mmCIF to MTZ with gemmi.
+
+    Args:
+        cif_path: ``{id}-sf.cif``.
+        mtz_path: Output MTZ.
+
+    Returns:
+        Size of the MTZ in bytes.
+
+    Raises:
+        RuntimeError: If the file has no reflection data.
+    """
+    import gemmi
+
+    blocks = gemmi.as_refln_blocks(gemmi.cif.read(str(cif_path)))
+    if not blocks:
+        raise RuntimeError(f"No reflection data in {cif_path.name}")
+    _free_set_from_status(blocks[0].block)
+    partial = mtz_path.with_name(mtz_path.name + ".part")
+    gemmi.CifToMtz().convert_block_to_mtz(blocks[0]).write_to_file(str(partial))
+    partial.replace(mtz_path)
+    return mtz_path.stat().st_size
+
+
+def _free_set_from_status(block) -> None:
+    """Make the MTZ's free set the one wwPDB annotates (``_refln.status`` 'f').
+
+    gemmi prefers ``_refln.pdbx_r_free_flag``, whose free value is not always
+    0 (6yb7: 1, but cctbx then takes 0, a slice of the work set), and from
+    the status it maps only 'o' and 'f', leaving reflections marked 'h', '<',
+    'x', ... without a flag; cctbx then drops all flags and reports R-work as
+    R-free (2duc). As cctbx's own mmCIF reader and wwPDB do, every reflection
+    that is not 'f' becomes a work reflection. Files without any 'f' (free
+    set only in ``pdbx_r_free_flag``) are left as they are.
+    """
+    status = block.find_values("_refln.status")
+    if not status or "f" not in list(status):
+        return
+    flags = block.find_values("_refln.pdbx_r_free_flag")
+    if flags:
+        flags.tag = "_refln.pdbx_r_free_flag_deposited"  # gemmi then takes the flags from the status
+    for i, value in enumerate(status):
+        if value != "f":
+            status[i] = "o"
+
+
 class Mtz(FileType):
     """``{id}.mtz``, converted from the structure factors (which are downloaded for it)."""
 
@@ -299,7 +366,7 @@ class EmdbHeader(FileType):
         return [p for p in _files(folder) if p.name.lower().startswith("emd") and p.suffix.lower() == ".xml"]
 
 
-#: The built-in file types, by kind.
+#: The built-in file types, by name.
 BUILT_IN: dict[str, FileType] = {
     "cif": Model("cif"),
     "pdb": Model("pdb"),
@@ -327,3 +394,7 @@ def find_files(folder: Path, entry_id: str, file_types: dict[str, FileType] | No
         if paths:
             found[kind] = paths
     return found
+
+
+#: The names of the built-in file types, which ``download`` fetches by default.
+FILE_TYPES = tuple(BUILT_IN)

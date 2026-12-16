@@ -70,7 +70,7 @@ def test_free_set_comes_from_the_wwpdb_status(tmp_path):
     free set, rows marked ``o`` or ``h`` are work reflections."""
     import gemmi
 
-    from tfvp.fetch import sf_cif_to_mtz
+    from tfvp.download.filetypes import sf_cif_to_mtz
 
     rows = []
     for i, (h, k, l) in enumerate((h, k, l) for h in range(1, 6) for k in range(0, 4) for l in range(0, 4)):
@@ -167,7 +167,7 @@ def test_xtriage_analyses_the_merged_intensities(tmp_path):
     ``IMEAN,SIGIMEAN``, d_max 30 Å, d_min about 2 Å; a model refined
     at 2.5 Å (``REMARK 2``) gives ``d_min_refinement`` 2.5."""
     pytest.importorskip("mmtbx", reason="needs cctbx")
-    from tfvp.fetch import sf_cif_to_mtz
+    from tfvp.download.filetypes import sf_cif_to_mtz
 
     random.seed(0)
     rows = []

@@ -8,7 +8,7 @@ import threading
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 
-from tfvp.fetch import download_entry, plan_entry
+from tfvp.download.runner import download_entry, plan_entry
 from tfvp.rcsb import same_model
 
 

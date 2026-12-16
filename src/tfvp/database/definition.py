@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from tfvp import settings as settings_io
 from tfvp.attributes import Cache, Context, UniProtMatch, column_type, level_of, many_of, rebuild
-from tfvp.fetch import Downloader
+from tfvp.download.downloader import Downloader
 from tfvp.layout import BUILT_IN_FIELDS, check_template
 from tfvp.rcsb import RcsbClient, load_query
 from tfvp.store import FIXED_COLUMNS, Store
@@ -46,7 +46,7 @@ class DefinitionMixin:
                  file_types: Mapping[str, object] = NO_OPTIONS,
                  accept_changes: bool = False, read_existing: bool | None = None,
                  rcsb: Callable[[], RcsbClient] = RcsbClient, downloader: Callable[..., Downloader] = Downloader):
-        from tfvp.filetypes import BUILT_IN, FileType
+        from tfvp.download.filetypes import BUILT_IN, FileType
 
         self.database_path = Path(database_path).resolve() if database_path else None
         self.layout_template = layout
@@ -55,7 +55,7 @@ class DefinitionMixin:
             if not name.isidentifier():
                 raise ValueError(f"File type name {name!r} must be a Python identifier (steps take it as {name}_path)")
             if not isinstance(value, FileType):
-                raise TypeError(f"File type {name!r} must be a tfvp.filetypes.FileType, e.g. UrlFile(url), "
+                raise TypeError(f"File type {name!r} must be a tfvp.download.filetypes.FileType, e.g. UrlFile(url), "
                                 f"got {value!r}")
         #: ``{kind: FileType}``: the built-in file types and the database's own (which may replace them).
         self.file_types = {**BUILT_IN, **file_types}
@@ -148,7 +148,7 @@ class DefinitionMixin:
             layout: A new layout (default: the stored one).
             tools: Licensed programs to add or update, e.g. a new path for
                 the stored Phenix on this computer (see ``tfvp.tools``).
-            file_types: File types to add or replace (see ``tfvp.filetypes``);
+            file_types: File types to add or replace (see ``tfvp.download.filetypes``);
                 also how to pass one whose class cannot be imported again.
             accept_changes: Apply structural changes.
             read_existing: Read entry folders already in the data root (see

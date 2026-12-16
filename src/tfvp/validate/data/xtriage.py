@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tfvp.fetch import DIFFRACTION_METHODS
+from tfvp.methods import DIFFRACTION_METHODS
 from tfvp.validate.base import (
     Metric,
     NotApplicable,

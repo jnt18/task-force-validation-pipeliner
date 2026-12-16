@@ -13,7 +13,7 @@ import gemmi
 
 from tfvp import Database
 from tfvp.attributes import FastaMatch, RcsbAttribute
-from tfvp.fetch import NotAvailable
+from tfvp.download.downloader import NotAvailable
 from tfvp.validate.base import Metric, ValidationStep
 from tfvp.validate.runner import EntryData
 

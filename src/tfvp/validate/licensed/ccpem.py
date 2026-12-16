@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 from types import MappingProxyType
 
-from tfvp.fetch import EM_METHOD
+from tfvp.methods import EM_METHOD
 from tfvp.validate.base import Metric, NoInput, NotApplicable, is_em
 from tfvp.validate.fit.em_map_fit import (
     EMMapFitStep,
