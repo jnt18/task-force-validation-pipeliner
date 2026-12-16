@@ -228,8 +228,8 @@ request, so a mistake shows before the database sees it:
 `RcsbAttribute("ncbi_scientific_name")` fails and lists the two full paths
 that end in that name. The path also says where the value belongs: a field
 of the entry, such as `rcsb_entry_info.resolution_combined`, is stored once
-per entry; the fields above belong to each entity. Attributes are computed
-in the order given, and each sees the values of those before it.
+per entry; the fields above belong to each entity. An attribute of your
+own can read others, and is computed after them.
 
 ## 6. Create the database and search
 

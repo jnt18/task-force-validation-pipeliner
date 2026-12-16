@@ -220,7 +220,7 @@ class AutolinkCode(SphinxPostTransform):
         return None
 
     def _attribute_path(self, name: str, docname: str | None) -> str | None:
-        """``context.cache`` -> ``tfvp.attributes.Context.cache``: a variable named after its class.
+        """``self.store`` -> ``tfvp.Database.store``: a variable named after its class.
 
         ``self`` is the class the page explains. The link goes to the deepest part that is documented.
         """
