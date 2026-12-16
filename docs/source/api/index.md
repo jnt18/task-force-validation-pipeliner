@@ -27,6 +27,5 @@ validate/data
 validate/fit
 validate/geometry
 validate/comparisons
-validate/readme
 validate/docker_service
 ```

@@ -41,7 +41,7 @@ from tfvp import Database
 from tfvp.search.fasta_match import FastaMatch
 from tfvp.search.rcsb_attribute import RcsbAttribute
 from tfvp.validate.base import load_summary
-from tfvp.validate.readme import render_readme
+from tfvp.database.readme import render_readme
 
 
 def test_metrics_are_stored_and_tabulated(setup):

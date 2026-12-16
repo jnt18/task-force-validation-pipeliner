@@ -448,7 +448,7 @@ def record(data: EntryData, step: str, result: dict, status: str = "done") -> No
 
 def readme_entry(data: EntryData):
     """The README's view of an entry."""
-    from tfvp.validate.readme import ReadmeEntry
+    from tfvp.database.readme import ReadmeEntry
 
     return ReadmeEntry(data.entry_id, data.entry_dir, data.method)
 
