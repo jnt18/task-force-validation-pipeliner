@@ -133,6 +133,27 @@ def test_unknown_parameters_are_refused_and_dependencies_ordered():
     assert levels(steps) == [["score"], ["uses_score"]]
 
 
+def test_names_that_match_several_inputs_are_warned_about():
+    """A parameter whose name matches several inputs is warned about, naming the one it gets.
+
+    Protects against a step silently getting a file or a step's result when
+    its author meant an attribute of the same name. Example: with an
+    attribute ``score`` and a step ``score``, a step taking ``score`` is
+    warned that it gets the step's result; with an attribute ``map_path`` and
+    a file kind ``map``, that it gets the file."""
+    class UsesScore(ValidationStep):
+        name = "uses_score"
+
+        def run(self, score: dict, map_path: Path) -> dict:
+            return {}
+
+    with pytest.warns(UserWarning) as caught:
+        check_parameters(UsesScore(), ["cif", "map"], ["score", "map_path"], ["score", "uses_score"])
+    messages = [str(w.message) for w in caught]
+    assert any("'score'" in m and "it gets the result of the step 'score'" in m for m in messages)
+    assert any("'map_path'" in m and "it gets the 'map' file" in m for m in messages)
+
+
 def test_structure_factor_cif_is_not_taken_as_model(tmp_path):
     """``-sf.cif`` structure-factor files are not mistaken for models; extensions are case-insensitive.
 

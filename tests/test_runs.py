@@ -31,6 +31,7 @@ import pytest
 from fakes import FILES, VALIDATE, FakeStep, Flaky, NeedsPdbStep, NeedsToolStep
 
 from tfvp.frames import records
+from tfvp.validate.base import ValidationStep
 
 
 def test_update_can_search_first_and_download_later(setup):
@@ -462,3 +463,31 @@ def test_workers_validate_entries_in_other_processes(setup):
     assert os.getpid() not in pids.values()
     for entry in db._entries():
         assert load_summary(root / entry["path"])["which_process"]["status"] == "done"
+
+
+class ReadsColumns(ValidationStep):
+    """Takes columns of the entries table: a built-in one, ``queries`` and an attribute."""
+    name = "reads_columns"
+
+    def run(self, title: str, queries: list, protein: list) -> dict:
+        return {"title": title, "queries": queries, "protein": protein}
+
+
+def test_steps_take_any_column_of_the_entries_table(setup):
+    """A step's parameter named after a column of ``db.entries()`` gets the entry's value there.
+
+    Protects against custom steps having to read the database for values it
+    already has. Example: ``title``, ``queries`` and the entity-level
+    attribute ``protein`` arrive as they are in ``db.entries()``."""
+    from fakes import DESCRIPTION_PATH
+
+    from tfvp.attributes import RcsbAttribute
+
+    make, rcsb, _, _ = setup
+    rcsb.add("1abc", "2026-01-10")
+    db = make(attributes={"protein": RcsbAttribute(DESCRIPTION_PATH)})
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"])
+    assert db.validate(steps=[ReadsColumns], readme=False)["errors"] == 0
+    row = records(db.entries())[0]
+    result = db.store.validations("1abc")["reads_columns"]["result"]
+    assert result == {"title": row["title"], "queries": row["queries"], "protein": row["protein"]}

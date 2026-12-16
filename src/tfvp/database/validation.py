@@ -336,25 +336,23 @@ class ValidationMixin:
         return steps
 
     def _entry_data(self, entry: dict, directory: Path | None = None):
-        """What the steps get for an entry (``tfvp.validate.runner.EntryData``): its files, method, attributes."""
-        from tfvp.attributes import level_of
-        from tfvp.validate.runner import EntryData
+        """What the steps get for an entry (``tfvp.validate.runner.EntryData``): its files and columns."""
+        from tfvp.validate.runner import ENTRY_COLUMNS, EntryData
 
         directory = directory if directory is not None else self.data_root / entry["path"]
         values = entry.get("values") or {}
-        attributes = {name: values.get(name) for name, attribute in self.attributes.items()
-                      if level_of(attribute) == "entry"}
-        return EntryData.from_folder(entry["id"], directory, entry["method"], self.file_types, attributes)
+        columns = {name: entry.get(name) for name in ENTRY_COLUMNS}
+        columns.update((name, values.get(name)) for name in self.attributes)
+        return EntryData.from_folder(entry["id"], directory, entry["method"], self.file_types, columns)
 
     def _check_step_parameters(self, steps: dict) -> None:
         """Raise ``ValueError`` if a step takes a parameter this database cannot give (before any work)."""
-        from tfvp.attributes import level_of
-        from tfvp.validate.runner import check_parameters
+        from tfvp.validate.runner import ENTRY_COLUMNS, check_parameters
 
-        entry_level = [name for name, attribute in self.attributes.items() if level_of(attribute) == "entry"]
+        columns = [*ENTRY_COLUMNS, *self.attributes]
         for step in steps.values():
             if hasattr(step, "parameters"):
-                check_parameters(step, self.file_types, entry_level, steps)
+                check_parameters(step, self.file_types, columns, steps)
 
     def _validate_entry(self, steps: dict, entry: dict, needed: dict[str, bool]) -> list[tuple]:
         """Run the needed steps on one entry; returns (step, status, result) for the database."""

@@ -14,8 +14,11 @@ Parameter           Value
                     ``sf_cif_path``, ``mtz_path``, ``em_map_path``, ``em_header_path``,
                     or one of the database's own ``file_types``
 ``<kind>_paths``    Every file of that kind (a list)
-an attribute name   The entry's value of that entry-level attribute
 a step name         That step's result for the entry (the step runs first)
+a column name       The entry's value in that column of ``Database.entries()``:
+                    ``title``, ``release_date``, ``revision_date``, ``version``,
+                    ``queries``, ``emdb_ids``, ``superseded_by``, or an attribute
+                    (entry-level: its value; entity-level: the list of its entities' values)
 ``cache``           A dict shared by the steps of one entry in one run, for objects
                     worth reusing (e.g. cctbx results); a step must work without it
 ``db``              The database (``tfvp.database.context.StepContext``), for steps that
@@ -28,6 +31,10 @@ file of that kind, no value) makes a required
 parameter's step ``no_input: needs <parameter>`` without calling it; an
 optional parameter (with a default) then keeps its default.
 
+A name is looked up in the order of the table (fixed inputs, step results,
+files, columns), and the first match wins. ``check_parameters`` warns when a
+parameter's name matches more than one of them.
+
 ``run_entry`` runs steps in dependency order. ``levels`` groups them into
 levels whose steps do not depend on each other, the basis for running the
 steps of one entry in parallel.
@@ -36,6 +43,7 @@ steps of one entry in parallel.
 from __future__ import annotations
 
 import logging
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +61,9 @@ logger = logging.getLogger(__name__)
 
 #: Parameters every step can take, besides files, attributes and other steps' results.
 FIXED_INPUTS = ("entry_id", "method", "entry_dir", "out_dir", "cache", "db")
+# Columns of Database.entries() a step can take besides the attributes (``id``, ``method`` and
+# ``path`` are the fixed inputs ``entry_id``, ``method`` and ``entry_dir``).
+ENTRY_COLUMNS = ("title", "release_date", "revision_date", "version", "queries", "emdb_ids", "superseded_by")
 
 
 @dataclass
@@ -64,7 +75,8 @@ class EntryData:
         entry_dir: The entry folder.
         method: Its experimental method(s).
         files: ``{kind: [paths, primary first]}``.
-        attributes: Its entry-level attribute values.
+        columns: Its values in the other columns of ``Database.entries()`` (``ENTRY_COLUMNS``
+            and the attributes), ``{column: value}``.
         results: Successful results of steps, ``{step name: result}`` (filled while running).
     """
 
@@ -72,17 +84,17 @@ class EntryData:
     entry_dir: Path
     method: str | None = None
     files: dict[str, list[Path]] = field(default_factory=dict)
-    attributes: dict[str, object] = field(default_factory=dict)
+    columns: dict[str, object] = field(default_factory=dict)
     results: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
     def from_folder(cls, entry_id: str, entry_dir, method: str | None = None, file_types=None,
-                    attributes: Mapping | None = None) -> EntryData:
+                    columns: Mapping | None = None) -> EntryData:
         """The data of an entry folder, its files found by the file types (default: the built-in ones)."""
         from tfvp.filetypes import find_files
 
         entry_dir = Path(entry_dir)
-        return cls(entry_id, entry_dir, method, find_files(entry_dir, entry_id, file_types), dict(attributes or {}))
+        return cls(entry_id, entry_dir, method, find_files(entry_dir, entry_id, file_types), dict(columns or {}))
 
 
 def file_kind(parameter: str) -> tuple[str, bool] | None:
@@ -114,25 +126,61 @@ def compares(step: ValidationStep) -> bool:
     return "db" in step.parameters()
 
 
-def check_parameters(step: ValidationStep, kinds: Iterable[str], attributes: Iterable[str],
+def sources(name: str, kinds: Iterable[str], columns: Iterable[str], step_names: Iterable[str]) -> list[str]:
+    """Where the runner could take a parameter's value from, first match (the one used) first.
+
+    Args:
+        name: The parameter's name.
+        kinds: The database's file kinds.
+        columns: The columns of ``Database.entries()`` a step can take (``ENTRY_COLUMNS`` and the attributes).
+        step_names: The steps of the run.
+
+    Returns:
+        Descriptions such as ``"the fixed input 'out_dir'"`` or ``"the attribute column 'resolution'"``.
+    """
+    kind = file_kind(name)
+    found = []
+    if name in FIXED_INPUTS:
+        found.append(f"the fixed input {name!r}")
+    if name in set(step_names):
+        found.append(f"the result of the step {name!r}")
+    if kind and kind[0] in set(kinds):
+        found.append(f"the {kind[0]!r} file{'s' if kind[1] else ''}")
+    if name in set(columns) and name not in FIXED_INPUTS:
+        found.append(f"the column {name!r}")
+    return found
+
+
+def check_parameters(step: ValidationStep, kinds: Iterable[str], columns: Iterable[str],
                      step_names: Iterable[str]) -> None:
-    """Raise ``ValueError`` if a step takes a parameter the database cannot give.
+    """Check that the database can give each of a step's parameters a value, and only one.
 
     Args:
         step: The step object.
         kinds: The database's file kinds.
-        attributes: Its entry-level attribute names.
+        columns: The columns of ``Database.entries()`` a step can take (``ENTRY_COLUMNS`` and the attributes).
         step_names: The steps of the run.
+
+    Raises:
+        ValueError: A parameter's name matches nothing.
+
+    Warns:
+        UserWarning: A parameter's name matches several things (e.g. an attribute named like a
+        step); the first, which it gets, is named.
     """
-    kinds, attributes, step_names = set(kinds), set(attributes), set(step_names)
+    kinds, columns, step_names = set(kinds), set(columns), set(step_names) - {step.name}
     for name in step.parameters():
-        kind = file_kind(name)
-        if name in FIXED_INPUTS or name in attributes or name in step_names or (kind and kind[0] in kinds):
+        found = sources(name, kinds, columns, step_names)
+        if len(found) > 1:
+            warnings.warn(f"{step.name}.run takes {name!r}, which is {' and '.join(found)}; it gets {found[0]}. "
+                          "Rename one of them to remove the doubt.", stacklevel=2)
+        if found:
             continue
         raise ValueError(
             f"{step.name}.run takes {name!r}, which the database cannot give. Parameters are {', '.join(FIXED_INPUTS)}, "
-            f"<kind>_path or <kind>_paths for the file kinds {sorted(kinds)}, the entry-level attributes "
-            f"{sorted(attributes)}, or the name of another step of the run ({sorted(step_names - {step.name})})")
+            f"the name of another step of the run ({sorted(step_names)}), "
+            f"<kind>_path or <kind>_paths for the file kinds {sorted(kinds)}, "
+            f"or a column of the entries table ({sorted(columns)})")
 
 
 def levels(steps: Mapping[str, ValidationStep]) -> list[list[str]]:
@@ -192,7 +240,7 @@ def arguments(step: ValidationStep, data: EntryData, *, out_dir: Path | None = N
             paths = data.files[kind[0]]
             value = list(paths) if kind[1] else paths[0]
         else:
-            value = data.attributes.get(name)
+            value = data.columns.get(name)
         if value is None or (kind is not None and kind[1] and not value):
             if parameter.default is parameter.empty:
                 raise NoInput(f"needs {name}")
