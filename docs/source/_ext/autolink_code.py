@@ -126,9 +126,9 @@ def arguments(path: Path, function: str) -> list[str]:
 STEPS = step_classes()
 METRICS = step_metrics(STEPS)
 # The Database section has one page per definition argument (database/<name>.md).
-DATABASE_ARGUMENTS = {name for name in arguments(SRC / "database" / "definition.py", "__init__")
+DATABASE_ARGUMENTS = {name for name in arguments(SRC / "database" / "database.py", "__init__")
                       if (DOCS / "database" / f"{name}.md").exists()}
-UPDATE_ARGUMENTS = set(arguments(SRC / "database" / "run.py", "update"))
+UPDATE_ARGUMENTS = set(arguments(SRC / "database" / "database.py", "update"))
 # Database methods whose bare name (`search`) means the method; other one-word names (`metrics`, `entries`)
 # are also arguments, columns or step members, so they link only as db.<name> or <name>().
 DATABASE_VERBS = {"search", "download", "validate", "update", "remove"}

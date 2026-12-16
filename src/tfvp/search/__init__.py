@@ -1,1 +1,1 @@
-"""The search stage: attributes and how the database computes them (``runner``)."""
+"""The search stage: attributes, and computing them (see ``README.md`` in this folder)."""

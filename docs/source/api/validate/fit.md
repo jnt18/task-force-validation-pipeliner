@@ -1,9 +1,4 @@
-# `tfvp.validate.fit`
-
-The open-source steps that check the model against its data. The licensed steps are in [`tfvp.validate.licensed`](licensed.md).
-
-```{eval-rst}
-.. automodule:: tfvp.validate.fit
+```{include} ../../../../src/tfvp/validate/fit/README.md
 ```
 
 ## `tfvp.validate.fit.em_map_fit`

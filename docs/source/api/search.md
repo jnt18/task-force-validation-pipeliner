@@ -1,10 +1,37 @@
-# `tfvp.search`
+```{include} ../../../src/tfvp/search/README.md
+```
 
-The search stage's runner: how the database fills an attribute's
-parameters, orders attributes and computes them; see
-[Search: your own attributes](../configuration/search.md).
+## `tfvp.search.base`
+
+```{eval-rst}
+.. automodule:: tfvp.search.base
+   :members:
+```
+
+## `tfvp.search.runner`
 
 ```{eval-rst}
 .. automodule:: tfvp.search.runner
+   :members:
+```
+
+## `tfvp.search.rcsb_attribute`
+
+```{eval-rst}
+.. automodule:: tfvp.search.rcsb_attribute
+   :members:
+```
+
+## `tfvp.search.uniprot_match`
+
+```{eval-rst}
+.. automodule:: tfvp.search.uniprot_match
+   :members:
+```
+
+## `tfvp.search.fasta_match`
+
+```{eval-rst}
+.. automodule:: tfvp.search.fasta_match
    :members:
 ```

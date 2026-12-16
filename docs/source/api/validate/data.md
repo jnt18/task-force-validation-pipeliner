@@ -1,9 +1,4 @@
-# `tfvp.validate.data`
-
-The open-source steps that check the experimental data. The licensed steps are in [`tfvp.validate.licensed`](licensed.md).
-
-```{eval-rst}
-.. automodule:: tfvp.validate.data
+```{include} ../../../../src/tfvp/validate/data/README.md
 ```
 
 ## `tfvp.validate.data.xtriage`

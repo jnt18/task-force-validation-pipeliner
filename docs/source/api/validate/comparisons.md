@@ -1,9 +1,4 @@
-# `tfvp.validate.comparisons`
-
-The open-source steps that compare structures. The licensed steps are in [`tfvp.validate.licensed`](licensed.md).
-
-```{eval-rst}
-.. automodule:: tfvp.validate.comparisons
+```{include} ../../../../src/tfvp/validate/comparisons/README.md
 ```
 
 ## `tfvp.validate.comparisons.sequence`
