@@ -1,4 +1,4 @@
-"""HTTP downloads: ``Downloader``, used by ``tfvp.download.runner.download_group``.
+"""HTTP downloads: ``Downloader``, used through ``tfvp.download.runner.Fetch``.
 
 Files are downloaded gzip-compressed where the server offers it,
 decompressed on the fly and written to ``*.part`` first, so an interrupted

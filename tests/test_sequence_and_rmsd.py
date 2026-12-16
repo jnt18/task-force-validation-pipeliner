@@ -23,8 +23,8 @@ import pytest
 from fakes import MUTANT, REFERENCE, database, fasta_match, mmcif, row
 
 from tfvp.validate.comparisons import rmsd as rmsd_module
-from tfvp.validate.comparisons.rmsd import RmsdStep
-from tfvp.validate.comparisons.sequence import SequenceStep
+from tfvp.validate.comparisons.rmsd import Rmsd
+from tfvp.validate.comparisons.sequence import SequenceAlignment
 from tfvp.validate.runner import EntryData, validate_step
 
 
@@ -100,7 +100,7 @@ def test_sequence_step_finds_mutations_and_unmodelled_residues(setup, tmp_path, 
 
     match = fasta_match(tmp_path, monkeypatch, {REFERENCE: {"1abc_1"}})
     models = {"1abc": ([(MUTANT, {"A": range(3, 18), "B": range(1, 21)})], 0.0)}
-    db, root = database(setup, models, {"1abc": "Spike"}, layout="{query}/{entry}", protein=match)
+    db, root = database(setup, models, {"1abc": "Spike"}, layout="{query}/{entry}", attributes=[match])
     db.validate(steps=["sequence"], readme=False)
     result = db.store.validations("1abc")["sequence"]["result"]
     entity = result["entities"][0]
@@ -127,7 +127,7 @@ def test_sequence_step_runs_on_its_own_files(tmp_path):
     entry_dir.mkdir()
     cif = entry_dir / "1abc.cif"
     cif.write_text(mmcif("1abc", [(MUTANT, {"A": range(3, 18), "B": range(1, 21)})]))
-    step = SequenceStep()
+    step = SequenceAlignment()
     result = step.run(entry_id="1abc", cif_path=cif, entry_dir=entry_dir, db=ComparisonDb(tmp_path, {}))
     assert result["report"] == entry_dir / "validation/sequence_alignment.txt" and result["report"].is_file()
     entity = result["entities"][0]
@@ -149,7 +149,7 @@ def test_rmsd_step_runs_with_a_database_stand_in(tmp_path, monkeypatch):
     a heatmap; running an entry again computes no pair."""
     one = [(REFERENCE, {"A": range(1, 21)})]
     db = ComparisonDb(tmp_path, {e: (f"q/Spike/{e}", "1.0") for e in ("1abc", "2abc", "3abc")})
-    step = RmsdStep()
+    step = Rmsd()
 
     def write(entry_id, shift=0.0):
         (tmp_path / "q/Spike" / entry_id).mkdir(parents=True)
@@ -291,7 +291,7 @@ def test_rmsd_pairs_use_the_partners_current_revision(setup, monkeypatch):
     monkeypatch.setattr(rmsd_module, "load_chains", lambda path, eid, ents, match: [path.read_text()])
     monkeypatch.setattr(rmsd_module, "compare", lambda a, b, c: (read.append((a[0], b[0])) or
                         {"chain": "A", "other_chain": "A", "rmsd": 1.0, "aligned_atoms": 3}))
-    monkeypatch.setattr(rmsd_module.RmsdStep, "missing_requirements", classmethod(lambda cls: None))
+    monkeypatch.setattr(rmsd_module.Rmsd, "missing_requirements", classmethod(lambda cls: None))
     kw = {"file_types": ["cif"], "steps": ["rmsd"], "readme": False,
           "step_options": {"rmsd": {"heatmap": False}}}
     rcsb.add("2def", "2026-01-10")
@@ -322,7 +322,7 @@ def test_rmsd_updates_earlier_entries_results_when_new_ones_arrive(setup, monkey
     make, rcsb, _, _ = setup
     monkeypatch.setattr(rmsd_module, "load_chains", lambda path, eid, ents, match: [path.read_text()])
     monkeypatch.setattr(rmsd_module, "compare", lambda a, b, c: {"chain": "A", "other_chain": "A", "rmsd": 1.0, "aligned_atoms": 3})
-    monkeypatch.setattr(rmsd_module.RmsdStep, "missing_requirements", classmethod(lambda cls: None))
+    monkeypatch.setattr(rmsd_module.Rmsd, "missing_requirements", classmethod(lambda cls: None))
     kw = {"file_types": ["cif"], "steps": ["rmsd"], "readme": False,
           "step_options": {"rmsd": {"heatmap": False}}}
     rcsb.add("1abc", "2026-01-10")

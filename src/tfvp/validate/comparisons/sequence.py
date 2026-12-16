@@ -7,7 +7,7 @@ validated again, and per polymer entity of the mmCIF model:
 
 - **Reference vs deposited**: the entity's sequence aligned with the
   reference sequence of its name (from the attribute that named it, see
-  ``SequenceStep``): identity, and the residues that differ, in the
+  ``SequenceAlignment``): identity, and the residues that differ, in the
   reference's numbering (e.g. ``N501Y``).
 - **Deposited vs modelled**: per chain, the deposited residues without
   coordinates, as ranges of the entity's sequence numbering.
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tfvp.validate.base import Metric, ValidationStep
+from tfvp.validate.base import Metric, Validator
 
 REPORT_NAME = "sequence_alignment.txt"
 NOT_ASSIGNED = ("not_assigned", "")
@@ -34,7 +34,7 @@ def _first(entities: list[dict], key: str, pick):
     return pick(values) if values else None
 
 
-class SequenceStep(ValidationStep):
+class SequenceAlignment(Validator):
     """Align each polymer entity with its reference sequence and with its modelled residues.
 
     Reference sequences come from the attribute named by ``reference``
@@ -131,7 +131,7 @@ def summarize(results: list[dict], report: Path) -> dict:
     """The step's result from its per-entity alignments.
 
     Args:
-        results: Per polymer entity, as ``SequenceStep.run`` computes them
+        results: Per polymer entity, as ``SequenceAlignment.run`` computes them
             (with ``deposited``, ``alignment`` and ``mapping``, left out here).
         report: The alignment report written.
 
@@ -328,7 +328,7 @@ def render_report(pdb_id: str, entities: list[dict]) -> str:
 
     Args:
         pdb_id: The entry.
-        entities: Per polymer entity, as ``SequenceStep.run`` computes them.
+        entities: Per polymer entity, as ``SequenceAlignment.run`` computes them.
 
     Returns:
         The report.

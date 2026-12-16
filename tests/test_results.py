@@ -23,7 +23,7 @@ from fakes import (
     FILES,
     GLYCOPROTEIN,
     QUERY,
-    CustomStep,
+    CustomValidator,
     EmOnly,
     FakeLinks,
     Score,
@@ -38,7 +38,7 @@ from fakes import (
 )
 
 from tfvp import Database
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import FastaMatch, RcsbAttribute
 from tfvp.validate.base import load_summary
 from tfvp.validate.readme import render_readme
 
@@ -54,7 +54,7 @@ def test_metrics_are_stored_and_tabulated(setup):
     rcsb.add("2def", "2026-01-11")
     db = make()
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    db.validate(steps=["fake", CustomStep], entries=["1abc"], readme=False)
+    db.validate(steps=["fake", CustomValidator], entries=["1abc"], readme=False)
     table = db.metrics()
     assert list(table.columns) == ["id", "custom.value", "deposited.resolution", "fake.half", "fake.value"]
     assert rows(table) == [("1abc", 7.0, 2.0, 21.0, 42.0), ("2def", None, 2.0, None, None)]
@@ -98,10 +98,10 @@ def test_attributes_are_columns_and_deposited_numbers_are_metrics(setup):
     config = db.config()
     assert list(config) == ["database_path", "data_root", "queries", "attributes", "layout", "tools", "file_types"]
     assert config["data_root"] == str(root.resolve()) and config["queries"] == {"q": QUERY}
-    assert repr(config["attributes"]["protein"]) == "RcsbAttribute('rcsb_polymer_entity.pdbx_description')"
+    assert repr(config["attributes"]) == "[RcsbAttribute('protein', 'rcsb_polymer_entity.pdbx_description')]"
     make, rcsb, downloader, _ = setup
     Database(**config, rcsb=lambda: rcsb).close()  # the same definition: no SettingsChanged
-    assert "UniProtMatch(unmatched='not_assigned'" in repr(Database.__init__.__kwdefaults__["attributes"]["protein"])
+    assert "UniProtMatch(name='protein', unmatched='not_assigned'" in repr(Database.__init__.__kwdefaults__["attributes"][0])
     db.close()
 
 
@@ -218,7 +218,7 @@ def test_weekly_reports_list_new_and_revised_entries_per_week(setup, tmp_path): 
     week and revised in the second; writing the reports twice gives the same files."""
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-07", description="Spike")
-    db = make(attributes={"protein": RcsbAttribute(DESCRIPTION_PATH)})
+    db = make(attributes=[RcsbAttribute("protein", DESCRIPTION_PATH)])
     db.search(start="beginning", end="2026-01-10")
     rcsb.add("1abc", "2026-01-07", revision="2026-01-14", version="1.1", description="Spike")
     rcsb.add("2abc", "2026-01-14", description="Nucleoprotein")
@@ -261,7 +261,7 @@ def test_protein_folders_describe_references_glycans_and_structures(setup, tmp_p
     match = FastaMatch([tmp_path / "VirusA.fasta", tmp_path / "VirusB.fasta"])
     chain = [(GLYCOPROTEIN, {"A": range(1, 21)})]
     models = {"1abc": (chain, 0.0, [("A", 3)]), "2abc": (chain, 0.0), "3abc": (chain, 0.0, [("A", 3)])}
-    db, root = database(setup, models, {e: "x" for e in models}, layout="pdb/{protein}/{query}/{entry}", protein=match)
+    db, root = database(setup, models, {e: "x" for e in models}, layout="pdb/{protein}/{query}/{entry}", attributes=[match])
     db.validate(steps=["sequence"], readme=False)
     assert db.store.validations("1abc")["sequence"]["result"]["entities"][0]["glycans"] == [3]
 

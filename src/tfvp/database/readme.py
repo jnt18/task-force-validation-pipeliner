@@ -14,7 +14,7 @@ class Readme:
     ``tfvp.validate.readme``).
 
     Args:
-        step_classes: ``{name: ValidationStep class}`` of the steps the README
+        step_classes: ``{name: Validator class}`` of the steps the README
             reports on (missing ones are listed as not performed).
         check_links: Check external links before writing them (needs network).
     """

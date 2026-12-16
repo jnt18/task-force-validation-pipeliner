@@ -1,44 +1,51 @@
 """Attributes: what a database stores about its entities and entries, from RCSB, UniProt or your own code.
 
-A database's ``attributes`` map names to attribute objects, and each
-attribute is a column: of the ``entity`` table (one value per polymer
+A database's ``attributes`` are a list of attribute objects, each with a
+``name``, and each attribute is a column: of the ``entity`` table (one value per polymer
 entity; the default level) or of the ``entry`` table (``level = "entry"``).
 A value is a single number or text, or, for an attribute with
-``many = True``, a list (stored as JSON). Attributes are computed in the
-order they are defined, and each one sees the values of those defined
-before it, so you can build on them::
+``many = True``, a list (stored as JSON)::
 
-    attributes = {
-        "description": RcsbAttribute("rcsb_polymer_entity.pdbx_description"),   # entity, text
-        "resolutions": RcsbAttribute("rcsb_entry_info.resolution_combined"),     # entry, list
-        "organisms": RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name"),  # entity, list
-        "kind": Antibody(),                                                      # uses "description"
-        "protein": UniProtMatch(),
-    }
+    attributes = [
+        RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description"),   # entity, text
+        RcsbAttribute("resolutions", "rcsb_entry_info.resolution_combined"),     # entry, list
+        Antibody(),                                                              # "kind", reads "description"
+        UniProtMatch(),                                                          # "protein"
+    ]
 
-    class Antibody:
-        def compute(self, records):
-            return {r["id"]: "antibody" if "Fab" in (r["description"] or "") else "other" for r in records}
+    class Antibody(Attribute):
+        name = "kind"
 
-``compute`` gets one dict per entity (``id``, ``entry_id``) or per entry
-(``id``) that has no value yet, plus the value of every attribute defined
-before it: an entity sees its entry's entry-level values, an entry sees the
-list of values of its entities. It returns ``{id: value}`` (a list of
-values if ``many``). New entities and those of revised entries get
-computed; a run can be interrupted and started again. When an attribute
-changes, it and the ones after it are computed again.
+        def compute(self, description: list) -> list:
+            return ["antibody" if "Fab" in (d or "") else "other" for d in description]
 
-An attribute class can set ``level = "entry"`` (default ``"entity"``) and
-``many = True`` (default ``False``). A ``compute`` that also takes a
-``context`` argument gets a ``Context``: the database's RCSB client and a
-cache in the database for data fetched from elsewhere, so it is
-fetched once and names stay the same. An optional ``check(context)`` method
-runs when the attribute is added to a database and raises ``ValueError`` if
-it cannot work.
+An attribute's ``compute`` names what it reads, as a validator's
+``run`` does: ``id`` and ``entry_id``, any column of ``Database.entries()``
+(``title``, ``method``, ...), other attributes, and the services ``rcsb``
+(the RCSB client) and ``cache`` (data fetched from elsewhere, kept in the
+database). Each column parameter gets a list with one value per entity
+(or entry) being computed, so an attribute fetching data asks for all of
+them at once, and ``compute`` returns one value per row, in order (a list
+of values per row if ``many``). ``tfvp.search.runner`` explains the
+parameters and fills them.
+
+An attribute is computed after the attributes it reads, and computed
+again when one of them changes. New entities and those of revised
+entries get computed; a run can be interrupted and started again.
+
+Without a database, ``compute`` is called directly
+(``Antibody().compute(description=["Fab heavy chain"])``), and the
+built-in attributes create their own RCSB client and an in-memory cache.
+``tfvp.search.runner.compute_attributes`` computes several for real
+entries, straight from RCSB.
+
+An optional ``missing_requirements`` method, as validators have, says why
+the attribute cannot work (``None`` if it can) when it is added to a
+database; it may take ``rcsb`` and ``cache`` like ``compute``.
 
 An attribute that names entities after reference sequences can also give
 those sequences, for the ``sequence`` validation step, with a
-``reference_sequences(records, context)`` method: ``records`` are
+``reference_sequences(records, rcsb, cache)`` method: ``records`` are
 ``{"id": entity_id, "value": its value}`` and the result is
 ``{entity_id: [{"name", "sequence", "start"}]}``, candidates for each entity
 (``start`` numbers the sequence's first residue in the reference; optionally
@@ -49,7 +56,7 @@ The database records an attribute as its import path plus the arguments
 returned by its ``settings()`` method (none if it has no such method), so
 ``Database.open`` can recreate it. Classes that cannot be imported again
 (defined in a notebook cell) are passed again when opening:
-``Database.open(database_path, attributes={"kind": Antibody()})``.
+``Database.open(database_path, attributes=[Antibody()])``.
 
 Built in:
 
@@ -77,40 +84,56 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Protocol
 
 from tqdm.auto import tqdm
 
-logger = logging.getLogger("tfvp.attributes")
+
+logger = logging.getLogger("tfvp.search.attributes")
 NOT_ASSIGNED = "not_assigned"
 
 
-class Attribute(Protocol):
-    """What the database needs from an attribute (``compute`` may also take ``context``).
+class Attribute:
+    """Base class of attributes; subclasses implement ``compute``.
 
-    ``level`` (default ``"entity"``) and ``many`` (default ``False``) are optional.
+    The counterpart of ``tfvp.download.filetypes.FileType`` and
+    ``tfvp.validate.base.Validator``.
+
+    Attributes:
+        name: The attribute's name: its column, the ``{name}`` in layouts
+            and URL templates, and the parameter other attributes and
+            validators read it through. A Python identifier. A class sets
+            it (``name = "kind"``); classes whose name varies take it as
+            their first argument, as ``RcsbAttribute("description", path)``.
+        level: ``"entity"`` (one value per polymer entity, the default) or
+            ``"entry"`` (one per entry).
+        many: Whether ``compute`` gives a list of values per row; stored
+            sorted and without duplicates.
     """
 
-    level: str
-    many: bool
+    name = ""
+    level = "entity"
+    many = False
 
-    def compute(self, records: list[dict]) -> dict[str, object]:
-        """Values for entities or entries (see the module docstring); records may be left out."""
+    def compute(self, **columns) -> list:
+        """One value per row; the parameters name what the attribute reads (see ``tfvp.search.runner``)."""
+        raise NotImplementedError
 
+    def settings(self) -> dict:
+        """The arguments that recreate this attribute (stored in the database's definition)."""
+        return {}
 
-def level_of(attribute) -> str:
-    """An attribute's level: its ``level``, or ``"entity"``."""
-    return getattr(attribute, "level", "entity")
+    def missing_requirements(self) -> str | None:
+        """Why the attribute cannot work here (a missing file, a service that does not answer), or ``None``.
 
-
-def many_of(attribute) -> bool:
-    """Whether an attribute has a list of values: its ``many``, or ``False``."""
-    return bool(getattr(attribute, "many", False))
+        Asked when the attribute is added to a database, which then refuses
+        it. Like ``compute``, it may take ``rcsb`` and ``cache``.
+        """
+        return None
 
 
 def column_type(attribute) -> str:
     """The SQLite type of an attribute's column: ``TEXT`` (JSON) for lists, else its ``sql_type`` or none."""
-    return "TEXT" if many_of(attribute) else getattr(attribute, "sql_type", "")
+    return "TEXT" if attribute.many else getattr(attribute, "sql_type", "")
 
 
 def read_fasta(paths: Sequence[str | Path]) -> list[tuple[str, str]]:
@@ -180,7 +203,7 @@ def fasta_records(paths: Sequence[str | Path]) -> list[dict]:
     return proteins
 
 
-class FastaMatch:
+class FastaMatch(Attribute):
     """Names entities after the reference sequence they match (an entity-level attribute).
 
     Each reference sequence is searched against the entities with RCSB
@@ -194,6 +217,7 @@ class FastaMatch:
 
     Args:
         paths: FASTA files with one sequence per protein.
+        name: The attribute's name (default ``"protein"``).
         workers: Concurrent RCSB searches.
         evalue: E-value cutoff of the sequence search.
         chunk: Entities per search (the search is restricted to their IDs).
@@ -201,7 +225,11 @@ class FastaMatch:
 
     level = "entity"
 
-    def __init__(self, paths: Sequence[str | Path], workers: int = 10, evalue: float = 1.0, chunk: int = 2000):
+    name = "protein"
+
+    def __init__(self, paths: Sequence[str | Path], workers: int = 10, evalue: float = 1.0, chunk: int = 2000,
+                 name: str = "protein"):
+        self.name = name
         self.paths = [str(Path(p).resolve()) for p in ([paths] if isinstance(paths, (str, Path)) else paths)]
         self.records = fasta_records(self.paths)
         self.proteins = [(r["name"], r["sequence"]) for r in self.records]
@@ -221,7 +249,8 @@ class FastaMatch:
         Returns:
             The FASTA paths (absolute) and search options.
         """
-        return {"paths": self.paths, "workers": self.workers, "evalue": self.evalue, "chunk": self.chunk}
+        return {"paths": self.paths, "workers": self.workers, "evalue": self.evalue, "chunk": self.chunk,
+                "name": self.name}
 
     def _search(self, sequence: str, ids: list[str]) -> set[str]:
         from rcsbapi.search import SeqMotifQuery, SeqSimilarityQuery
@@ -249,24 +278,26 @@ class FastaMatch:
                 hits.setdefault(key, set()).update(matched)
         return hits
 
-    def compute(self, entities: list[dict], context: Context) -> dict[str, str]:
+    def compute(self, id: list[str], rcsb=None, cache=None) -> list[str]:
         """Match entities against the reference sequences.
 
         Args:
-            entities: Entities without a value yet.
-            context: The database context (for the entities' sequences).
+            id: Entity IDs.
+            rcsb: For the entities' sequences; default: a new ``RcsbClient``.
+            cache: Where the matched sequences are kept for ``reference_sequences``.
 
         Returns:
-            Entity ID → protein name, polymer type or ``not_assigned``.
+            Per entity: protein name, polymer type or ``not_assigned``.
         """
-        polymers = context.rcsb.polymers([e["id"] for e in entities])
-        entities = [{**e, **polymers.get(e["id"], {})} for e in entities]
+        rcsb, cache = _services(rcsb, cache)
+        polymers = rcsb.polymers(id)
+        entities = [{"id": entity_id, **polymers.get(entity_id, {})} for entity_id in id]
         names = {}
         for start in range(0, len(entities), self.chunk):
             chunk_names, matched = self._compute_chunk(entities[start:start + self.chunk])
             names.update(chunk_names)
-            context.cache.set(self.namespace, matched)
-        return names
+            cache.set(self.namespace, matched)
+        return [names.get(entity_id, NOT_ASSIGNED) for entity_id in id]
 
     def _compute_chunk(self, entities: list[dict]) -> tuple[dict[str, str], dict[str, list[int]]]:
         ids = [e["id"] for e in entities]
@@ -301,12 +332,13 @@ class FastaMatch:
             names[entity["id"]] = best
         return names, matched
 
-    def reference_sequences(self, records: list[dict], context: Context) -> dict[str, list[dict]]:
+    def reference_sequences(self, records: list[dict], rcsb=None, cache=None) -> dict[str, list[dict]]:
         """The reference sequences behind entities' names.
 
         Args:
             records: ``{"id": entity_id, "value": name}`` per entity.
-            context: The database context.
+            rcsb: Not used.
+            cache: Where ``compute`` kept the matched sequences.
 
         Returns:
             ``{entity_id: [{"name", "sequence", "start": 1, "id", "source", "url"}]}``: the
@@ -314,7 +346,8 @@ class FastaMatch:
             ``compute``; for entities named by their neighbours' hits (or
             computed before the cache existed), every sequence of their name.
         """
-        cached = context.cache.get(self.namespace, [r["id"] for r in records])
+        _, cache = _services(rcsb, cache, need_rcsb=False)
+        cached = cache.get(self.namespace, [r["id"] for r in records])
         found = {}
         for record in records:
             indices = cached.get(record["id"]) or [i for i, (name, _) in enumerate(self.proteins)
@@ -325,11 +358,11 @@ class FastaMatch:
         return found
 
 
-# Context for computed attributes -----------------------------------------------------------
+# The database's cache -----------------------------------------------------------
 
 
 class Cache:
-    """Values a computed attribute fetched before, kept in the database.
+    """Values an attribute fetched before, kept in the database (``tfvp.search.runner.MemoryCache`` without one).
 
     Args:
         store: The database's ``Store``.
@@ -347,23 +380,21 @@ class Cache:
         self._store.cache_set(namespace, values)
 
 
-@dataclass(frozen=True)
-class Context:
-    """What the database gives a computed attribute whose ``compute`` takes a ``context`` argument.
+def _services(rcsb, cache, need_rcsb: bool = True):
+    """The services an attribute was given, or new ones when it runs without a database."""
+    from tfvp.search.runner import MemoryCache
 
-    Attributes:
-        cache: Values fetched in earlier runs (see ``Cache``).
-        rcsb: The database's ``RcsbClient``.
-    """
+    if rcsb is None and need_rcsb:
+        from tfvp.rcsb import RcsbClient
 
-    cache: Cache
-    rcsb: object
+        rcsb = RcsbClient()
+    return rcsb, (cache if cache is not None else MemoryCache())
 
 
 # RCSB --------------------------------------------------------------------------------------
 
 
-class RcsbAttribute:
+class RcsbAttribute(Attribute):
     """A field of RCSB's data API.
 
     The path says where the values belong. Paths from a polymer entity
@@ -378,6 +409,7 @@ class RcsbAttribute:
     (numbers stay numbers).
 
     Args:
+        name: The attribute's name, e.g. ``"description"``.
         path: Dotted path.
 
     Raises:
@@ -385,44 +417,43 @@ class RcsbAttribute:
             without a request); for a short path, the message lists the full ones.
     """
 
-    def __init__(self, path: str):
-        from tfvp.rcsb import resolve_path
+    def __init__(self, name: str, path: str):
+        from tfvp.rcsb import field_shape, resolve_path
 
-        from tfvp.rcsb import field_shape
-
+        self.name = name
         self.path = path
         try:
             self.level, self.data_path = resolve_path(path)
         except ValueError as exc:
-            raise ValueError(f"RcsbAttribute({path!r}): {exc}") from None
+            raise ValueError(f"RcsbAttribute({name!r}, {path!r}): {exc}") from None
         self.many, self.sql_type = field_shape(self.data_path, self.level)
 
     def settings(self) -> dict:
         """Arguments that recreate this attribute.
 
         Returns:
-            ``{"path": ...}``.
+            ``{"name": ..., "path": ...}``.
         """
-        return {"path": self.path}
+        return {"name": self.name, "path": self.path}
 
-    def compute(self, records: list[dict], context: Context) -> dict[str, list[str]]:
+    def compute(self, id: list[str], rcsb=None) -> list:
         """Fetch the values.
 
         Args:
-            records: Entities or entries without a value yet.
-            context: The database context.
+            id: Entity IDs, or entry IDs for an entry-level path.
+            rcsb: The ``RcsbClient``; default: a new one.
 
         Returns:
-            ``{id: value}``, or ``{id: [values]}`` if ``many`` (``None`` or
-            an empty list where RCSB has none).
+            One value per ID, or a list of values if ``many`` (``None`` or an
+            empty list where RCSB has none).
         """
-        ids = [r["id"] for r in records]
-        found = context.rcsb.attributes(self.level, ids, {"value": self.data_path}) if ids else {}
-        values = {i: found.get(i, {}).get("value", []) for i in ids}
-        return values if self.many else {i: (v[0] if v else None) for i, v in values.items()}
+        rcsb, _ = _services(rcsb, None)
+        found = rcsb.attributes(self.level, id, {"value": self.data_path}) if id else {}
+        values = [found.get(i, {}).get("value", []) for i in id]
+        return values if self.many else [v[0] if v else None for v in values]
 
     def __repr__(self) -> str:
-        return f"RcsbAttribute({self.path!r})"
+        return f"RcsbAttribute({self.name!r}, {self.path!r})"
 
 
 # UniProt -----------------------------------------------------------------------------------
@@ -585,7 +616,7 @@ def name_region(reference: Reference, start: int, end: int) -> list[str]:
     return names
 
 
-class UniProtMatch:
+class UniProtMatch(Attribute):
     """Names entities after the UniProt proteins they come from.
 
     No setup needed: RCSB records which UniProt entry each entity comes from
@@ -605,6 +636,7 @@ class UniProtMatch:
     renames in UniProt do not move folders.
 
     Args:
+        name: The attribute's name (default ``"protein"``).
         unmatched: Value for entities that match no UniProt entry; ``""``
             leaves them out, so an entry's folder is named after its other
             entities.
@@ -614,11 +646,13 @@ class UniProtMatch:
             alignment to count as a match.
     """
 
+    name = "protein"
     level = "entity"
     many = True
 
-    def __init__(self, *, unmatched: str = NOT_ASSIGNED, rename: Mapping[str, str] = MappingProxyType({}),
-                 min_identity: float = 0.5):
+    def __init__(self, *, name: str = "protein", unmatched: str = NOT_ASSIGNED,
+                 rename: Mapping[str, str] = MappingProxyType({}), min_identity: float = 0.5):
+        self.name = name
         self.unmatched = unmatched
         self.rename = dict(rename)
         self.min_identity = min_identity
@@ -632,51 +666,53 @@ class UniProtMatch:
         Returns:
             The options.
         """
-        return {"unmatched": self.unmatched, "rename": self.rename,
+        return {"name": self.name, "unmatched": self.unmatched, "rename": self.rename,
                 "min_identity": self.min_identity}
 
-    def references(self, accessions: Iterable[str], context: Context) -> dict[str, Reference]:
+    def references(self, accessions: Iterable[str], cache) -> dict[str, Reference]:
         """UniProt entries: the cached ones plus the given accessions, downloaded if new.
 
         Args:
             accessions: Accessions that are needed.
-            context: The database context.
+            cache: Where UniProt entries are kept.
 
         Returns:
             ``{accession: Reference}`` of everything known, oldest first.
         """
-        known = {key: Reference.from_json(value) for key, value in context.cache.get("uniprot").items()}
+        known = {key: Reference.from_json(value) for key, value in cache.get("uniprot").items()}
         missing = sorted(set(accessions) - set(known))
         if missing:
             fetched = fetch_uniprot(missing)
             # Products shared with known entries keep the names already used.
             renamed = consistent_names([*known.values(), *fetched])[len(known):]
-            context.cache.set("uniprot", {r.accession: r.to_json() for r in renamed})
+            cache.set("uniprot", {r.accession: r.to_json() for r in renamed})
             known.update({r.accession: r for r in renamed})
             for accession in set(missing) - {r.accession for r in fetched}:  # obsolete or merged in UniProt
                 logger.warning("UniProt entry %s not found", accession)
         return known
 
-    def compute(self, entities: list[dict], context: Context) -> dict[str, list[str]]:
+    def compute(self, id: list[str], rcsb=None, cache=None) -> list[list[str]]:
         """Name entities.
 
         Args:
-            entities: Entities without a value yet.
-            context: The database context (RCSB's UniProt mappings and the
-                entities' sequences come from ``context.rcsb``).
+            id: Entity IDs.
+            rcsb: For RCSB's UniProt mappings and the entities' sequences;
+                default: a new ``RcsbClient``.
+            cache: Where UniProt entries and mappings are kept.
 
         Returns:
-            Entity ID → names (several for fused constructs or chimeras),
-            the polymer type, or ``unmatched``.
+            Per entity: names (several for fused constructs or chimeras), the
+            polymer type, or ``unmatched``.
         """
-        if not entities:
-            return {}
-        polymers = context.rcsb.polymers([e["id"] for e in entities])
-        entities = [{**e, **polymers.get(e["id"], {})} for e in entities]
+        if not id:
+            return []
+        rcsb, cache = _services(rcsb, cache)
+        polymers = rcsb.polymers(id)
+        entities = [{"id": entity_id, **polymers.get(entity_id, {})} for entity_id in id]
         proteins = {e["id"] for e in entities if (e.get("polymer_type") or "protein").lower() == "protein"}
-        mapped = context.rcsb.uniprot_alignments(sorted(proteins)) if proteins else {}
-        context.cache.set("uniprot_alignment", {entity_id: mapped.get(entity_id, []) for entity_id in proteins})
-        known = self.references({a["accession"] for found in mapped.values() for a in found}, context)
+        mapped = rcsb.uniprot_alignments(sorted(proteins)) if proteins else {}
+        cache.set("uniprot_alignment", {entity_id: mapped.get(entity_id, []) for entity_id in proteins})
+        known = self.references({a["accession"] for found in mapped.values() for a in found}, cache)
         matcher = None
         values = {}
         for entity in tqdm(entities, desc="UniProt names", unit="entity", leave=False):
@@ -692,15 +728,16 @@ class UniProtMatch:
                 names = matcher.names((entity.get("sequence") or "").upper())
             names = list(dict.fromkeys(self.rename.get(n, n) for n in names))
             values[entity["id"]] = names or ([self.unmatched] if self.unmatched else [])
-        return values
+        return [values[entity_id] for entity_id in id]
 
 
-    def reference_sequences(self, records: list[dict], context: Context) -> dict[str, list[dict]]:
+    def reference_sequences(self, records: list[dict], rcsb=None, cache=None) -> dict[str, list[dict]]:
         """The UniProt sequences entities were named after.
 
         Args:
             records: ``{"id": entity_id, "value": names}`` per entity.
-            context: The database context.
+            rcsb: For mappings ``compute`` did not keep; default: a new ``RcsbClient``.
+            cache: Where ``compute`` kept UniProt entries and mappings.
 
         Returns:
             ``{entity_id: [{"name", "sequence", "start"}]}``: per UniProt
@@ -709,13 +746,15 @@ class UniProtMatch:
             UniProt numbering. Entities without an RCSB mapping get none.
         """
         ids = [r["id"] for r in records]
-        mapped = context.cache.get("uniprot_alignment", ids)
+        _, cache = _services(None, cache, need_rcsb=False)
+        mapped = cache.get("uniprot_alignment", ids)
         missing = [i for i in ids if i not in mapped]
         if missing:  # named before the mappings were cached
-            fetched = context.rcsb.uniprot_alignments(missing)
+            rcsb, _ = _services(rcsb, cache)
+            fetched = rcsb.uniprot_alignments(missing)
             mapped.update({i: fetched.get(i, []) for i in missing})
-            context.cache.set("uniprot_alignment", {i: mapped[i] for i in missing})
-        known = self.references({a["accession"] for found in mapped.values() for a in found}, context)
+            cache.set("uniprot_alignment", {i: mapped[i] for i in missing})
+        known = self.references({a["accession"] for found in mapped.values() for a in found}, cache)
         found = {}
         for entity_id in ids:
             sequences = []
@@ -789,8 +828,8 @@ def describe(attribute) -> dict:
     """
     cls = type(attribute)
     settings = attribute.settings() if hasattr(attribute, "settings") else {}
-    return {"class": f"{cls.__module__}:{cls.__qualname__}", "settings": settings, "level": level_of(attribute),
-            "many": many_of(attribute), "type": column_type(attribute)}
+    return {"class": f"{cls.__module__}:{cls.__qualname__}", "settings": settings, "level": attribute.level,
+            "many": attribute.many, "type": column_type(attribute)}
 
 
 def rebuild(description: dict):

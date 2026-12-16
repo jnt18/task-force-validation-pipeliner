@@ -20,7 +20,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from tfvp.validate.base import Metric, NotApplicable
-from tfvp.validate.licensed.base import LicensedStep
+from tfvp.validate.licensed.base import LicensedValidator
 
 #: Residue names of common sugars (enough to tell whether a model has glycans).
 SUGARS = frozenset({"NAG", "NDG", "MAN", "BMA", "FUC", "FUL", "GAL", "GLA", "GLC", "BGC", "SIA", "NGA", "A2G",
@@ -57,7 +57,7 @@ def has_sugars(model: Path) -> bool:
     return any(residue.name in SUGARS for chain in structure[0] for residue in chain)
 
 
-class Ccp4PrivateerStep(LicensedStep):
+class Ccp4Privateer(LicensedValidator):
     """Privateer: conformation and stereochemistry of carbohydrates (CCP4)."""
 
     name = "ccp4_privateer"
@@ -82,4 +82,4 @@ class Ccp4PrivateerStep(LicensedStep):
         return {"log": log, **parse_privateer(log.read_text(errors="replace"))}
 
 
-CCP4_STEPS = {Ccp4PrivateerStep.name: Ccp4PrivateerStep}
+CCP4_STEPS = {Ccp4Privateer.name: Ccp4Privateer}

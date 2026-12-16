@@ -54,7 +54,7 @@ ARGUMENT = re.compile(r"^([a-z_]+)(=.*)?$", re.S)
 CODE = re.compile(r"^([A-Za-z_][\w.]*)(\(.*\))?(\[.*\])?$", re.S)
 PYTHON = {"True", "False", "None"}
 # Base classes: a method named without its class (``compute``, ``run``) means theirs.
-BASES = ("tfvp.validate.base.ValidationStep.", "tfvp.validate.base.Metric.", "tfvp.attributes.Attribute.")
+BASES = ("tfvp.validate.base.Validator.", "tfvp.validate.base.Metric.", "tfvp.search.attributes.Attribute.")
 
 RCSBAPI = "https://rcsbapi.readthedocs.io/en/latest/"
 # (pattern, target): a target is an API object, "doc:<page>[#<section>]", "url:<address>" or
@@ -220,7 +220,7 @@ class AutolinkCode(SphinxPostTransform):
         return None
 
     def _attribute_path(self, name: str, docname: str | None) -> str | None:
-        """``context.cache`` -> ``tfvp.attributes.Context.cache``: a variable named after its class.
+        """``self.store`` -> ``tfvp.Database.store``: a variable named after its class.
 
         ``self`` is the class the page explains. The link goes to the deepest part that is documented.
         """

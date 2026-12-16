@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from tfvp.validate.base import ValidationStep, chem_data_missing, require_all_atoms
+from tfvp.validate.base import Validator, chem_data_missing, require_all_atoms
 from tfvp.validate.geometry import model_file
 
 Key = Tuple[str, Any, str]  # (chain, resseq, insertion code)
@@ -79,7 +79,7 @@ class Track:
         return self.levels.get(key, self.default)
 
 
-class ChartsStep(ValidationStep):
+class Charts(Validator):
     """Create Ramachandran and per-residue MolProbity charts.
 
     Parameters of ``run``: ``entry_id``, ``out_dir`` (``validation/molprobity``,

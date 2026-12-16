@@ -26,7 +26,7 @@ import pytest
 from fakes import DESCRIPTION, FILES, QUERY, VALIDATE, reopen
 
 from tfvp import Database, MissingDataRoot, SettingsChanged, presets
-from tfvp.attributes import FastaMatch, RcsbAttribute
+from tfvp.search.attributes import FastaMatch, RcsbAttribute
 from tfvp.rcsb import load_query
 
 
@@ -134,7 +134,7 @@ def test_open_adds_what_is_passed_to_the_stored_definition(setup):
     rcsb.add("1abc", "2026-01-10")
     make(attributes=DESCRIPTION, layout="{query}/{entry}").close()
     opened = Database.open(root / "db.sqlite", queries={"r": QUERY},
-                          attributes={"journal": RcsbAttribute("rcsb_primary_citation.journal_abbrev")},
+                          attributes=[RcsbAttribute("journal", "rcsb_primary_citation.journal_abbrev")],
                           rcsb=lambda: rcsb)
     assert list(opened.queries) == ["q", "r"] and list(opened.attributes) == ["description", "journal"]
     assert list(opened.sql("SELECT * FROM entry").columns)[-1] == "journal"  # a new column
@@ -146,7 +146,7 @@ def test_open_adds_what_is_passed_to_the_stored_definition(setup):
         Database.open(root / "db.sqlite", layout="{entry}", rcsb=lambda: rcsb)
     with pytest.raises(SettingsChanged, match="attribute 'description' changed"):
         Database.open(root / "db.sqlite", rcsb=lambda: rcsb,
-                     attributes={"description": RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")})
+                     attributes=[RcsbAttribute("description", "rcsb_entity_source_organism.ncbi_scientific_name")])
     Database.open(root / "db.sqlite", layout="{entry}", accept_changes=True, rcsb=lambda: rcsb).close()
     assert reopen(root, rcsb).layout_template == "{entry}"
 
@@ -161,7 +161,7 @@ def test_structural_changes_need_accept_changes(setup, tmp_path):
     queries and attributes and a new data root behave the same way."""
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
-    protein = {"protein": RcsbAttribute("rcsb_polymer_entity.pdbx_description")}
+    protein = [RcsbAttribute("protein", "rcsb_polymer_entity.pdbx_description")]
     make(attributes=protein, layout="{protein}/{query}/{entry}").update(start="beginning", end="2026-01-31", file_types=FILES)
     assert (root / "protein_of_1abc/q/1abc/1abc.cif").is_file()
 
@@ -174,7 +174,7 @@ def test_structural_changes_need_accept_changes(setup, tmp_path):
     reopen(root, rcsb).close()  # the accepted definition was saved
 
     with pytest.raises(SettingsChanged, match="attribute 'protein' changed"):
-        make(attributes={"protein": RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")}, layout="{entry[1:3]}/{entry}")
+        make(attributes=[RcsbAttribute("protein", "rcsb_entity_source_organism.ncbi_scientific_name")], layout="{entry[1:3]}/{entry}")
     with pytest.raises(SettingsChanged, match="the data_root changed"):
         make(attributes=protein, layout="{entry[1:3]}/{entry}", data_root=tmp_path / "elsewhere")
     (tmp_path / "q.json").write_text(json.dumps({"query": {**QUERY, "service": "full_text"}}))
@@ -201,7 +201,7 @@ def test_presets_are_database_arguments():
     assert [node["parameters"]["negation"] for node in sars["nodes"]] == [False, True]
     for preset in (covid, influenza):
         assert set(preset) == {"queries", "attributes", "layout"} and preset["layout"] == presets.LAYOUT
-        protein = preset["attributes"]["protein"]
+        protein, = preset["attributes"]
         assert isinstance(protein, FastaMatch) and protein.proteins  # the FASTA files ship with tfvp
 
 

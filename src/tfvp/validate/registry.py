@@ -3,7 +3,7 @@
 The step names to choose from are in ``tfvp.steps``; this module maps them to
 their classes.
 
-Each step is a ``ValidationStep`` (see ``tfvp.validate.base``) and writes to
+Each step is a ``Validator`` (see ``tfvp.validate.base``) and writes to
 the entry folder:
 
     step          output in the entry folder                            applies to
@@ -34,39 +34,39 @@ open source.
 """
 
 from tfvp.validate.data import auspex, haruspex
-from tfvp.validate.data.auspex import AuspexStep
-from tfvp.validate.geometry.checkmymetal import CheckMyMetalStep
-from tfvp.validate.fit.em_map_fit import EMMapFitStep
-from tfvp.validate.data.haruspex import HaruspexStep
+from tfvp.validate.data.auspex import Auspex
+from tfvp.validate.geometry.checkmymetal import CheckMyMetal
+from tfvp.validate.fit.em_map_fit import EMMapFit
+from tfvp.validate.data.haruspex import Haruspex
 from tfvp.validate.licensed.ccp4 import CCP4_STEPS
 from tfvp.validate.licensed.ccpem import CCPEM_STEPS
 from tfvp.validate.licensed.netnglyc import NETNGLYC_STEPS
 from tfvp.validate.licensed.phenix import PHENIX_STEPS
-from tfvp.validate.fit.pdb_redo import PDBRedoStep
-from tfvp.validate.geometry.cablam import CablamStep
-from tfvp.validate.geometry.charts import ChartsStep
-from tfvp.validate.geometry.clashscore import ClashscoreStep
-from tfvp.validate.geometry.molprobity import MolprobityStep
-from tfvp.validate.geometry.reduce import ReduceStep
-from tfvp.validate.data.xtriage import XtriageStep
-from tfvp.validate.comparisons.rmsd import RmsdStep
-from tfvp.validate.comparisons.sequence import SequenceStep
+from tfvp.validate.fit.pdb_redo import PDBRedo
+from tfvp.validate.geometry.cablam import Cablam
+from tfvp.validate.geometry.charts import Charts
+from tfvp.validate.geometry.clashscore import Clashscore
+from tfvp.validate.geometry.molprobity import Molprobity
+from tfvp.validate.geometry.reduce import Reduce
+from tfvp.validate.data.xtriage import Xtriage
+from tfvp.validate.comparisons.rmsd import Rmsd
+from tfvp.validate.comparisons.sequence import SequenceAlignment
 
-#: ``{name: ValidationStep class}`` in run order (charts reuse MolProbity's result).
+#: ``{name: Validator class}`` in run order (charts reuse MolProbity's result).
 STEPS = {
-    "pdb_redo": PDBRedoStep,
-    "auspex": AuspexStep,
-    "haruspex": HaruspexStep,
-    "em_map_fit": EMMapFitStep,
-    "xtriage": XtriageStep,
-    "cablam": CablamStep,
-    "clashscore": ClashscoreStep,
-    "reduce": ReduceStep,
-    "molprobity": MolprobityStep,
-    "charts": ChartsStep,
-    "checkmymetal": CheckMyMetalStep,
-    "sequence": SequenceStep,
-    "rmsd": RmsdStep,
+    "pdb_redo": PDBRedo,
+    "auspex": Auspex,
+    "haruspex": Haruspex,
+    "em_map_fit": EMMapFit,
+    "xtriage": Xtriage,
+    "cablam": Cablam,
+    "clashscore": Clashscore,
+    "reduce": Reduce,
+    "molprobity": Molprobity,
+    "charts": Charts,
+    "checkmymetal": CheckMyMetal,
+    "sequence": SequenceAlignment,
+    "rmsd": Rmsd,
 }
 #: Steps that run in Docker: ``{name: (image, platform, extra docker run arguments)}``.
 CONTAINERS = {

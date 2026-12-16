@@ -101,11 +101,11 @@ MIGRATIONS = [
         step_version INTEGER NOT NULL,
         entry_version TEXT,
         status TEXT NOT NULL,
-        result TEXT,                 -- JSON from ValidationStep.summarize
+        result TEXT,                 -- JSON from Validator.summarize
         finished TEXT NOT NULL,
         PRIMARY KEY (entry_id, step)
     );
-    -- Numbers from validation results (see ValidationStep.metrics) and, as step
+    -- Numbers from validation results (see Validator.metrics) and, as step
     -- "deposited", the resolution and R values from the entry's header; one row each.
     CREATE TABLE metric (
         entry_id TEXT NOT NULL REFERENCES entry(id) ON DELETE CASCADE,
@@ -154,6 +154,21 @@ MIGRATIONS = [
     -- origin: NULL = found by a search; 'rcsb' = read from a folder, an RCSB entry; 'local' = read from a
     -- folder, not an RCSB entry (its metadata from the model file; never downloaded or searched).
     ALTER TABLE entry ADD COLUMN origin TEXT;
+    """,
+    """
+    -- Each file type's download for an entry, as the validation table records each step:
+    -- the download counterpart, which says whether a file type still needs downloading.
+    -- status: ok (files), not_applicable (no files for this entry), unavailable (the server
+    -- has none) or error: ... (retried next run); files: JSON list of the file names it gave.
+    CREATE TABLE download (
+        entry_id TEXT NOT NULL REFERENCES entry(id) ON DELETE CASCADE,
+        file_type TEXT NOT NULL,
+        entry_version TEXT,
+        status TEXT NOT NULL,
+        files TEXT NOT NULL DEFAULT '[]',
+        finished TEXT NOT NULL,
+        PRIMARY KEY (entry_id, file_type)
+    );
     """,
 ]
 LEVELS = ("entity", "entry")
@@ -618,7 +633,7 @@ class Store:
             name: Attribute name.
             level: Its level, ``"entity"`` or ``"entry"``.
             inputs: ``{name: (level, many)}`` of the attributes whose values
-                the records carry (those defined before it).
+                the records carry (those it reads).
 
         Returns:
             One dict per entity (``id``, ``entry_id``) or entry (``id``),
@@ -778,6 +793,37 @@ class Store:
 
     # Validation ------------------------------------------------------------------
 
+    def downloads(self, entry_id: str) -> dict[str, dict]:
+        """An entry's download records by file type, with ``files`` decoded.
+
+        Args:
+            entry_id: Entry ID.
+
+        Returns:
+            ``{file type: row dict}``.
+        """
+        records = {}
+        for row in self.db.execute("SELECT * FROM download WHERE entry_id = ?", (entry_id,)):
+            record = dict(row)
+            record["files"] = json.loads(record["files"])
+            records[record["file_type"]] = record
+        return records
+
+    def set_download(self, entry_id: str, file_type: str, *, entry_version: str | None, status: str,
+                     files: list[str]) -> None:
+        """Record a file type's download for an entry.
+
+        Args:
+            entry_id: Entry ID.
+            file_type: The file type's name.
+            entry_version: Entry version downloaded for.
+            status: ``ok``, ``not_applicable``, ``unavailable`` or ``error: ...``.
+            files: The names of the files it gave, in the entry folder.
+        """
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO download VALUES (?, ?, ?, ?, ?, ?)",
+                            (entry_id, file_type, entry_version, status, json.dumps(files), now()))
+
     def validations(self, entry_id: str) -> dict[str, dict]:
         """An entry's validation records by step name.
 
@@ -804,7 +850,7 @@ class Store:
             step_version: The step's ``version``.
             entry_version: Entry version that was validated.
             status: Status string returned by the step.
-            result: Findings from ``ValidationStep.summarize``.
+            result: Findings from ``Validator.summarize``.
         """
         with self.db:
             self.db.execute(

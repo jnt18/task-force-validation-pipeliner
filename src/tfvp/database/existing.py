@@ -22,7 +22,6 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-from tfvp.attributes import level_of, many_of
 
 #: Folders inside an entry folder that are not entries themselves.
 INSIDE_ENTRIES = {"validation", "old", "licensed"}
@@ -231,10 +230,10 @@ class ExistingDataMixin:
         self.store.add_entities([{"id": e, "entry_id": found.id} for e in entity_ids], queries)
         if row is None:  # local: attributes from the folder names where the layout has them, the rest unknown
             for name, attribute in self.attributes.items():
-                level, value = level_of(attribute), found.values.get(name)
+                level, value = attribute.level, found.values.get(name)
                 ids = entity_ids if level == "entity" else [found.id]
                 if value is not None:
-                    self.store.set_attributes(name, level, {i: [value] if many_of(attribute) else value for i in ids})
+                    self.store.set_attributes(name, level, {i: [value] if attribute.many else value for i in ids})
                 else:
                     self.store.mark_attributes_done(level, ids, [name])
 

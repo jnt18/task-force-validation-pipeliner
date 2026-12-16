@@ -23,12 +23,12 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from tfvp.validate.base import Metric, ValidationStep, chem_data_missing, require_all_atoms
+from tfvp.validate.base import Metric, Validator, chem_data_missing, require_all_atoms
 from tfvp.validate.geometry import model_file
 from tfvp.validate.geometry.clashscore import add_hydrogens, run_clashscore
 
 
-class MolprobityStep(ValidationStep):
+class Molprobity(Validator):
     """Run aggregate MolProbity validation and save its report.
 
     Parameters of ``run``: ``out_dir`` (``validation/molprobity``, where
@@ -139,12 +139,12 @@ def build_fmodel(model_path, mtz_path):
     """
     from mmtbx.command_line import generate_master_phil_with_inputs, load_model_and_data
 
-    from tfvp.validate.data.xtriage import XtriageStep
+    from tfvp.validate.data.xtriage import Xtriage
 
     try:
         # MTZs converted from deposited data often hold several observed arrays
         # (intensities and amplitudes), which cctbx refuses to choose between.
-        label, _ = XtriageStep.choose_observed_array(str(mtz_path))
+        label, _ = Xtriage.choose_observed_array(str(mtz_path))
         inputs = load_model_and_data(
             args=[str(model_path), str(mtz_path), f"xray_data.labels={label}"],
             master_phil=generate_master_phil_with_inputs(phil_string="", enable_twin_law=True),

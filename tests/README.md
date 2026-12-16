@@ -47,7 +47,7 @@ The tests replace everything outside `tfvp` with small stand-ins, kept in
   in its `missing` set give a 404, files in its `fail` set an error.
   `ModelDownloader` writes a small mmCIF model instead, and `mmcif()` builds
   such models with chosen sequences, modelled residues and glycans.
-- `FakeStep`, `NeedsPdbStep` and `Flaky` are minimal validation steps.
+- `FakeValidator`, `NeedsPdb` and `Flaky` are minimal validation steps.
   `Shout`, `Journals` and `Antibody` are minimal attributes: examples of
   the documented extension points.
 

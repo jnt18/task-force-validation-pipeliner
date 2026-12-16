@@ -28,12 +28,12 @@ from types import MappingProxyType
 from tfvp.methods import EM_METHOD
 from tfvp.validate.base import Metric, NoInput, NotApplicable, is_em
 from tfvp.validate.fit.em_map_fit import (
-    EMMapFitStep,
+    EMMapFit,
     contour_for,
     emdb_header,
     resolution_for,
 )
-from tfvp.validate.licensed.base import LicensedStep
+from tfvp.validate.licensed.base import LicensedValidator
 
 #: ``global_report.txt`` names (both formats, lower case) and the step's metric names.
 _GLOBAL_FIELDS = {
@@ -90,7 +90,7 @@ def _star_value(value: str) -> str:
     return f'"{value}"' if not value or any(c.isspace() for c in value) else value
 
 
-class CcpemEmMapFitStep(LicensedStep):
+class CcpemEmMapFit(LicensedValidator):
     """CCP-EM's atomic model validation: FSCavg, TEMPy scores and MolProbity for a cryo-EM entry (CCP-EM).
 
     Reads ``cif_path`` (the model), ``em_map_path`` (the primary map) and,
@@ -109,9 +109,9 @@ class CcpemEmMapFitStep(LicensedStep):
     provides = ("resolution", "contour")
     fresh = True  # a pipeliner project folder cannot be started twice
     metrics = {
-        "fsc_avg": EMMapFitStep.metrics["fsc_avg"],
-        "ccc_mask": EMMapFitStep.metrics["ccc_mask"],
-        "mi_mask": EMMapFitStep.metrics["mi_mask"],
+        "fsc_avg": EMMapFit.metrics["fsc_avg"],
+        "ccc_mask": EMMapFit.metrics["ccc_mask"],
+        "mi_mask": EMMapFit.metrics["mi_mask"],
         "molprobity_score": Metric("MolProbity score", better="lower"),
         "clashscore": Metric("Clashscore", better="lower"),
         "rama_outliers_percent": Metric("Ramachandran outliers", better="lower", unit="%"),
@@ -146,4 +146,4 @@ class CcpemEmMapFitStep(LicensedStep):
         return {"report": reports[-1], **parse_ccpem_global_report(reports[-1].read_text(errors="replace"))}
 
 
-CCPEM_STEPS = {CcpemEmMapFitStep.name: CcpemEmMapFitStep}
+CCPEM_STEPS = {CcpemEmMapFit.name: CcpemEmMapFit}

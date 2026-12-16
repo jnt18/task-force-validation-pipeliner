@@ -45,16 +45,16 @@ def test_all_atom_steps_skip_ca_only_models(tmp_path):
     import pytest
 
     pytest.importorskip("mmtbx")
-    from tfvp.validate.geometry.cablam import CablamStep
-    from tfvp.validate.geometry.clashscore import ClashscoreStep
+    from tfvp.validate.geometry.cablam import Cablam
+    from tfvp.validate.geometry.clashscore import Clashscore
     from tfvp.validate.runner import EntryData, validate_step
 
     lines = [f"ATOM  {i:5d}  CA  ALA A{i:4d}    {i * 3.8:8.3f}   0.000   0.000  1.00 10.00           C" for i in range(1, 6)]
     (tmp_path / "9cao.pdb").write_text("\n".join(lines) + "\nEND\n")
     data = EntryData("9cao", tmp_path, "X-RAY DIFFRACTION", files={"pdb": [tmp_path / "9cao.pdb"]})
-    status, _ = validate_step(ClashscoreStep(), data)
+    status, _ = validate_step(Clashscore(), data)
     assert status.startswith("not_applicable")
-    status, result = validate_step(CablamStep(), data)  # CaBLAM is made for such models
+    status, result = validate_step(Cablam(), data)  # CaBLAM is made for such models
     assert status == "done" and result["report"] == "validation/molprobity/cablam.out"
 
 
@@ -64,10 +64,10 @@ def test_geometry_steps_need_a_model(tmp_path):
     Protects against an error status (or a crash) for entries whose model is
     not there yet. Example: clashscore on an empty folder is
     ``no_input: needs cif_path or pdb_path``."""
-    from tfvp.validate.geometry.clashscore import ClashscoreStep
+    from tfvp.validate.geometry.clashscore import Clashscore
     from tfvp.validate.runner import EntryData, validate_step
 
-    status, result = validate_step(ClashscoreStep(), EntryData("1abc", tmp_path))
+    status, result = validate_step(Clashscore(), EntryData("1abc", tmp_path))
     assert (status, result) == ("no_input: needs cif_path or pdb_path", None)
 
 
@@ -76,12 +76,12 @@ def test_charts_run_after_molprobity_and_cablam():
 
     Protects against MolProbity being computed twice per entry. Example: in
     the run order, charts comes after both."""
-    from tfvp.validate.geometry.cablam import CablamStep
-    from tfvp.validate.geometry.charts import ChartsStep
-    from tfvp.validate.geometry.molprobity import MolprobityStep
+    from tfvp.validate.geometry.cablam import Cablam
+    from tfvp.validate.geometry.charts import Charts
+    from tfvp.validate.geometry.molprobity import Molprobity
     from tfvp.validate.runner import levels
 
-    steps = {"charts": ChartsStep(), "molprobity": MolprobityStep(), "cablam": CablamStep()}
+    steps = {"charts": Charts(), "molprobity": Molprobity(), "cablam": Cablam()}
     assert levels(steps) == [["molprobity", "cablam"], ["charts"]]
 
 

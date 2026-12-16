@@ -32,7 +32,7 @@ from tfvp.methods import DIFFRACTION_METHODS
 from tfvp.validate.base import (
     Metric,
     NotApplicable,
-    ValidationStep,
+    Validator,
     is_diffraction,
     packages_missing,
 )
@@ -48,7 +48,7 @@ ICE_RING_FLAG = "mtz_with_ice_rings.txt"
 AUSPEX_ARGS = ["--single-figure", "--no-individual", "--no-filename-in-title"]
 
 
-class AuspexStep(ValidationStep):
+class Auspex(Validator):
     """Run AUSPEX on an entry's MTZ and keep its combined plots (``validation/auspex``).
 
     Parameters of ``run``:

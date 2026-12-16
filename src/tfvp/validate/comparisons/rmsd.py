@@ -25,7 +25,7 @@ import os
 from pathlib import Path
 
 from tfvp.rcsb import same_model
-from tfvp.validate.base import Metric, ValidationStep
+from tfvp.validate.base import Metric, Validator
 
 logger = logging.getLogger(__name__)
 CSV_NAME = "rmsd.csv"
@@ -58,7 +58,7 @@ def summarize_pairs(entry_id: str, pairs: list[dict]) -> dict:
             "rmsd_median": round(_median([v for v, _ in values]), 3) if values else None}
 
 
-class RmsdStep(ValidationStep):
+class Rmsd(Validator):
     """Compare an entry with the other entries in its folder (Cα/P RMSD after superposition).
 
     A comparison step: it takes ``db``, so the database runs it after the

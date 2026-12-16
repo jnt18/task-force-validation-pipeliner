@@ -28,10 +28,10 @@ Failures guarded against:
 import json
 
 import pytest
-from fakes import FILES, VALIDATE, FakeStep, Flaky, NeedsPdbStep, NeedsToolStep
+from fakes import FILES, VALIDATE, FakeValidator, Flaky, NeedsPdb, NeedsTool
 
 from tfvp.frames import records
-from tfvp.validate.base import ValidationStep
+from tfvp.validate.base import Validator
 
 
 def test_update_can_search_first_and_download_later(setup):
@@ -64,7 +64,7 @@ def test_update_can_only_download_or_only_validate(setup):
     assert counts == {"validated": 0, "errors": 0, "up_to_date": 0, "waiting_for_files": 0, "files_deleted": 0}
     assert rcsb.searches == []
     counts = db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    assert counts["files"] == {"ok": 2, "unavailable": 0, "error": 0} and FakeStep.calls == []
+    assert counts["files"] == {"ok": 2, "unavailable": 0, "error": 0} and FakeValidator.calls == []
     downloader.calls.clear()
     assert db.validate(**VALIDATE)["validated"] == 1
     assert downloader.calls == [] and rcsb.searches == [(None, "2026-01-31")]  # no search either
@@ -170,8 +170,14 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
     from tfvp.download.filetypes import BUILT_IN
 
     def names(method):
-        entry = {"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1}
-        return [s.name for kind in ("cif", "mtz") for s in BUILT_IN[kind].plan(entry)]
+        asked = []
+
+        def fetch(url, file_name, gunzip=None):  # records what a file type asks for; the server has nothing
+            asked.append(file_name)
+
+        BUILT_IN["cif"].download(id="1abc", fetch=fetch)
+        BUILT_IN["mtz"].download(id="1abc", method=method, has_experimental_data=1, fetch=fetch)
+        return asked
 
     assert "1abc-sf.cif" in names("ELECTRON CRYSTALLOGRAPHY")  # MicroED
     assert "1abc-sf.cif" in names("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
@@ -198,16 +204,16 @@ def test_validation_runs_once_and_again_after_revision_or_new_step_version(setup
     rcsb.add("1abc", "2026-01-10", revision="2026-02-01", version="1.1")
     downloader.calls.clear()
     db.update(file_types=FILES, end="2026-02-02")
-    assert downloader.calls == [] and FakeStep.calls == ["1abc"]  # a minor revision: same model
+    assert downloader.calls == [] and FakeValidator.calls == ["1abc"]  # a minor revision: same model
     rcsb.add("1abc", "2026-01-10", revision="2026-02-05", version="2.0")
     db.update(file_types=FILES)
     assert len(downloader.calls) == 2  # both files belong to the old model
     db.validate(**VALIDATE)
-    assert FakeStep.calls == ["1abc", "1abc"]
+    assert FakeValidator.calls == ["1abc", "1abc"]
 
-    FakeStep.version = 2
+    FakeValidator.version = 2
     db.validate(**VALIDATE)
-    assert FakeStep.calls == ["1abc", "1abc", "1abc"]
+    assert FakeValidator.calls == ["1abc", "1abc", "1abc"]
     assert db.status(["fake"])["done"][0] == 1
 
 
@@ -246,12 +252,12 @@ def test_steps_and_file_types_can_be_added_later(setup):
     db.update(start="beginning", end="2026-01-31", file_types=["cif"])
     db.validate(steps=["fake"], readme=False)
     db.validate(steps=["fake", "needs_pdb"], readme=False)  # only the new step runs
-    assert FakeStep.calls == ["1abc"] and NeedsPdbStep.calls == []
+    assert FakeValidator.calls == ["1abc"] and NeedsPdb.calls == []
     assert db.store.validations("1abc")["needs_pdb"]["status"].startswith("no_input")
 
     db.update(end="2026-01-31", file_types=["cif", "pdb"])  # the missing file arrives
     db.validate(steps=["fake", "needs_pdb"], readme=False)
-    assert FakeStep.calls == ["1abc"] and NeedsPdbStep.calls == ["1abc"]
+    assert FakeValidator.calls == ["1abc"] and NeedsPdb.calls == ["1abc"]
 
 
 def test_an_added_file_type_is_validated_in_the_same_run(setup):
@@ -266,7 +272,7 @@ def test_an_added_file_type_is_validated_in_the_same_run(setup):
     kw = dict(steps=["fake", "needs_pdb"], readme=False)
     db.update(start="beginning", end="2026-01-31", file_types=["cif"], **kw)
     db.update(end="2026-01-31", file_types=["cif", "pdb"], **kw)
-    assert NeedsPdbStep.calls == ["1abc"], NeedsPdbStep.calls
+    assert NeedsPdb.calls == ["1abc"], NeedsPdb.calls
 
 
 def test_an_added_file_type_reaches_steps_that_lacked_it_with_keep_files_false(setup):
@@ -283,7 +289,7 @@ def test_an_added_file_type_reaches_steps_that_lacked_it_with_keep_files_false(s
     assert db.store.validations("1abc")["needs_pdb"]["status"].startswith("no_input")
     db.update(end="2026-01-31", file_types=["cif", "pdb"], **kw)   # add the file type the step lacked
     # Was: pdb never downloaded, needs_pdb never run
-    assert NeedsPdbStep.calls == ["1abc"], (NeedsPdbStep.calls, downloader.calls)
+    assert NeedsPdb.calls == ["1abc"], (NeedsPdb.calls, downloader.calls)
 
 
 def test_update_deletes_inputs_and_keeps_results(setup):
@@ -318,7 +324,7 @@ def test_delete_files_keeps_files_downloaded_earlier(setup):
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     db.update(end="2026-01-31", file_types=FILES, keep_files=False, **VALIDATE)
     assert (root / "q/1abc/1abc.cif").is_file()
-    assert FakeStep.calls == ["1abc"]
+    assert FakeValidator.calls == ["1abc"]
 
 
 def test_superseded_entries_are_kept_and_excluded(setup):
@@ -351,12 +357,12 @@ def test_steps_with_missing_tools_are_skipped_once(setup, capsys):
     rcsb.add("1abc", "2026-01-10")
     db = make()
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
-    counts = db.validate(steps=["fake", NeedsToolStep], readme=False)
+    counts = db.validate(steps=["fake", NeedsTool], readme=False)
     assert counts["errors"] == 0 and "needs_tool" not in db.store.validations("1abc")
     assert capsys.readouterr().out.count("Skipping needs_tool: the tool is not installed") == 1
-    status = {row["step"]: row for row in records(db.status(["fake", NeedsToolStep]))}
+    status = {row["step"]: row for row in records(db.status(["fake", NeedsTool]))}
     assert status["needs_tool"]["to_do"] == 1 and "install it with X" in status["needs_tool"]["missing"]
-    with pytest.raises(TypeError, match="ValidationStep subclass"):
+    with pytest.raises(TypeError, match="Validator subclass"):
         db.validate(steps=[object])
 
 
@@ -366,10 +372,10 @@ def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
     Protects against one corrupt file aborting the whole run (``validate_step``
     promises never to raise). Example: CheckMyMetal on a ``.cif`` that is not
     mmCIF returns ``error: ...``."""
-    from tfvp.validate.geometry.checkmymetal import CheckMyMetalStep
+    from tfvp.validate.geometry.checkmymetal import CheckMyMetal
     from tfvp.validate.runner import EntryData, validate_step
     (tmp_path / "1abc.cif").write_text("not a cif")
-    status, _ = validate_step(CheckMyMetalStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, _ = validate_step(CheckMyMetal(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status.startswith("error")
 
 
@@ -398,7 +404,7 @@ def test_update_downloads_only_what_the_steps_read(setup, monkeypatch):
     file; ``file_types=FILES`` downloads all of them."""
     from tfvp.validate import registry
 
-    class CifOnly(FakeStep):
+    class CifOnly(FakeValidator):
         name = "cif_only"
         file_types = ("cif",)
         calls: list = []
@@ -465,7 +471,7 @@ def test_workers_validate_entries_in_other_processes(setup):
         assert load_summary(root / entry["path"])["which_process"]["status"] == "done"
 
 
-class ReadsColumns(ValidationStep):
+class ReadsColumns(Validator):
     """Takes columns of the entries table: a built-in one, ``queries`` and an attribute."""
     name = "reads_columns"
 
@@ -481,11 +487,11 @@ def test_steps_take_any_column_of_the_entries_table(setup):
     attribute ``protein`` arrive as they are in ``db.entries()``."""
     from fakes import DESCRIPTION_PATH
 
-    from tfvp.attributes import RcsbAttribute
+    from tfvp.search.attributes import RcsbAttribute
 
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
-    db = make(attributes={"protein": RcsbAttribute(DESCRIPTION_PATH)})
+    db = make(attributes=[RcsbAttribute("protein", DESCRIPTION_PATH)])
     db.update(start="beginning", end="2026-01-31", file_types=["cif"])
     assert db.validate(steps=[ReadsColumns], readme=False)["errors"] == 0
     row = records(db.entries())[0]
@@ -514,26 +520,104 @@ def test_unknown_or_superseded_entry_ids_are_an_error(setup):
 
 
 def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatch):
-    """``FileType.download`` fetches one entry's files into a folder and returns them; again, nothing is fetched.
+    """``FileType.download``, the method a file type writes, also downloads on its own; again, nothing is fetched.
 
     Protects against the quick, database-free download differing from
     ``db.download``: the MTZ made from the structure factors, an EM map not
-    asked for for an X-ray entry. Example: the mtz type downloads
-    ``1abc-sf.cif`` and makes ``1abc.mtz``; a second call downloads nothing."""
+    asked for for an X-ray entry, a file two types need fetched twice.
+    Example: ``Mtz().download(id=..., folder=...)`` downloads ``1abc-sf.cif``
+    and makes ``1abc.mtz``; a second call downloads nothing;
+    ``download_entry`` with ``sf_cif`` and ``mtz`` fetches the ``-sf.cif`` once."""
     import tfvp.download.downloader
     from fakes import FakeDownloader
 
-    from tfvp.download.filetypes import EmdbMap, Model, Mtz
+    from tfvp.download.filetypes import EmdbMap, Model, Mtz, StructureFactors
+    from tfvp.download.runner import download_entry
 
     downloader = FakeDownloader()
     monkeypatch.setattr(tfvp.download.downloader, "Downloader", lambda connections: downloader)
-    monkeypatch.setattr("tfvp.download.runner.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
-    row = {"id": "1abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
+    monkeypatch.setattr("tfvp.download.filetypes.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
     folder = tmp_path / "1abc"
-    assert Model("cif").download(row, folder) == [folder / "1abc.cif"]
-    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert Model("cif").download(id="1abc", folder=folder) == [folder / "1abc.cif"]
+    assert Mtz().download(id="1abc", method="X-RAY DIFFRACTION", folder=folder) == [folder / "1abc.mtz"]
     assert (folder / "1abc-sf.cif").is_file()
-    assert EmdbMap().download(row, folder) == []
+    assert EmdbMap().download(method="X-RAY DIFFRACTION", emdb_ids=[], folder=folder) == []
     calls = len(downloader.calls)
-    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert Mtz().download(id="1abc", method="X-RAY DIFFRACTION", folder=folder) == [folder / "1abc.mtz"]
     assert len(downloader.calls) == calls
+
+    row = {"id": "2abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
+    found = download_entry([StructureFactors(), Mtz(), EmdbMap()], row, tmp_path / "2abc")
+    assert found == {"sf_cif": [tmp_path / "2abc/2abc-sf.cif"], "mtz": [tmp_path / "2abc/2abc.mtz"], "em_map": []}
+    assert sum(c.endswith("2abc-sf.cif.gz") for c in downloader.calls) == 1
+
+
+def test_the_database_records_each_file_type_and_fetches_a_shared_file_once(setup, monkeypatch):
+    """``db.download`` runs each file type's ``download``; the ``download`` table says which are done.
+
+    Protects against downloading the same file twice in one run, against
+    downloading everything again every run, and against a file deleted by
+    hand never coming back. Example: ``sf_cif`` and ``mtz`` fetch
+    ``1abc-sf.cif`` once and ``1abc.mtz`` is made from it; ``em_map`` does not
+    apply to an X-ray entry; the next run fetches nothing; after deleting the
+    MTZ, only ``mtz`` runs again."""
+    make, rcsb, downloader, root = setup
+    monkeypatch.setattr("tfvp.download.filetypes.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
+    rcsb.add("1abc", "2026-01-10")
+    db = make()
+    db.search(start="beginning", end="2026-01-31")
+    assert db.download(file_types=["cif", "sf_cif", "mtz", "em_map"]) == \
+        {"files": {"ok": 3, "unavailable": 0, "error": 0}}  # cif, -sf.cif, mtz
+    assert sum(c.endswith("1abc-sf.cif.gz") for c in downloader.calls) == 1
+    assert {name: r["kind"] for name, r in db.store.files("1abc").items()} == \
+        {"1abc.cif": "cif", "1abc-sf.cif": "sf_cif", "1abc.mtz": "mtz"}
+    statuses = {name: (r["status"], r["files"]) for name, r in db.store.downloads("1abc").items()}
+    assert statuses == {"cif": ("ok", ["1abc.cif"]), "sf_cif": ("ok", ["1abc-sf.cif"]),
+                        "mtz": ("ok", ["1abc.mtz"]), "em_map": ("not_applicable", [])}
+    calls = len(downloader.calls)
+    assert db.download(file_types=["cif", "sf_cif", "mtz", "em_map"])["files"]["ok"] == 0
+    assert len(downloader.calls) == calls
+    folder = root / db.entries()["path"][0]
+    (folder / "1abc.mtz").unlink()
+    assert db.download(file_types=["cif", "sf_cif", "mtz", "em_map"])["files"]["ok"] == 1  # the MTZ, made again
+    assert len(downloader.calls) == calls and (folder / "1abc.mtz").is_file()
+
+def test_own_file_types_are_named_by_their_name_attribute(setup):
+    """A database's own file types are a list; each is known by its ``name``, as a validator is.
+
+    Protects against a file type stored under one name and read under
+    another, and against two types silently sharing a name. Example:
+    ``UrlFile("assembly", ...)`` is downloaded as ``file_types=["assembly"]``
+    into ``1abc-assembly1.cif`` and survives reopening; two types named
+    ``assembly``, or one named ``my-assembly``, are refused."""
+    from fakes import FILES, reopen
+
+    from tfvp.download.filetypes import UrlFile
+
+    make, rcsb, downloader, root = setup
+    rcsb.add("1abc", "2026-01-10")
+    assembly = UrlFile("assembly", "https://example.org/{id}-assembly1.cif.gz", file_name="{id}-assembly1.cif")
+    db = make(file_types=[assembly])
+    db.update(start="beginning", end="2026-01-31", file_types=[*FILES, "assembly"])
+    assert [p.name for p in root.rglob("*-assembly1.cif")] == ["1abc-assembly1.cif"]
+    assert db.config()["file_types"] == [assembly]
+    db.close()
+    reopened = reopen(root, rcsb)
+    assert reopened.file_types["assembly"].settings() == assembly.settings()
+    reopened.close()
+
+    with pytest.raises(ValueError, match="Two file types are named 'assembly'"):
+        make(file_types=[assembly, assembly])
+    with pytest.raises(ValueError, match="must be a Python identifier"):
+        make(file_types=[UrlFile("my-assembly", "https://example.org/{id}.cif")])
+
+    from tfvp.download.filetypes import FileType
+
+    class Typo(FileType):
+        name = "typo"
+
+        def download(self, emdb_id, fetch):  # emdb_ids
+            return []
+
+    with pytest.raises(ValueError, match="download takes 'emdb_id', which the database cannot give"):
+        make(file_types=[Typo()])

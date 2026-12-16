@@ -31,7 +31,7 @@ import pytest
 from fakes import Score, make_entry, record, run_and_record
 
 from tfvp.download.filetypes import find_files
-from tfvp.validate.base import Metric, NotApplicable, ValidationStep, is_diffraction, is_em, load_summary
+from tfvp.validate.base import Metric, NotApplicable, Validator, is_diffraction, is_em, load_summary
 from tfvp.validate.runner import EntryData, arguments, check_parameters, levels, validate_step
 
 
@@ -67,7 +67,7 @@ def test_a_step_runs_on_its_own_files(tmp_path):
     Protects against steps that only work inside ``update``. Example: a step
     counting a model's lines runs on a file path and an output folder, and
     through the runner on an entry folder, with the same result."""
-    class Lines(ValidationStep):
+    class Lines(Validator):
         name = "lines"
 
         def run(self, entry_id: str, cif_path: Path, out_dir: Path) -> dict:
@@ -89,13 +89,13 @@ def test_missing_input_is_no_input_and_failures_leave_no_files(tmp_path):
     being read later. Example: a step needing ``mtz_path`` on an entry
     without one is ``no_input: needs mtz_path`` (not called); a step that
     writes then raises leaves no ``validation/broken`` folder."""
-    class NeedsData(ValidationStep):
+    class NeedsData(Validator):
         name = "needs_data"
 
         def run(self, mtz_path: Path) -> dict:
             raise AssertionError("not called without an mtz")
 
-    class Broken(ValidationStep):
+    class Broken(Validator):
         name = "broken"
 
         def run(self, out_dir: Path) -> dict:
@@ -115,13 +115,13 @@ def test_unknown_parameters_are_refused_and_dependencies_ordered():
     and a step reading another's result before it exists. Example:
     ``mtz_pth`` is refused, naming the parameters there are; a step taking
     ``score`` runs in the level after ``score``."""
-    class Typo(ValidationStep):
+    class Typo(Validator):
         name = "typo"
 
         def run(self, mtz_pth: Path) -> dict:
             return {}
 
-    class UsesScore(ValidationStep):
+    class UsesScore(Validator):
         name = "uses_score"
 
         def run(self, score: dict) -> dict:
@@ -141,7 +141,7 @@ def test_names_that_match_several_inputs_are_warned_about():
     attribute ``score`` and a step ``score``, a step taking ``score`` is
     warned that it gets the step's result; with an attribute ``map_path`` and
     a file kind ``map``, that it gets the file."""
-    class UsesScore(ValidationStep):
+    class UsesScore(Validator):
         name = "uses_score"
 
         def run(self, score: dict, map_path: Path) -> dict:
@@ -176,21 +176,21 @@ def test_methods_decide_which_steps_apply(tmp_path):
     entries being skipped. Example: ``"NEUTRON DIFFRACTION; X-RAY DIFFRACTION"``
     is diffraction and not EM; ``"SOLUTION NMR"`` makes xtriage not applicable,
     with or without an mtz."""
-    from tfvp.validate.data.xtriage import XtriageStep
+    from tfvp.validate.data.xtriage import Xtriage
 
     assert is_diffraction("NEUTRON DIFFRACTION; X-RAY DIFFRACTION") and not is_em("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
     assert is_diffraction("ELECTRON CRYSTALLOGRAPHY") and not is_em("ELECTRON CRYSTALLOGRAPHY")
     assert is_em("ELECTRON MICROSCOPY") and not is_diffraction("SOLUTION NMR")
     # applies_to decides before files are looked for: an NMR entry is not "missing" an mtz
     empty = EntryData.from_folder("1abc", tmp_path, "SOLUTION NMR")
-    assert validate_step(XtriageStep(), empty)[0] == "not_applicable: only for x-ray diffraction, neutron diffraction, " \
+    assert validate_step(Xtriage(), empty)[0] == "not_applicable: only for x-ray diffraction, neutron diffraction, " \
         "electron crystallography, fiber diffraction, powder diffraction entries"
     (tmp_path / "x.mtz").write_text("")
     nmr = EntryData.from_folder("1abc", tmp_path, "SOLUTION NMR")
-    status, _ = validate_step(XtriageStep(), nmr)
+    status, _ = validate_step(Xtriage(), nmr)
     assert status.startswith("not_applicable")
     with pytest.raises(NotApplicable):
-        XtriageStep().run(**arguments(XtriageStep(), nmr))
+        Xtriage().run(**arguments(Xtriage(), nmr))
 
 
 def test_metric_values_are_numbers_or_none():
@@ -216,10 +216,10 @@ def test_metrics_of_incomplete_results_are_none():
     Protects against one odd result aborting a run while metrics are stored.
     Example: AUSPEX ice-ring scores without a number give no
     ``ice_ring_score_max``."""
-    from tfvp.validate.data.auspex import AuspexStep
+    from tfvp.validate.data.auspex import Auspex
 
     values = {name: spec.value(name, {"ice_ring_scores": [{"score": None, "resolution": "3-4"}]})
-              for name, spec in AuspexStep.metrics.items()}
+              for name, spec in Auspex.metrics.items()}
     assert values == {"ice_ring_score_max": None, "nemo_count": None}
 
 

@@ -41,7 +41,7 @@ from rcsbapi.search import search_attributes as attrs
 
 entry_id = attrs.rcsb_entry_container_identifiers.entry_id
 db = tfvp.Database("macrodomain.sqlite", queries={"macrodomain": entry_id.in_(["5rvt", "7kr0", "7tx0"])},
-                   data_root="macrodomain", layout="{query}/{entry}", attributes={})
+                   data_root="macrodomain", layout="{query}/{entry}", attributes=[])
 
 found = db.search(start="beginning", end="2021-12-31")   # the IDs of the entries found: ['5rvt', '7kr0']
 db.entries(found)                                        # what was found, and where it would go

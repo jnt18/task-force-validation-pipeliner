@@ -13,14 +13,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tfvp.validate.base import ValidationStep, chem_data_missing, require_all_atoms
+from tfvp.validate.base import Validator, chem_data_missing, require_all_atoms
 from tfvp.validate.geometry import model_file
 from tfvp.validate.geometry.clashscore import add_hydrogens
 
 NOFLIP_PREFERENCE_MAGNITUDE = 9999.0
 
 
-class ReduceStep(ValidationStep):
+class Reduce(Validator):
     """Write the model with hydrogens added, like ``reduce -NOFLIP``.
 
     Parameters of ``run``: ``entry_id``, ``out_dir`` (``validation/molprobity``)

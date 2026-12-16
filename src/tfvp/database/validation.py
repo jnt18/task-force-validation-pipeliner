@@ -19,8 +19,8 @@ class ValidationMixin:
     @staticmethod
     def _resolve_steps(steps: Sequence) -> dict[str, type]:
         """Step classes by name: built-in names first (in pipeline order), then custom classes."""
-        from tfvp.validate.base import ValidationStep
-        from tfvp.validate.licensed.base import LicensedStep
+        from tfvp.validate.base import Validator
+        from tfvp.validate.licensed.base import LicensedValidator
         from tfvp.validate.registry import LICENSED, STEPS, check_names
 
         BUILT_IN = {**STEPS, **LICENSED}
@@ -29,17 +29,17 @@ class ValidationMixin:
             if isinstance(step, str):
                 if step not in BUILT_IN:
                     raise ValueError(f"Unknown validation step {step!r}; choose from {list(BUILT_IN)} "
-                                     f"or pass a ValidationStep subclass")
+                                     f"or pass a Validator subclass")
                 cls = BUILT_IN[step]
                 if getattr(cls, "per_protein", False):
                     raise ValueError(f"{step!r} is not run per entry: with tools={{{cls.package!r}: ...}} it runs "
                                      f"in write_protein_folders (and update's protein folders)")
-            elif isinstance(step, type) and issubclass(step, ValidationStep) and step.name:
+            elif isinstance(step, type) and issubclass(step, Validator) and step.name:
                 cls = step
             else:
-                raise TypeError(f"A step must be a built-in step name or a ValidationStep subclass with a "
+                raise TypeError(f"A step must be a built-in step name or a Validator subclass with a "
                                 f"name, got {step!r}")
-            if isinstance(step, type) and issubclass(cls, LicensedStep):
+            if isinstance(step, type) and issubclass(cls, LicensedValidator):
                 check_names(open_source={}, licensed={cls.name: cls})
             elif isinstance(step, type):
                 check_names(open_source={cls.name: cls}, licensed={})
@@ -67,9 +67,9 @@ class ValidationMixin:
     def _licensed_missing(self, cls) -> str | None:
         """Why a licensed step cannot run with the database's tools, if it cannot."""
         from tfvp.tools import PACKAGES, render
-        from tfvp.validate.licensed.base import LicensedStep
+        from tfvp.validate.licensed.base import LicensedValidator
 
-        if not (isinstance(cls, type) and issubclass(cls, LicensedStep)):
+        if not (isinstance(cls, type) and issubclass(cls, LicensedValidator)):
             return None
         tool = self.tools.get(cls.package)
         label = PACKAGES[cls.package].label
@@ -101,7 +101,7 @@ class ValidationMixin:
           no data is copied). Nothing is stored and no result changes.
 
         Args:
-            steps: Built-in step names and/or ``ValidationStep`` subclasses
+            steps: Built-in step names and/or ``Validator`` subclasses
                 (default: the open-source steps that need something besides
                 the Python packages ``tfvp`` installs, and the licensed steps
                 of every package in ``tools``).
@@ -131,9 +131,9 @@ class ValidationMixin:
 
         from tfvp.database.context import StepContext
         from tfvp.tools import PACKAGES, detect_version, render
-        from tfvp.validate.base import NoInput, NotApplicable, ValidationStep, succeeded
+        from tfvp.validate.base import NoInput, NotApplicable, Validator, succeeded
         from tfvp.validate.runner import arguments, validate_step
-        from tfvp.validate.licensed.base import LicensedStep
+        from tfvp.validate.licensed.base import LicensedValidator
         from tfvp.validate.licensed.netnglyc import predict
         from tfvp.validate.registry import LICENSED, STEPS
 
@@ -143,9 +143,9 @@ class ValidationMixin:
             classes = {**self._resolve_steps([s for s in steps if s not in per_protein]), **per_protein}
         else:
             external = {n: c for n, c in STEPS.items()
-                        if c.missing_requirements.__func__ is not ValidationStep.missing_requirements.__func__}
+                        if c.missing_requirements.__func__ is not Validator.missing_requirements.__func__}
             classes = {**external, **{n: c for n, c in LICENSED.items() if c.package in self.tools}}
-        licensed = {n: c for n, c in classes.items() if isinstance(c, type) and issubclass(c, LicensedStep)}
+        licensed = {n: c for n, c in classes.items() if isinstance(c, type) and issubclass(c, LicensedValidator)}
         rows = []
 
         def add(step, program, check, ok, details):
@@ -305,9 +305,9 @@ class ValidationMixin:
 
     def _other_provenance(self, cls, record: dict) -> bool:
         """Whether a licensed step's result was made with another version or command than now."""
-        from tfvp.validate.licensed.base import LicensedStep
+        from tfvp.validate.licensed.base import LicensedValidator
 
-        if not (isinstance(cls, type) and issubclass(cls, LicensedStep)) or not record.get("result"):
+        if not (isinstance(cls, type) and issubclass(cls, LicensedValidator)) or not record.get("result"):
             return False
         made = {k: v for k, v in (record["result"].get("provenance") or {}).items() if k != "run"}
         if "recovered" in made:  # read from existing output: the program version is unknown, kept until revised

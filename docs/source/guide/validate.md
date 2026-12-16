@@ -21,7 +21,7 @@ already up to date and waiting for files.
 A step is an object with a `run` method whose parameters are the files it
 reads, so it runs on any file, without a database. The built-in steps are
 classes in `tfvp.validate`; `tfvp.validate.registry.STEPS` maps each
-step's name to its class (`STEPS["cablam"]` is `CablamStep`). A file
+step's name to its class (`STEPS["cablam"]` is `Cablam`). A file
 type's `download` fetches an entry's files
 ([Download: on its own](download.md#on-its-own-files-of-particular-entries)):
 
@@ -29,12 +29,12 @@ type's `download` fetches an entry's files
 from pathlib import Path
 
 from tfvp.download.filetypes import Model
-from tfvp.validate.geometry.cablam import CablamStep
+from tfvp.validate.geometry.cablam import Cablam
 
-cif_path = Model("cif").download("5rvt", "5rvt")[0]
+cif_path = Model("cif").download(id="5rvt", folder="5rvt")[0]
 out_dir = Path("5rvt/validation/cablam")
 out_dir.mkdir(parents=True, exist_ok=True)
-CablamStep().run(out_dir=out_dir, cif_path=cif_path)
+Cablam().run(out_dir=out_dir, cif_path=cif_path)
 ```
 
 ```text
