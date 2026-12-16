@@ -25,7 +25,7 @@ import os
 from pathlib import Path
 
 from tfvp.rcsb import same_model
-from tfvp.validate.base import Entry, Metric, ValidationStep
+from tfvp.validate.base import Metric, ValidationStep
 
 logger = logging.getLogger(__name__)
 CSV_NAME = "rmsd.csv"
@@ -61,9 +61,12 @@ def summarize_pairs(entry_id: str, pairs: list[dict]) -> dict:
 class RmsdStep(ValidationStep):
     """Compare an entry with the other entries in its folder (Cα/P RMSD after superposition).
 
-    Runs inside ``tfvp.Database.update`` only (it needs the database), on
-    entries with an mmCIF model; the other entries' models must be on disk
-    (so not with ``keep_files=False``). Only chains of entities a query
+    A comparison step: it takes ``db``, so the database runs it after the
+    other steps, in the main process. From ``db`` it reads the entry's
+    folder and version, the other entries under the compared folder, their
+    models (only on disk, so not with ``keep_files=False``), the entities a
+    query matched and the comparisons already stored; it stores new
+    comparisons with ``db.set_pairs``. Only chains of entities a query
     matched are compared.
 
     Options:
@@ -84,7 +87,6 @@ class RmsdStep(ValidationStep):
     """
 
     name = "rmsd"
-    file_types = ("cif",)
     metrics = {
         "rmsd_min": Metric("Lowest Cα/P RMSD to another entry in the folder", unit="Å"),
         "rmsd_median": Metric("Median Cα/P RMSD to the other entries in the folder", unit="Å"),
@@ -98,24 +100,33 @@ class RmsdStep(ValidationStep):
         self.min_coverage = float(options.get("min_coverage", 0.5))
         self.heatmap = bool(options.get("heatmap", True))
         self.settings = {"match": self.match, "min_coverage": self.min_coverage}
+        # Per run, not per entry: the folders compared in (for ``finish``) and the models read.
         self.folders: set[str] = set()
         self._models: dict[tuple[str, str], list] = {}
 
-    def check_input(self, entry: Entry) -> str | None:
-        return None if entry.files.get("cif") else "no_input: needs the mmCIF model"
+    def run(self, entry_id: str, cif_path: Path, entry_dir: Path, db) -> dict:
+        """Compare the entry's model with those of the other entries in its folder.
 
-    def execute(self, entry: Entry) -> dict:
+        Args:
+            entry_id: The entry.
+            cif_path: Its mmCIF model.
+            entry_dir: Its folder; the CSV goes to ``validation/rmsd.csv`` in it.
+            db: The database (``tfvp.database.context.StepContext``).
+
+        Returns:
+            ``{"compared", "rmsd_min", "closest", "rmsd_median", "folder",
+            "unavailable", "report", "heatmap"}``.
+        """
         from tfvp.database.context import folder_above
 
-        context = entry.context
-        if context is None:
-            raise RuntimeError("the rmsd step compares entries of a database; run it with tfvp.Database.update")
-        entry_id = entry.pdb_id.lower()
-        me = context.entry(entry_id)
+        entry_id = entry_id.lower()
+        me = db.entry(entry_id)
+        if me is None or not me["path"]:
+            raise RuntimeError(f"{entry_id} is not in the database, so it cannot be compared with other entries")
         folder = folder_above(me["path"], self.depth)
-        others = [e for e in context.entries_under(folder) if e["id"] != entry_id]
-        known = context.pairs(entry_id)
-        mine = self._model(context, entry_id, me["version"], entry.files["cif"])
+        others = [e for e in db.entries_under(folder) if e["id"] != entry_id]
+        known = db.pairs(entry_id)
+        mine = self._model(db, entry_id, me["version"], Path(cif_path))
         rows, unavailable = [], 0
         for other in others:
             stored = known.get(other["id"])
@@ -123,60 +134,59 @@ class RmsdStep(ValidationStep):
                     and same_model(stored["other_version"], other["version"])
                     and stored["settings"] == self.settings):
                 continue
-            theirs = self._model(context, other["id"], other["version"])
+            theirs = self._model(db, other["id"], other["version"])
             if theirs is None:
                 unavailable += 1
                 continue
             best = compare(mine, theirs, self.min_coverage)
             rows.append({"entry": entry_id, "other": other["id"], "version": me["version"],
                          "other_version": other["version"], "settings": self.settings, **best})
-        context.set_pairs(rows)
+        db.set_pairs(rows)
         self.folders.add(folder)
-        pairs = context.current_pairs([entry_id, *(o["id"] for o in others)])
+        pairs = db.current_pairs([entry_id, *(o["id"] for o in others)])
         mine_pairs = [row for row in pairs if entry_id in (row["entry_1"], row["entry_2"])]
-        write_csv(entry.validation_dir / CSV_NAME, entry_id, mine_pairs)
-        heatmap = context.data_root / folder / HEATMAP_NAME
+        report = Path(entry_dir) / "validation" / CSV_NAME
+        write_csv(report, entry_id, mine_pairs)
+        heatmap = db.data_root / folder / HEATMAP_NAME
         return {**summarize_pairs(entry_id, mine_pairs), "folder": folder or ".", "unavailable": unavailable,
-                "report": entry.rel(entry.validation_dir / CSV_NAME),
-                "heatmap": Path(os.path.relpath(heatmap, entry.path)).as_posix() if self.heatmap else None}
+                "report": report,
+                "heatmap": Path(os.path.relpath(heatmap, entry_dir)).as_posix() if self.heatmap else None}
 
-    def summarize(self, entry: Entry, result: dict) -> dict:
-        return result
-
-    def finish(self, context) -> None:
+    def finish(self, db) -> None:
         """Update the other entries of each folder compared in: their CSV, their numbers and the heatmap."""
-        done = context.succeeded(self.name)
+        done = db.succeeded(self.name)
         for folder in sorted(self.folders):
-            entries = context.entries_under(folder)
-            pairs = context.current_pairs(e["id"] for e in entries)
+            entries = db.entries_under(folder)
+            pairs = db.current_pairs(e["id"] for e in entries)
             for entry in entries:
                 if entry["id"] not in done:
                     continue
                 mine = [row for row in pairs if entry["id"] in (row["entry_1"], row["entry_2"])]
                 summary = summarize_pairs(entry["id"], mine)
-                context.update_result(entry["id"], self.name, summary)
-                context.set_metrics(entry["id"], self.name, {name: spec.value(name, summary)
-                                                             for name, spec in self.metrics.items()})
-                directory = context.data_root / entry["path"] / "validation"
+                db.update_result(entry["id"], self.name, summary)
+                db.set_metrics(entry["id"], self.name, {name: spec.value(name, summary)
+                                                        for name, spec in self.metrics.items()})
+                directory = db.data_root / entry["path"] / "validation"
                 if directory.is_dir():
                     write_csv(directory / CSV_NAME, entry["id"], mine)
             if self.heatmap and len({e for row in pairs if row["rmsd"] is not None
                                      for e in (row["entry_1"], row["entry_2"])}) > 1:
                 try:
-                    draw_heatmap(pairs, context.data_root / folder / HEATMAP_NAME, title=folder or "all entries")
+                    draw_heatmap(pairs, db.data_root / folder / HEATMAP_NAME, title=folder or "all entries")
                 except ImportError:
                     logger.warning("matplotlib is not installed, so no heatmap was drawn; install tfvp[validate]")
         self.folders.clear()
+        self._models.clear()
 
-    def _model(self, context, entry_id: str, version: str, path: Path | None = None) -> list | None:
+    def _model(self, db, entry_id: str, version: str, path: Path | None = None) -> list | None:
         """An entry's chains to compare, loaded once per run (``None`` if its model is not on disk)."""
         key = (entry_id, version)
         if key not in self._models:  # a model that is missing now may be downloaded later in the run
             if path is None:  # another entry: only its model of this revision counts
-                path = context.model_file(entry_id, version)
+                path = db.model_file(entry_id, version)
             if path is None:
                 return None
-            self._models[key] = load_chains(path, entry_id, context.entities(entry_id), self.match)
+            self._models[key] = load_chains(path, entry_id, db.entities(entry_id), self.match)
         return self._models[key]
 
 
