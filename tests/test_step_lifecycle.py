@@ -45,6 +45,7 @@ from tfvp.validate.runner import (
     arguments,
     check_parameters,
     levels,
+    validate_entry,
     validate_step,
 )
 
@@ -80,7 +81,9 @@ def test_a_step_runs_on_its_own_files(tmp_path):
 
     Protects against steps that only work inside ``update``. Example: a step
     counting a model's lines runs on a file path and an output folder, and
-    through the runner on an entry folder, with the same result."""
+    through the runner on an entry folder, with the same result;
+    ``validate_entry`` gives ``{step name: result}`` and raises for a step
+    that failed after running the others."""
     class Lines(Validator):
         name = "lines"
 
@@ -95,6 +98,18 @@ def test_a_step_runs_on_its_own_files(tmp_path):
     outcome = validate_step(Lines(), EntryData.from_folder("1abc", tmp_path))
     status, result = status_text(outcome), outcome["result"]
     assert status == "done" and result == {"lines": 2, "report": "validation/lines/count.txt"}
+    assert validate_entry([Lines()], {"id": "1abc"}, tmp_path) == {"lines": result}
+
+    class Broken(Validator):
+        name = "broken"
+
+        def run(self, entry_id: str) -> dict:
+            raise RuntimeError("crashed")
+
+    (tmp_path / "validation" / "lines" / "count.txt").unlink()
+    with pytest.raises(RuntimeError, match="Validating 1abc failed: broken: crashed"):
+        validate_entry([Broken(), Lines()], {"id": "1abc"}, tmp_path)
+    assert (tmp_path / "validation" / "lines" / "count.txt").is_file()  # the others still ran
 
 
 def test_missing_input_is_no_input_and_failures_leave_no_files(tmp_path):

@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,7 +54,6 @@ from tfvp.validate.base import (
     Validator,
     relative,
     remove_new_files,
-    status_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -294,27 +293,47 @@ def _outcome(status: str, reason) -> dict:
     return {"status": status, "reason": str(reason) or None, "result": None}
 
 
-def validate_entry(steps: Mapping[str, Validator], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
-    """Run steps on one entry, in dependency order (see ``levels``).
+def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, file_types=None) -> dict:
+    """Run steps on an entry folder, without a database.
 
-    A step whose results another step takes runs first; if it did not
-    succeed, the other one is ``no_input: needs <step>``. Results of
-    successful steps are added to ``data.results``.
+    The counterpart of ``compute_attributes`` and ``download_entry``. Steps
+    run in dependency order (see ``levels``): a step whose results another
+    takes runs first, and if it did not succeed the other one does not run
+    either. Each step's folder is created as needed.
 
     Args:
-        steps: Step objects by name.
-        data: The entry.
-        db: The database, for steps that take ``db``.
+        steps: The steps, each with its ``name``.
+        entry: The entry's ID, whose row (``method``, ...) is fetched from
+            RCSB; or the row itself, with ``id`` and what the steps read
+            (``{"id": "mymodel", "method": "X-RAY DIFFRACTION"}`` for a
+            model of your own).
+        folder: The entry folder, with its files named as the file types
+            find them.
+        file_types: The file types that find the files; default: the
+            built-in ones.
 
     Returns:
-        ``(step name, status, result)`` per step, in the order they ran.
+        ``{step name: result}``; ``None`` for a step that did not apply or
+        lacked an input.
+
+    Raises:
+        ValueError: If RCSB does not know the entry ID.
+        RuntimeError: If a step failed (after all steps ran).
     """
+    from tfvp.rcsb import entry_row
+
+    row = dict(entry) if isinstance(entry, Mapping) else entry_row(entry)
+    columns = {k: v for k, v in row.items() if k not in ("id", "method")}
+    data = EntryData.from_folder(row["id"], folder, row.get("method"), file_types, columns)
+    steps = {step.name: step for step in steps}
     cache: dict = {}
-    outcomes = []
+    outcomes = {}
     for level in levels(steps):
         for name in level:
-            outcome = validate_step(steps[name], data, cache=cache, db=db)
-            if outcome["status"] == "done":
-                data.results[name] = outcome["result"]
-            outcomes.append((name, status_text(outcome), outcome["result"]))
-    return outcomes
+            outcomes[name] = validate_step(steps[name], data, cache=cache)
+            if outcomes[name]["status"] == "done":
+                data.results[name] = outcomes[name]["result"]
+    failed = [f"{name}: {o['reason']}" for name, o in outcomes.items() if o["status"] == "error"]
+    if failed:
+        raise RuntimeError(f"Validating {row['id']} failed: {'; '.join(failed)}")
+    return {name: outcome["result"] for name, outcome in outcomes.items()}

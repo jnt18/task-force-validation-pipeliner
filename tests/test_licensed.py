@@ -203,23 +203,26 @@ def test_phenix_steps_run_on_an_entrys_files_without_a_database(tmp_path):
     phenix = fake_phenix(tmp_path / "phenix")
     steps = {name: cls(tool=Tool(str(phenix), "1.19.2-4158")) for name, cls in PHENIX_STEPS.items()}
     data = _entry(tmp_path, "5rvt", {"cif": "5rvt.cif", "pdb": "5rvt.pdb", "mtz": "5rvt.mtz"})
-    outcomes = {name: (status, result) for name, status, result in validate_entry(steps, data)}
-    assert {name: status for name, (status, _) in outcomes.items()} == dict.fromkeys(PHENIX_STEPS, "done")
-    molprobity = outcomes["phenix_molprobity"][1]
+    results = validate_entry(steps.values(), {"id": "5rvt", "method": "X-RAY DIFFRACTION"}, data.entry_dir)
+    assert set(results) == set(PHENIX_STEPS) and None not in results.values()
+    molprobity = results["phenix_molprobity"]
     assert molprobity["clashscore"] == 1.89 and molprobity["directory"] == "validation/licensed/phenix/molprobity"
     assert molprobity["report"] == "validation/licensed/phenix/molprobity/molprobity.out"
     assert molprobity["provenance"] == {
         "program": "Phenix", "version": "1.19.2-4158", "commands": ["phenix.molprobity {cif_path}"],
         "run": [f"phenix.molprobity {(data.entry_dir / '5rvt.cif').resolve()}"]}
-    assert outcomes["phenix_xtriage"][1]["log"] == "validation/licensed/phenix/Xtriage_output.log"
-    assert outcomes["phenix_charts"][1]["charts"] == ["validation/licensed/phenix/molprobity/5rvt.H-multichart.pdf",
-                                                      "validation/licensed/phenix/molprobity/5rvt.H-rama.pdf"]
+    assert results["phenix_xtriage"]["log"] == "validation/licensed/phenix/Xtriage_output.log"
+    assert results["phenix_charts"]["charts"] == ["validation/licensed/phenix/molprobity/5rvt.H-multichart.pdf",
+                                                  "validation/licensed/phenix/molprobity/5rvt.H-rama.pdf"]
     assert f"phenix.reduce -NOFLIP {(data.entry_dir / '5rvt.pdb').resolve()}" in (phenix / "calls.log").read_text()
 
     large = _entry(tmp_path, "7big", {"cif": "7big.cif"})
-    statuses = {name: status for name, status, _ in validate_entry(steps, large)}
-    assert statuses["phenix_reduce"] == "no_input: needs pdb_path" and statuses["phenix_xtriage"] == "no_input: needs mtz_path"
-    assert statuses["phenix_charts"].startswith("no_input: run phenix_reduce first") and statuses["phenix_molprobity"] == "done"
+    results = validate_entry(steps.values(), {"id": "7big", "method": "X-RAY DIFFRACTION"}, large.entry_dir)
+    assert results["phenix_reduce"] is results["phenix_xtriage"] is results["phenix_charts"] is None
+    assert results["phenix_molprobity"] is not None
+    assert status_text(validate_step(steps["phenix_reduce"], large)) == "no_input: needs pdb_path"
+    assert status_text(validate_step(steps["phenix_xtriage"], large)) == "no_input: needs mtz_path"
+    assert status_text(validate_step(steps["phenix_charts"], large)).startswith("no_input: run phenix_reduce first")
     em = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "mtz": "6vsb.mtz"}, method="ELECTRON MICROSCOPY")
     assert status_text(validate_step(steps["phenix_xtriage"], em)).startswith("not_applicable: only for x-ray diffraction")
     assert status_text(validate_step(PHENIX_STEPS["phenix_clashscore"](), data)).startswith("error: phenix_clashscore needs the Phenix tool")

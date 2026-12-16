@@ -283,7 +283,9 @@ def download_entry(file_types: Sequence[FileType], entry: str | Mapping, folder)
         ValueError: If RCSB does not know the entry ID.
         RuntimeError: If a download failed (after retries).
     """
-    row = dict(entry) if isinstance(entry, Mapping) else _rcsb_row(entry)
+    from tfvp.rcsb import entry_row
+
+    row = dict(entry) if isinstance(entry, Mapping) else entry_row(entry)
     folder = Path(folder)
     claims: dict = {}
     with ThreadPoolExecutor(max(len(file_types), 1)) as pool:
@@ -294,13 +296,3 @@ def download_entry(file_types: Sequence[FileType], entry: str | Mapping, folder)
     if failed:
         raise RuntimeError(f"Downloading {row['id']} failed: {'; '.join(failed)}")
     return {name: [folder / f for f in outcome["result"]] for name, outcome in outcomes.items()}
-
-
-def _rcsb_row(entry_id: str) -> dict:
-    """An entry's row as the database stores it, from RCSB."""
-    from tfvp.rcsb import RcsbClient
-
-    rows, _ = RcsbClient().entries([entry_id.lower()])
-    if not rows:
-        raise ValueError(f"RCSB has no entry {entry_id!r}")
-    return rows[0]
