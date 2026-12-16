@@ -24,8 +24,8 @@ the tool's folder. Placeholders have the names of step parameters (see
 ``tfvp.validate.runner``): a file ``{<kind>_path}`` (``{cif_path}``,
 ``{pdb_path}``, ``{mtz_path}``, ``{sf_cif_path}``, ``{em_map_path}``,
 ``{em_header_path}``, or a file type of your own), ``{entry_id}``,
-``{entry_dir}``, ``{out_dir}``, ``{method}`` or an entry-level attribute's
-name; and ``{id}`` (the PDB ID), ``{resolution}`` and ``{contour}`` for
+``{entry_dir}``, ``{out_dir}``, ``{method}`` or a column of
+``Database.entries()`` (``{title}``, an attribute's name, ...); and ``{id}`` (the PDB ID), ``{resolution}`` and ``{contour}`` for
 CCP-EM, ``{fasta}`` for NetNGlyc. The placeholders a step's commands use are
 what it reads: an entry without such a file is ``no_input: needs
 <kind>_path``, and ``update`` downloads the file kinds the commands name.

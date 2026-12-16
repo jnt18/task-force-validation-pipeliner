@@ -18,8 +18,9 @@ so a step can be called on its own files, without a database::
 The parameter names say where the database takes the values from (see
 ``tfvp.validate.runner``, which calls steps for ``validate``/``update``):
 ``entry_id``, ``method``, ``<kind>_path``/``<kind>_paths`` for files,
-``out_dir``, ``entry_dir``, an entry-level attribute's name, another step's
-name (its result), ``cache`` and ``db``.
+``out_dir``, ``entry_dir``, another step's name (its result), a column of
+``Database.entries()`` (``title``, ``queries``, an attribute, ...), ``cache``
+and ``db``.
 
 The original pipeline was a set of shell scripts (``utils/validate_pipline``)
 that each looped over the repository. New compared with the original: each
