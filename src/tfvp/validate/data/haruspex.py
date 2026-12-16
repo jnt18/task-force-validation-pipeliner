@@ -49,6 +49,7 @@ class HaruspexStep(ValidationStep):
     """Run Haruspex on an EM entry's primary map and render the result (``validation/haruspex``).
 
     Parameters of ``run``:
+
         method: The entry's experimental method(s); cryo-EM only.
         em_map_path: The map (the primary one: full maps before half maps and masks).
         out_dir: ``validation/haruspex``.

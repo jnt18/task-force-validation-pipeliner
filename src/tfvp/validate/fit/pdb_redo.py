@@ -51,6 +51,7 @@ class PDBRedoStep(ValidationStep):
     so it reads none of the entry's.
 
     Parameters of ``run``:
+
         entry_id: The entry's PDB ID.
         method: The entry's experimental method(s); diffraction only.
         out_dir: ``validation/pdb-redo``.

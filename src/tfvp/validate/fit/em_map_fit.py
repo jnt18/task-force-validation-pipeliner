@@ -66,13 +66,12 @@ class EMMapFitStep(ValidationStep):
     (``tool_output/``) into ``out_dir``.
 
     Parameters of ``run``:
+
         method: The entry's experimental method(s); cryo-EM only.
         em_map_path: The map.
         out_dir: ``validation/em_validation``.
         pdb_path, cif_path: The model (at least one; the PDB file is used if both are given).
-        em_header_path: The map's EMDB header (optional), for its resolution
-            and recommended contour level; used only if it is the header of
-            this map (same EMD number).
+        em_header_path: The map's EMDB header (optional), for its resolution and recommended contour level; used only if it is the header of this map (same EMD number).
 
     Options: ``resolution`` (fallback in A when neither the model nor the EMDB
     header gives one) and ``timeout`` (seconds per program, default 3600).

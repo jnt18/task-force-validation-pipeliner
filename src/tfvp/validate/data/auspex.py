@@ -52,6 +52,7 @@ class AuspexStep(ValidationStep):
     """Run AUSPEX on an entry's MTZ and keep its combined plots (``validation/auspex``).
 
     Parameters of ``run``:
+
         method: The entry's experimental method(s); diffraction only.
         mtz_path: The reflection data (converted from the deposited ``-sf.cif``).
         out_dir: ``validation/auspex``.

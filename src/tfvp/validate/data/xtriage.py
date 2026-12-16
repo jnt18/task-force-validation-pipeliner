@@ -37,11 +37,11 @@ class XtriageStep(ValidationStep):
     as the task force did, not in a folder of its own).
 
     Parameters of ``run``:
+
         method: The entry's experimental method(s); diffraction only.
         mtz_path: The reflection data (converted from the deposited ``-sf.cif``).
         entry_dir: The entry folder; the log goes to its ``validation`` folder.
-        pdb_path, cif_path: The model, for the resolution it was refined to
-            (optional; the PDB file is read if both are given).
+        pdb_path, cif_path: The model, for the resolution it was refined to (optional; the PDB file is read if both are given).
     """
 
     name = "xtriage"
