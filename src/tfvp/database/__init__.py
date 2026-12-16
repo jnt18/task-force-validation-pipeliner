@@ -66,13 +66,13 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
             the database file. Only downloading and validating need it, so it
             can be given later, to ``Database.open``; without it, the stored
             one is kept.
-        attributes: ``{name: attribute}`` stored for every polymer entity
-            (or entry, for entry-level attributes) and usable in ``layout``.
-            An attribute is an object with a ``compute`` method, such as
-            ``tfvp.search.attributes.UniProtMatch()``,
-            ``RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")``
-            or your own class (see ``tfvp.search.attributes``). Each is computed
-            after the attributes its ``compute`` reads.
+        attributes: Attributes stored for every polymer entity (or entry,
+            for entry-level attributes), each under its ``name`` and usable
+            in ``layout``, such as ``tfvp.search.attributes.UniProtMatch()``
+            (named ``protein``),
+            ``RcsbAttribute("organism", "rcsb_entity_source_organism.ncbi_scientific_name")``
+            or your own ``Attribute`` subclass (see ``tfvp.search.attributes``).
+            Each is computed after the attributes its ``compute`` reads.
         layout: Folder template over the attributes and ``entry``, ``query``,
             ``method`` and ``year`` (see ``tfvp.layout``).
         file_types: File types to download besides (or, with the same

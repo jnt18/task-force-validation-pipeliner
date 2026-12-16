@@ -133,7 +133,7 @@ def test_local_model_files_are_validated_without_rcsb(setup, tmp_path, capsys):
     (models / "two").mkdir()
     (models / "two" / "a.cif").write_text(model("a"))
     (models / "two" / "b.cif").write_text(model("b"))
-    db = Database(data_root=models, attributes={}, layout="{entry}", read_existing=True, rcsb=lambda: rcsb,
+    db = Database(data_root=models, attributes=[], layout="{entry}", read_existing=True, rcsb=lambda: rcsb,
                   downloader=lambda connections: downloader)
     assert "two: models of several entries (a, b)" in capsys.readouterr().out
     row = fakes_row(db.entries(), named=True)
@@ -168,7 +168,7 @@ def test_original_repository_folders_and_outputs(setup, tmp_path):
             shutil.copy(ORIGINAL / name, folder / "validation" / "molprobity")
     db = make(database=tmp_path / "covid.sqlite", data_root=root, read_existing=True,
               layout="pdb/{protein}/{query}/{entry}",
-              attributes={"protein": RcsbAttribute("rcsb_polymer_entity.pdbx_description")})
+              attributes=[RcsbAttribute("protein", "rcsb_polymer_entity.pdbx_description")])
 
     assert db.entities()["queries"].to_list() == [["q"], ["ACE2"]] and db.store.labels() == ["ACE2"]
     assert db.entries()["protein"].to_list() == [["nsp3"], ["nsp3"]]

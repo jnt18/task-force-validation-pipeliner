@@ -485,7 +485,7 @@ def test_steps_take_any_column_of_the_entries_table(setup):
 
     make, rcsb, _, _ = setup
     rcsb.add("1abc", "2026-01-10")
-    db = make(attributes={"protein": RcsbAttribute(DESCRIPTION_PATH)})
+    db = make(attributes=[RcsbAttribute("protein", DESCRIPTION_PATH)])
     db.update(start="beginning", end="2026-01-31", file_types=["cif"])
     assert db.validate(steps=[ReadsColumns], readme=False)["errors"] == 0
     row = records(db.entries())[0]

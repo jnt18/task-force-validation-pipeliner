@@ -30,7 +30,7 @@ ATTRIBUTE_PATHS = {"rcsb_entity_source_organism.ncbi_scientific_name": "organism
                    "struct.title": "title"}
 
 #: A definition without attributes, with folders ``{query}/{entry}``.
-PLAIN = dict(attributes={}, layout="{query}/{entry}")
+PLAIN = dict(attributes=[], layout="{query}/{entry}")
 
 #: The file types most tests download.
 FILES = ["cif", "pdb"]
@@ -135,6 +135,8 @@ class NeedsPdb(FakeValidator):
 class Shout(Attribute):
     """A computed attribute defined at module level, so it can be rebuilt."""
 
+    name = "shout"
+
     calls = 0
 
     def __init__(self, suffix=""):
@@ -148,10 +150,10 @@ class Shout(Attribute):
         return [(" ".join(v) if isinstance(v, list) else v or "").upper() + self.suffix for v in description]
 
 class _Attributes:
-    """A dict of attributes made on first use, for ``{**DESCRIPTION, ...}``.
+    """A list of attributes made on first use, for ``[*DESCRIPTION, ...]``.
 
-    Not a ``Mapping``: the docs build imports this module without rcsb-api,
-    where making an RcsbAttribute fails, and logging inspects Mappings.
+    Lazy: the docs build imports this module without rcsb-api, where making
+    an RcsbAttribute fails.
     """
 
     def __init__(self, make):
@@ -168,15 +170,15 @@ class _Attributes:
     def __iter__(self):
         return iter(self._items())
 
-    def keys(self):
-        return self._items().keys()
+    def __len__(self):
+        return len(self._items())
 
     def __repr__(self):
-        return "{'description': RcsbAttribute('rcsb_polymer_entity.pdbx_description')}"
+        return "[RcsbAttribute('description', 'rcsb_polymer_entity.pdbx_description')]"
 
 
-#: ``{"description": RcsbAttribute(...)}``, the entities' descriptions.
-DESCRIPTION = _Attributes(lambda: {"description": RcsbAttribute("rcsb_polymer_entity.pdbx_description")})
+#: ``[RcsbAttribute("description", ...)]``, the entities' descriptions.
+DESCRIPTION = _Attributes(lambda: [RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description")])
 
 
 def reopen(root, rcsb):
@@ -187,6 +189,7 @@ def reopen(root, rcsb):
 class Journals(Attribute):
     """An entry-level attribute that reads an entity attribute, an entry attribute and an entry column."""
 
+    name = "summary"
     level = "entry"
     seen: dict = {}
 
@@ -217,6 +220,7 @@ class NeedsTool(FakeValidator):
 class Antibody(Attribute):
     """A category of your own, as in the docs: reads the description attribute."""
 
+    name = "kind"
     level = "entity"
 
     def compute(self, description: list) -> list:
@@ -248,7 +252,7 @@ def validated_database(setup):
     rcsb.add("1abc", "2026-01-10")
     rcsb.add("2def", "2026-01-11", method="ELECTRON MICROSCOPY")
     rcsb.entry_data["1abc"].update(r_work=0.19, r_free=0.24)
-    db = make(attributes={"protein": RcsbAttribute("rcsb_polymer_entity.pdbx_description")},
+    db = make(attributes=[RcsbAttribute("protein", "rcsb_polymer_entity.pdbx_description")],
                    layout="{protein}/{query}/{entry}")
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     db.validate(**VALIDATE)
@@ -331,7 +335,7 @@ class ModelDownloader(FakeDownloader):
         return dest.stat().st_size
 
 
-def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", **attributes):  # noqa: F811
+def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", attributes=()):  # noqa: F811
     """A database over the given models (``{entry: (entities, shift[, glycans])}``), searched and downloaded."""
     from tfvp import Database
 
@@ -340,7 +344,7 @@ def database(setup, models, descriptions, layout="{query}/{protein}/{entry}", **
         rcsb.add(entry, "2026-01-07", description=description)
     downloader = ModelDownloader(models)
     db = Database(root / "db.sqlite", data_root=root, queries={"q": {"query": {"type": "terminal", "service": "text"}}},
-                  attributes=attributes or {"protein": RcsbAttribute(DESCRIPTION_PATH)}, layout=layout,
+                  attributes=list(attributes) or [RcsbAttribute("protein", DESCRIPTION_PATH)], layout=layout,
                   rcsb=lambda: rcsb, downloader=lambda connections: downloader)
     db.update(start="beginning", end="2026-01-31", file_types=["cif"])
     return db, root

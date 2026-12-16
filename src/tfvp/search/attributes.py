@@ -1,19 +1,21 @@
 """Attributes: what a database stores about its entities and entries, from RCSB, UniProt or your own code.
 
-A database's ``attributes`` map names to attribute objects, and each
-attribute is a column: of the ``entity`` table (one value per polymer
+A database's ``attributes`` are a list of attribute objects, each with a
+``name``, and each attribute is a column: of the ``entity`` table (one value per polymer
 entity; the default level) or of the ``entry`` table (``level = "entry"``).
 A value is a single number or text, or, for an attribute with
 ``many = True``, a list (stored as JSON)::
 
-    attributes = {
-        "description": RcsbAttribute("rcsb_polymer_entity.pdbx_description"),   # entity, text
-        "resolutions": RcsbAttribute("rcsb_entry_info.resolution_combined"),     # entry, list
-        "kind": Antibody(),                                                      # reads "description"
-        "protein": UniProtMatch(),
-    }
+    attributes = [
+        RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description"),   # entity, text
+        RcsbAttribute("resolutions", "rcsb_entry_info.resolution_combined"),     # entry, list
+        Antibody(),                                                              # "kind", reads "description"
+        UniProtMatch(),                                                          # "protein"
+    ]
 
     class Antibody(Attribute):
+        name = "kind"
+
         def compute(self, description: list) -> list:
             return ["antibody" if "Fab" in (d or "") else "other" for d in description]
 
@@ -54,7 +56,7 @@ The database records an attribute as its import path plus the arguments
 returned by its ``settings()`` method (none if it has no such method), so
 ``Database.open`` can recreate it. Classes that cannot be imported again
 (defined in a notebook cell) are passed again when opening:
-``Database.open(database_path, attributes={"kind": Antibody()})``.
+``Database.open(database_path, attributes=[Antibody()])``.
 
 Built in:
 
@@ -94,16 +96,21 @@ class Attribute:
     """Base class of attributes; subclasses implement ``compute``.
 
     The counterpart of ``tfvp.download.filetypes.FileType`` and
-    ``tfvp.validate.base.Validator``. Unlike those, an attribute's name is
-    the key it is given under in ``Database(attributes={...})``.
+    ``tfvp.validate.base.Validator``.
 
     Attributes:
+        name: The attribute's name: its column, the ``{name}`` in layouts
+            and URL templates, and the parameter other attributes and
+            validators read it through. A Python identifier. A class sets
+            it (``name = "kind"``); classes whose name varies take it as
+            their first argument, as ``RcsbAttribute("description", path)``.
         level: ``"entity"`` (one value per polymer entity, the default) or
             ``"entry"`` (one per entry).
         many: Whether ``compute`` gives a list of values per row; stored
             sorted and without duplicates.
     """
 
+    name = ""
     level = "entity"
     many = False
 
@@ -210,6 +217,7 @@ class FastaMatch(Attribute):
 
     Args:
         paths: FASTA files with one sequence per protein.
+        name: The attribute's name (default ``"protein"``).
         workers: Concurrent RCSB searches.
         evalue: E-value cutoff of the sequence search.
         chunk: Entities per search (the search is restricted to their IDs).
@@ -217,7 +225,11 @@ class FastaMatch(Attribute):
 
     level = "entity"
 
-    def __init__(self, paths: Sequence[str | Path], workers: int = 10, evalue: float = 1.0, chunk: int = 2000):
+    name = "protein"
+
+    def __init__(self, paths: Sequence[str | Path], workers: int = 10, evalue: float = 1.0, chunk: int = 2000,
+                 name: str = "protein"):
+        self.name = name
         self.paths = [str(Path(p).resolve()) for p in ([paths] if isinstance(paths, (str, Path)) else paths)]
         self.records = fasta_records(self.paths)
         self.proteins = [(r["name"], r["sequence"]) for r in self.records]
@@ -237,7 +249,8 @@ class FastaMatch(Attribute):
         Returns:
             The FASTA paths (absolute) and search options.
         """
-        return {"paths": self.paths, "workers": self.workers, "evalue": self.evalue, "chunk": self.chunk}
+        return {"paths": self.paths, "workers": self.workers, "evalue": self.evalue, "chunk": self.chunk,
+                "name": self.name}
 
     def _search(self, sequence: str, ids: list[str]) -> set[str]:
         from rcsbapi.search import SeqMotifQuery, SeqSimilarityQuery
@@ -396,6 +409,7 @@ class RcsbAttribute(Attribute):
     (numbers stay numbers).
 
     Args:
+        name: The attribute's name, e.g. ``"description"``.
         path: Dotted path.
 
     Raises:
@@ -403,25 +417,24 @@ class RcsbAttribute(Attribute):
             without a request); for a short path, the message lists the full ones.
     """
 
-    def __init__(self, path: str):
-        from tfvp.rcsb import resolve_path
+    def __init__(self, name: str, path: str):
+        from tfvp.rcsb import field_shape, resolve_path
 
-        from tfvp.rcsb import field_shape
-
+        self.name = name
         self.path = path
         try:
             self.level, self.data_path = resolve_path(path)
         except ValueError as exc:
-            raise ValueError(f"RcsbAttribute({path!r}): {exc}") from None
+            raise ValueError(f"RcsbAttribute({name!r}, {path!r}): {exc}") from None
         self.many, self.sql_type = field_shape(self.data_path, self.level)
 
     def settings(self) -> dict:
         """Arguments that recreate this attribute.
 
         Returns:
-            ``{"path": ...}``.
+            ``{"name": ..., "path": ...}``.
         """
-        return {"path": self.path}
+        return {"name": self.name, "path": self.path}
 
     def compute(self, id: list[str], rcsb=None) -> list:
         """Fetch the values.
@@ -440,7 +453,7 @@ class RcsbAttribute(Attribute):
         return values if self.many else [v[0] if v else None for v in values]
 
     def __repr__(self) -> str:
-        return f"RcsbAttribute({self.path!r})"
+        return f"RcsbAttribute({self.name!r}, {self.path!r})"
 
 
 # UniProt -----------------------------------------------------------------------------------
@@ -623,6 +636,7 @@ class UniProtMatch(Attribute):
     renames in UniProt do not move folders.
 
     Args:
+        name: The attribute's name (default ``"protein"``).
         unmatched: Value for entities that match no UniProt entry; ``""``
             leaves them out, so an entry's folder is named after its other
             entities.
@@ -632,11 +646,13 @@ class UniProtMatch(Attribute):
             alignment to count as a match.
     """
 
+    name = "protein"
     level = "entity"
     many = True
 
-    def __init__(self, *, unmatched: str = NOT_ASSIGNED, rename: Mapping[str, str] = MappingProxyType({}),
-                 min_identity: float = 0.5):
+    def __init__(self, *, name: str = "protein", unmatched: str = NOT_ASSIGNED,
+                 rename: Mapping[str, str] = MappingProxyType({}), min_identity: float = 0.5):
+        self.name = name
         self.unmatched = unmatched
         self.rename = dict(rename)
         self.min_identity = min_identity
@@ -650,7 +666,7 @@ class UniProtMatch(Attribute):
         Returns:
             The options.
         """
-        return {"unmatched": self.unmatched, "rename": self.rename,
+        return {"name": self.name, "unmatched": self.unmatched, "rename": self.rename,
                 "min_identity": self.min_identity}
 
     def references(self, accessions: Iterable[str], cache) -> dict[str, Reference]:

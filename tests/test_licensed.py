@@ -638,7 +638,7 @@ def test_netnglyc_predictions_are_listed_in_protein_folders(setup, tmp_path, mon
     monkeypatch.setattr(FastaMatch, "_search", lambda self, sequence, ids: set(ids))
     chain = [(GLYCOPROTEIN, {"A": range(1, 21)})]
     db, root = database(setup, {"1abc": (chain, 0.0)}, {"1abc": "x"}, layout="pdb/{protein}/{query}/{entry}",
-                        protein=FastaMatch([tmp_path / "VirusA.fasta"]))
+                        attributes=[FastaMatch([tmp_path / "VirusA.fasta"])])
     db.validate(steps=["sequence"], readme=False)
     netnglyc = fake_programs(tmp_path / "netnglyc", {"netNglyc": f"print(open({str(NETNGLYC_OUTPUT)!r}).read())"})
     db.tools["netnglyc"] = Tool(str(netnglyc), "1.0d")

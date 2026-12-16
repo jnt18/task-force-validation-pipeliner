@@ -53,13 +53,13 @@ def test_attributes_are_stored_used_in_layout_and_backfilled(setup):
     and a layout ``{organsim}`` are refused."""
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10")
-    organism = {"organism": RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")}
+    organism = [RcsbAttribute("organism", "rcsb_entity_source_organism.ncbi_scientific_name")]
     db = make(attributes=organism, layout="{organism}/{entry}")
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert (root / "organism_of_1abc/1abc/1abc.cif").is_file()
     assert db.entries()["organism"].to_list() == [["organism of 1abc"]]
 
-    both = {**organism, "journal": RcsbAttribute("entry.rcsb_primary_citation.journal_abbrev")}
+    both = [*organism, RcsbAttribute("journal", "entry.rcsb_primary_citation.journal_abbrev")]
     db = make(attributes=both, layout="{organism}/{entry}")  # adding is fine
     assert db.update(end="2026-01-31", file_types=FILES)["attributes"] == 1  # backfilled: only the new attribute
     assert db.entries()["journal"].to_list() == ["journal of 1abc"]  # one value per entry
@@ -70,7 +70,7 @@ def test_attributes_are_stored_used_in_layout_and_backfilled(setup):
     with pytest.raises(SettingsChanged, match="attribute 'journal' was removed"):
         make(attributes=organism, layout="{organism}/{entry}")
     with pytest.raises(ValueError, match="RcsbAttribute"):
-        RcsbAttribute("entry.struct.titlex")
+        RcsbAttribute("title", "entry.struct.titlex")
     with pytest.raises(ValueError, match="unknown field"):
         make(attributes=both, layout="{organsim}/{entry}")
 
@@ -88,8 +88,7 @@ def test_attributes_read_the_attributes_their_parameters_name(setup):
     rcsb.add("1abc", "2026-01-10", description="spike")
     rcsb.entity_data["1abc_2"] = dict(polymer_type="Protein", sequence="CCC")
     rcsb.values[("rcsb_polymer_entity.pdbx_description", "1abc_2")] = ["fab"]
-    attributes = {"summary": Journals(), **DESCRIPTION,
-                  "journal": RcsbAttribute("rcsb_primary_citation.journal_abbrev"), "shout": Shout()}
+    attributes = [Journals(), *DESCRIPTION, RcsbAttribute("journal", "rcsb_primary_citation.journal_abbrev"), Shout()]
     db = make(attributes=attributes, layout="{journal}/{entry}")
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert ("entry", ["1abc"]) in rcsb.requests  # the entry attribute is fetched per entry
@@ -103,7 +102,8 @@ def test_attributes_read_the_attributes_their_parameters_name(setup):
     Shout.calls = 0
     Journals.seen = {}
     rcsb.values[("rcsb_entity_source_organism.ncbi_scientific_name", "1abc_1")] = ["virus"]
-    changed = {**attributes, "description": RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")}
+    changed = [RcsbAttribute("description", "rcsb_entity_source_organism.ncbi_scientific_name")
+               if a.name == "description" else a for a in attributes]
     with pytest.raises(SettingsChanged, match="attributes that read it are computed again"):
         make(attributes=changed, layout="{journal}/{entry}")
     db = make(attributes=changed, layout="{journal}/{entry}", accept_changes=True)
@@ -112,22 +112,24 @@ def test_attributes_read_the_attributes_their_parameters_name(setup):
     assert Shout.calls == 1 and db.entries()["shout"].to_list() == [["ORGANISM OF 1ABC", "VIRUS"]]
     assert Journals.seen["description"] == [["organism of 1abc", "virus"]]  # summary reads description
     assert ("entry", ["1abc"]) not in rcsb.requests[requests:]  # journal reads nothing that changed
-    reordered = {name: changed[name] for name in ("shout", "journal", "description", "summary")}
+    reordered = sorted(changed, key=lambda a: ("shout", "journal", "description", "summary").index(a.name))
     make(attributes=reordered, layout="{journal}/{entry}")  # the order given does not matter
 
     with pytest.raises(ValueError, match="'titel', which the database cannot give"):
         class Typo(Attribute):
+            name = "typo"
+
             def compute(self, titel):
                 return titel
-        make(attributes={**DESCRIPTION, "typo": Typo()}, layout="{entry}")
+        make(attributes=[*DESCRIPTION, Typo()], layout="{entry}")
 
     # The path decides the level: entry fields, also seen from an entity, are stored per entry.
     for path, level in [("struct.title", "entry"), ("entry.struct.title", "entry"), ("rcsb_id", "entity"),
                         ("rcsb_entity_source_organism.ncbi_scientific_name", "entity")]:
-        assert RcsbAttribute(path).level == level
-    assert RcsbAttribute("entry.struct.title").data_path == "struct.title"
+        assert RcsbAttribute("x", path).level == level
+    assert RcsbAttribute("title", "entry.struct.title").data_path == "struct.title"
     with pytest.raises(ValueError, match="rcsb_entity_source_organism.ncbi_scientific_name"):
-        RcsbAttribute("ncbi_scientific_name")  # not specific enough: the full paths are listed
+        RcsbAttribute("organism", "ncbi_scientific_name")  # not specific enough: the full paths are listed
 
 
 def test_computed_attribute_is_stored_rebuilt_or_must_be_passed_again(setup):
@@ -140,7 +142,7 @@ def test_computed_attribute_is_stored_rebuilt_or_must_be_passed_again(setup):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10", description="spike")
     Shout.calls = 0
-    db = make(attributes={**DESCRIPTION, "shout": Shout("!")}, layout="{shout}/{entry}")
+    db = make(attributes=[*DESCRIPTION, Shout("!")], layout="{shout}/{entry}")
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert (root / "SPIKE/1abc/1abc.cif").is_file()  # "!" is not kept in folder names
     assert db.entries()["shout"].to_list() == [["SPIKE!"]]
@@ -152,19 +154,23 @@ def test_computed_attribute_is_stored_rebuilt_or_must_be_passed_again(setup):
     assert isinstance(reopened.attributes["shout"], Shout) and reopened.attributes["shout"].suffix == "!"
     reopened.close()
     with pytest.raises(SettingsChanged, match="attribute 'shout' changed"):
-        make(attributes={**DESCRIPTION, "shout": Shout("?")}, layout="{shout}/{entry}")
+        make(attributes=[*DESCRIPTION, Shout("?")], layout="{shout}/{entry}")
 
     class Local(Shout):  # cannot be imported again
         pass
 
-    make(attributes={**DESCRIPTION, "shout": Local("!")}, layout="{shout}/{entry}", accept_changes=True)
+    make(attributes=[*DESCRIPTION, Local("!")], layout="{shout}/{entry}", accept_changes=True)
     with pytest.raises(ValueError, match="Pass it when opening"):
         reopen(root, rcsb)
-    reopened = Database.open(root / "db.sqlite", attributes={"shout": Local("!")}, rcsb=lambda: rcsb)
+    reopened = Database.open(root / "db.sqlite", attributes=[Local("!")], rcsb=lambda: rcsb)
     assert list(reopened.attributes) == ["description", "shout"]  # passed again, same place
     reopened.close()
-    with pytest.raises(TypeError, match="must be a tfvp.search.attributes.Attribute"):
-        make(attributes={"shout": object()}, layout="{shout}/{entry}")
+    with pytest.raises(TypeError, match="must be tfvp.search.attributes.Attribute objects"):
+        make(attributes=[object()], layout="{shout}/{entry}")
+    with pytest.raises(ValueError, match="Two attributes are named 'shout'"):
+        make(attributes=[Shout(), Shout("!")], layout="{shout}/{entry}")
+    with pytest.raises(TypeError, match="as a list"):
+        make(attributes={"shout": Shout()}, layout="{shout}/{entry}")
 
 
 def test_own_category_and_combined_folder_names(setup):
@@ -176,11 +182,11 @@ def test_own_category_and_combined_folder_names(setup):
     make, rcsb, _, root = setup
     rcsb.add("1abc", "2026-01-10", description="Fab heavy chain")
     rcsb.add("2def", "2026-01-10", description="Spike")
-    db = make(attributes={**DESCRIPTION, "kind": Antibody()}, layout="{query}_{kind}/{entry}")
+    db = make(attributes=[*DESCRIPTION, Antibody()], layout="{query}_{kind}/{entry}")
     db.update(start="beginning", end="2026-01-31", file_types=FILES)
     assert db.entries()["path"].to_list() == ["q_antibody/1abc", "q_other/2def"]
     with pytest.raises(TypeError, match="RcsbAttribute"):
-        make(attributes={"protein": "rcsb_polymer_entity.pdbx_description"})
+        make(attributes=["rcsb_polymer_entity.pdbx_description"])
 
 
 def test_defaults_name_folders_after_the_uniprot_protein(setup, fake_uniprot):
@@ -302,8 +308,8 @@ def test_attributes_run_on_their_own_and_in_dependency_order():
 
     rcsb = FakeRcsb()
     rcsb.add("1abc", "2026-01-10", description="Fab light chain")
-    attributes = {"kind": Antibody(), **DESCRIPTION}
-    assert order(attributes) == ["description", "kind"]
+    attributes = [Antibody(), *DESCRIPTION]
+    assert order({a.name: a for a in attributes}) == ["description", "kind"]
     found = compute_attributes(attributes, ["1ABC"], rcsb=rcsb)
     assert [(e["id"], e["entry_id"], e["description"], e["kind"]) for e in found["entities"]] == \
         [("1abc_1", "1abc", "Fab light chain", "antibody")]
@@ -340,6 +346,8 @@ def test_an_attribute_that_cannot_work_is_refused_when_added(setup):
     seen = []
 
     class NeedsFile(Attribute):
+        name = "refs"
+
         def compute(self, id):
             return id
 
@@ -348,5 +356,5 @@ def test_an_attribute_that_cannot_work_is_refused_when_added(setup):
             return "refs.fasta does not exist"
 
     with pytest.raises(ValueError, match="Attribute 'refs' cannot work: refs.fasta does not exist"):
-        make(attributes={"refs": NeedsFile()}, layout="{entry}")
+        make(attributes=[NeedsFile()], layout="{entry}")
     assert seen == [rcsb]

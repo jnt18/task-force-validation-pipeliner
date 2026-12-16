@@ -100,7 +100,7 @@ def test_sequence_step_finds_mutations_and_unmodelled_residues(setup, tmp_path, 
 
     match = fasta_match(tmp_path, monkeypatch, {REFERENCE: {"1abc_1"}})
     models = {"1abc": ([(MUTANT, {"A": range(3, 18), "B": range(1, 21)})], 0.0)}
-    db, root = database(setup, models, {"1abc": "Spike"}, layout="{query}/{entry}", protein=match)
+    db, root = database(setup, models, {"1abc": "Spike"}, layout="{query}/{entry}", attributes=[match])
     db.validate(steps=["sequence"], readme=False)
     result = db.store.validations("1abc")["sequence"]["result"]
     entity = result["entities"][0]

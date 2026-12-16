@@ -185,7 +185,7 @@ def compute_attribute(attribute, rows: Sequence[Mapping], *, rcsb=None, cache=No
     return result
 
 
-def compute_attributes(attributes: Mapping[str, object], entries: Iterable[str], *, rcsb=None,
+def compute_attributes(attributes: Sequence, entries: Iterable[str], *, rcsb=None,
                        cache=None) -> dict[str, list[dict]]:
     """Compute attributes for some entries straight from RCSB, without a database.
 
@@ -195,7 +195,7 @@ def compute_attributes(attributes: Mapping[str, object], entries: Iterable[str],
     only those a query matches.
 
     Args:
-        attributes: ``{name: attribute}``.
+        attributes: The attributes, each with its ``name``.
         entries: Entry IDs.
         rcsb: An ``RcsbClient``; default: a new one.
         cache: A cache; default: a new ``MemoryCache``.
@@ -212,6 +212,7 @@ def compute_attributes(attributes: Mapping[str, object], entries: Iterable[str],
 
         rcsb = RcsbClient()
     cache = cache if cache is not None else MemoryCache()
+    attributes = {attribute.name: attribute for attribute in attributes}
     ids = [i.lower() for i in entries]
     found, _ = rcsb.entries(ids)
     unknown = sorted(set(ids) - {row["id"] for row in found})
