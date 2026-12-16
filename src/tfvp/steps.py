@@ -92,8 +92,9 @@ def describe():
         A pandas DataFrame with the columns ``step``, ``kind`` (``data``,
         ``fit``, ``geometry``, ``comparisons``), ``software`` (``open
         source`` or the licensed package), ``applies_to``, ``checks``,
-        ``file_types`` (the files it reads, which ``update`` downloads for
-        it; for licensed steps, with the default commands) and
+        ``file_types`` (the files it reads, its ``<kind>_path`` parameters,
+        which ``update`` downloads for it; for licensed steps, with the
+        default commands) and
         ``counterpart`` (the licensed or open-source step doing the same
         check, if there is one).
     """
@@ -102,6 +103,7 @@ def describe():
     from tfvp.tools import PACKAGES
     from tfvp.validate.registry import LICENSED as LICENSED_CLASSES
     from tfvp.validate.registry import STEPS
+    from tfvp.validate.runner import file_kinds
 
     rows = []
     for name in ALL:
@@ -109,7 +111,7 @@ def describe():
         software = PACKAGES[LICENSED_CLASSES[name].package].label if name in LICENSED_CLASSES else "open source"
         cls = LICENSED_CLASSES.get(name) or STEPS[name]
         rows.append({"step": name, "kind": kind, "software": software, "applies_to": applies, "checks": checks,
-                     "file_types": list(cls.needed_file_types()), "counterpart": counterpart})
+                     "file_types": file_kinds(cls()), "counterpart": counterpart})
     return pd.DataFrame(rows)
 
 
