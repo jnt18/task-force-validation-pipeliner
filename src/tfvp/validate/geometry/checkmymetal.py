@@ -25,7 +25,8 @@ from pathlib import Path
 
 import requests
 
-from tfvp.validate.base import Entry, Metric, ValidationStep
+from tfvp.validate.base import Metric, NotApplicable, ValidationStep
+from tfvp.validate.geometry import model_file
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,11 @@ SITES_FILE = "json_data.json"
 class CheckMyMetalStep(ValidationStep):
     """Validate an entry's metal sites with the CheckMyMetal web server.
 
+    Parameters of ``run``: ``entry_id`` (the PDB ID the server looks up),
+    ``out_dir`` (``validation/checkmymetal``) and the model, ``pdb_path``
+    (preferred) or ``cif_path``, which is only checked for metal atoms: not
+    applicable without them.
+
     Options: ``submit`` (default True: run a job when the server holds no
     results), ``timeout`` (seconds for a job, default 600).
     """
@@ -44,17 +50,11 @@ class CheckMyMetalStep(ValidationStep):
     name = "checkmymetal"
     metrics = {"metal_sites": Metric("Metal sites analysed", extract=lambda r: len(r.get("sites") or []))}
 
-    def check_input(self, entry: Entry):
-        return None if metal_elements(entry.model_path) else "not_applicable: no metal atoms in the model"
-
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.validation_dir / "checkmymetal"
-
-    def target(self, entry: Entry) -> Path:
-        return self.output_dir(entry) / SITES_FILE
-
-    def execute(self, entry: Entry) -> list[Path]:
-        pdb_id = entry.pdb_id.lower()
+    def run(self, entry_id: str, out_dir: Path, cif_path: Path | None = None, pdb_path: Path | None = None) -> dict:
+        if not metal_elements(model_file(cif_path, pdb_path)):
+            raise NotApplicable("no metal atoms in the model")
+        pdb_id = entry_id.lower()
+        out_dir = Path(out_dir)
         with requests.Session() as session:
             if not _has_results(session, pdb_id):
                 if not self.options.get("submit", True):
@@ -63,16 +63,11 @@ class CheckMyMetalStep(ValidationStep):
                 submit_job(session, pdb_id, timeout=self.options.get("timeout", 600))
                 if not _has_results(session, pdb_id):
                     raise RuntimeError(f"CheckMyMetal job for {pdb_id} produced no results")
-            return download_results(session, pdb_id, self.output_dir(entry))
-
-    def format_result(self, result: list[Path]) -> str:
-        return f"done ({len(result)} files)"
-
-    def summarize(self, entry: Entry, result: list[Path]) -> dict:
-        sites = json.loads(self.target(entry).read_text()).get("sites", [])
+            saved = download_results(session, pdb_id, out_dir)
+        sites = json.loads((out_dir / SITES_FILE).read_text()).get("sites", [])
         return {
-            "directory": entry.rel(self.output_dir(entry)),
-            "files": [entry.rel(path) for path in result if path.suffix == ".png"],
+            "directory": out_dir,
+            "files": [path for path in saved if path.suffix == ".png"],
             "sites": sites,
         }
 

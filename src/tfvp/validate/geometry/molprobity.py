@@ -23,24 +23,25 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from tfvp.validate.base import Entry, chem_data_missing, Metric, ValidationStep, _all_atom_input
+from tfvp.validate.base import Metric, ValidationStep, chem_data_missing, require_all_atoms
+from tfvp.validate.geometry import model_file
 from tfvp.validate.geometry.clashscore import add_hydrogens, run_clashscore
 
 
 class MolprobityStep(ValidationStep):
-    """Run aggregate MolProbity validation and save its report."""
+    """Run aggregate MolProbity validation and save its report.
+
+    Parameters of ``run``: ``out_dir`` (``validation/molprobity``, where
+    ``molprobity.out`` goes), the model, ``pdb_path`` (preferred) or
+    ``cif_path``, optionally ``mtz_path`` (to recalculate R-work and R-free
+    against the data) and ``sf_cif_path`` (with an MTZ, the free set is taken
+    from it afresh), and ``cache``, where the cctbx result is kept under
+    ``"molprobity"`` for the charts. Not applicable to Cα- or P-only models.
+    """
 
     name = "molprobity"
-    file_types = ("cif", "pdb", "mtz")  # the mtz for R-work and R-free
+    folder = "molprobity"
     version = 2  # 2: free set from _refln.status; no protein numbers without protein
-
-    def check_input(self, entry: Entry):
-        return _all_atom_input(entry)
-
-    @classmethod
-
-    def missing_requirements(cls) -> str | None:
-        return chem_data_missing()
     metrics = {
         "molprobity_score": Metric("MolProbity score", better="lower"),
         "clashscore": Metric("Clashscore", better="lower"),
@@ -52,64 +53,65 @@ class MolprobityStep(ValidationStep):
         "r_free": Metric("R-free, recalculated against the data", better="lower"),
     }
 
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.molprobity_dir
+    @classmethod
+    def missing_requirements(cls) -> str | None:
+        return chem_data_missing()
 
-    def target(self, entry: Entry) -> Path:
-        return entry.molprobity_dir / "molprobity.out"
-
-    def execute(self, entry: Entry):
-        mtz = entry.files.get("mtz")
-        sf_cif = entry.path / f"{entry.pdb_id.lower()}-sf.cif"
-        if mtz and sf_cif.is_file():
+    def run(self, out_dir: Path, cif_path: Path | None = None, pdb_path: Path | None = None,
+            mtz_path: Path | None = None, sf_cif_path: Path | None = None, cache: dict | None = None) -> dict:
+        model_path = model_file(cif_path, pdb_path)
+        require_all_atoms(model_path)
+        mtz = mtz_path
+        converted = None
+        if mtz is not None and sf_cif_path is not None and Path(sf_cif_path).is_file():
             # Converted afresh, so the free set is the one wwPDB annotates even
-            # for MTZs made before tfvp.fetch took it from _refln.status.
-            from tfvp.fetch import sf_cif_to_mtz
+            # for MTZs made before tfvp took it from _refln.status.
+            from tfvp.download.filetypes import sf_cif_to_mtz
 
-            mtz = self.output_dir(entry) / "free_set.mtz"
+            mtz = converted = Path(out_dir) / "free_set.mtz"
             mtz.parent.mkdir(parents=True, exist_ok=True)
-            sf_cif_to_mtz(sf_cif, mtz)
+            sf_cif_to_mtz(sf_cif_path, mtz)
         try:
-            fmodel = build_fmodel(entry.model_path, mtz) if mtz else None
+            fmodel = build_fmodel(model_path, mtz) if mtz is not None else None
         finally:
-            if mtz and Path(mtz).name == "free_set.mtz":
-                Path(mtz).unlink(missing_ok=True)
-        result = run_molprobity(entry.model_path, fmodel=fmodel)
+            if converted is not None:
+                converted.unlink(missing_ok=True)
+        mp = run_molprobity(model_path, fmodel=fmodel)
         report = io.StringIO()
-        result.show(out=report, outliers_only=False, suppress_summary=False)
-        self.target(entry).write_text(report.getvalue() + "\n")
-        entry.results[self.name] = result
-        return result, fmodel
+        mp.show(out=report, outliers_only=False, suppress_summary=False)
+        target = Path(out_dir) / "molprobity.out"
+        target.write_text(report.getvalue() + "\n")
+        if cache is not None:
+            cache[self.name] = mp
+        return _summary(mp, fmodel, target)
 
-    def format_result(self, result) -> str:
-        return "done" if result[1] is not None else "done (model-only, no .mtz found)"
 
-    def summarize(self, entry: Entry, result) -> dict:
-        mp, fmodel = result
-        # cctbx reports 0 % favoured (and a score from it) when nothing was
-        # assessed: no protein (DNA/RNA only) or no side chains (CA-only).
-        has_rama = _assessed(mp, "ramalyze")
-        has_rota = _assessed(mp, "rotalyze")
-        summary = {
-            "report": entry.rel(self.target(entry)),
-            "molprobity_score": _number(mp.molprobity_score) if has_rama else None,
-            "clashscore": _number(mp.clashscore),
-            "rama_favored_percent": _number(mp.rama_favored) if has_rama else None,
-            "rama_outliers_percent": _number(mp.rama_outliers) if has_rama else None,
-            "rota_outliers_percent": _number(mp.rota_outliers) if has_rota else None,
-            "cbeta_outliers": _number(mp.cbeta_outliers) if has_rama else None,
-            "with_experimental_data": fmodel is not None,
-        }
-        # Only R values computed against the data; r_work()/r_free() would
-        # otherwise fall back to the values quoted in the model header.
-        stats = getattr(mp, "data_stats", None) if fmodel is not None else None
-        if stats is not None:
-            summary.update(r_work=_number(lambda: stats.r_work), r_free=_number(lambda: stats.r_free),
-                           d_min=_number(lambda: stats.d_min))
-            flags = fmodel.r_free_flags()
-            if flags is None or flags.data().count(True) == 0:  # without a free set cctbx reports R-work as R-free
-                summary["r_free"] = None
-        return summary
+def _summary(mp, fmodel, report: Path) -> dict:
+    """The step's result from a MolProbity result and the fmodel it was scored against (or ``None``)."""
+    # cctbx reports 0 % favoured (and a score from it) when nothing was
+    # assessed: no protein (DNA/RNA only) or no side chains (CA-only).
+    has_rama = _assessed(mp, "ramalyze")
+    has_rota = _assessed(mp, "rotalyze")
+    summary = {
+        "report": report,
+        "molprobity_score": _number(mp.molprobity_score) if has_rama else None,
+        "clashscore": _number(mp.clashscore),
+        "rama_favored_percent": _number(mp.rama_favored) if has_rama else None,
+        "rama_outliers_percent": _number(mp.rama_outliers) if has_rama else None,
+        "rota_outliers_percent": _number(mp.rota_outliers) if has_rota else None,
+        "cbeta_outliers": _number(mp.cbeta_outliers) if has_rama else None,
+        "with_experimental_data": fmodel is not None,
+    }
+    # Only R values computed against the data; r_work()/r_free() would
+    # otherwise fall back to the values quoted in the model header.
+    stats = getattr(mp, "data_stats", None) if fmodel is not None else None
+    if stats is not None:
+        summary.update(r_work=_number(lambda: stats.r_work), r_free=_number(lambda: stats.r_free),
+                       d_min=_number(lambda: stats.d_min))
+        flags = fmodel.r_free_flags()
+        if flags is None or flags.data().count(True) == 0:  # without a free set cctbx reports R-work as R-free
+            summary["r_free"] = None
+    return summary
 
 
 def _assessed(mp, name: str) -> bool:

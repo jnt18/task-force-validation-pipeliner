@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tfvp.validate.base import Entry, Metric, ValidationStep
+from tfvp.validate.base import Metric, ValidationStep
 
 REPORT_NAME = "sequence_alignment.txt"
 NOT_ASSIGNED = ("not_assigned", "")
@@ -44,8 +44,11 @@ class SequenceStep(ValidationStep):
     is kept. Alignments are global with free end gaps (BLOSUM62), so
     constructs covering part of a protein align with that part.
 
-    Needs the mmCIF model; runs on any entry. Outside ``tfvp.Database.update``
-    (no ``entry.context``) only the deposited and modelled residues are compared.
+    Needs the mmCIF model; runs on any entry. A comparison step: it takes
+    ``db``, so the database runs it after the other steps, in the main
+    process; from ``db`` it reads the entities a query matched and their
+    reference sequences. Called without ``db`` (``db=None``), only the
+    deposited and modelled residues are compared.
 
     Options:
         reference: Attribute whose values name the reference sequences
@@ -55,7 +58,6 @@ class SequenceStep(ValidationStep):
     """
 
     name = "sequence"
-    file_types = ("cif",)
     version = 3  # 2: glycosylated asparagines; 3: tags at construct ends are not mutations
     metrics = {
         "identity": Metric("Lowest sequence identity of an entity to its reference", better="higher", unit="%"),
@@ -63,16 +65,22 @@ class SequenceStep(ValidationStep):
         "unmodelled": Metric("Deposited polymer residues without coordinates", better="lower", unit="%"),
     }
 
-    def check_input(self, entry: Entry) -> str | None:
-        return None if entry.files.get("cif") else "no_input: needs the mmCIF model"
+    def run(self, entry_id: str, cif_path: Path, entry_dir: Path, db=None) -> dict:
+        """Align the entry's polymer entities and write ``validation/sequence_alignment.txt``.
 
-    def target(self, entry: Entry) -> Path:
-        return entry.validation_dir / REPORT_NAME
+        Args:
+            entry_id: The entry.
+            cif_path: Its mmCIF model.
+            entry_dir: Its folder.
+            db: The database (``tfvp.database.context.StepContext``), for
+                reference sequences; ``None`` for none.
 
-    def execute(self, entry: Entry) -> list[dict]:
+        Returns:
+            ``{"report", "entities", "identity", "mutations", "unmodelled"}``.
+        """
         import gemmi
 
-        structure = gemmi.read_structure(str(entry.files["cif"]))
+        structure = gemmi.read_structure(str(cif_path))
         if not structure.entities:
             structure.setup_entities()
         chains: dict[str, list[tuple[str, set[int]]]] = {}
@@ -83,7 +91,7 @@ class SequenceStep(ValidationStep):
                 chains.setdefault(polymer[0].entity_id, []).append((chain.name, modelled))
         entities = [e for e in structure.entities
                     if e.entity_type == gemmi.EntityType.Polymer and e.full_sequence]
-        references = self._references(entry, [e.name for e in entities])
+        references = self._references(db, entry_id.lower(), [e.name for e in entities])
         glycans = glycosylated(structure)
         results = []
         for entity in entities:
@@ -92,7 +100,7 @@ class SequenceStep(ValidationStep):
                       "length": len(deposited), "unmodelled": {}}
             for name, modelled in chains.get(entity.name, []):
                 result["unmodelled"][name] = sorted(set(range(1, len(deposited) + 1)) - modelled)
-            candidates = references.get(f"{entry.pdb_id.lower()}_{entity.name}", [])
+            candidates = references.get(f"{entry_id.lower()}_{entity.name}", [])
             if candidates and entity.polymer_type in (gemmi.PolymerType.PeptideL, gemmi.PolymerType.PeptideD):
                 result.update(align_reference(deposited, candidates))
             positions = sorted(glycans.get(entity.name, set()))
@@ -102,37 +110,51 @@ class SequenceStep(ValidationStep):
                     result["glycans"] = sorted({result["mapping"][p] for p in positions if p in result["mapping"]})
             result["deposited"] = deposited
             results.append(result)
-        entry.validation_dir.mkdir(parents=True, exist_ok=True)
-        report = self.target(entry)
+        report = Path(entry_dir) / "validation" / REPORT_NAME
+        report.parent.mkdir(parents=True, exist_ok=True)
         temporary = report.with_suffix(".tmp")
-        temporary.write_text(render_report(entry.pdb_id, results), encoding="utf-8")
+        temporary.write_text(render_report(entry_id, results), encoding="utf-8")
         temporary.replace(report)
-        return results
+        return summarize(results, report)
 
-    def _references(self, entry: Entry, entity_names: list[str]) -> dict[str, list[dict]]:
+    def _references(self, db, entry_id: str, entity_names: list[str]) -> dict[str, list[dict]]:
         attribute = self.options.get("reference", "protein")
-        if entry.context is None or not attribute:
+        if db is None or not attribute:
             return {}
-        known = entry.context.entities(entry.pdb_id.lower())
-        values = {f"{entry.pdb_id.lower()}_{name}": known[f"{entry.pdb_id.lower()}_{name}"].get(attribute)
-                  for name in entity_names if f"{entry.pdb_id.lower()}_{name}" in known}
-        return entry.context.references(values, attribute)
+        known = db.entities(entry_id)
+        values = {f"{entry_id}_{name}": known[f"{entry_id}_{name}"].get(attribute)
+                  for name in entity_names if f"{entry_id}_{name}" in known}
+        return db.references(values, attribute)
 
-    def summarize(self, entry: Entry, result: list[dict]) -> dict:
-        entities = [{key: value for key, value in e.items() if key not in ("deposited", "alignment", "mapping")}
-                    for e in result]
-        for e in entities:
-            e["unmodelled"] = {chain: ranges(missing) for chain, missing in e["unmodelled"].items()}
-        residues = sum(e["length"] * len(e["unmodelled"]) for e in entities)
-        unmodelled = sum(len(missing) for e in result for missing in e["unmodelled"].values())
-        return {
-            "report": entry.rel(self.target(entry)),
-            "entities": entities,
-            "identity": _first(entities, "identity", min),
-            "mutations": sum(len(e.get("mutations", [])) for e in entities) if any(
-                "mutations" in e for e in entities) else None,
-            "unmodelled": round(100 * unmodelled / residues, 2) if residues else None,
-        }
+
+def summarize(results: list[dict], report: Path) -> dict:
+    """The step's result from its per-entity alignments.
+
+    Args:
+        results: Per polymer entity, as ``SequenceStep.run`` computes them
+            (with ``deposited``, ``alignment`` and ``mapping``, left out here).
+        report: The alignment report written.
+
+    Returns:
+        ``{"report", "entities", "identity", "mutations", "unmodelled"}``:
+        unmodelled residues per chain as ranges, the lowest identity, the
+        number of mutations (``None`` without reference alignments) and the
+        % of deposited residues without coordinates.
+    """
+    entities = [{key: value for key, value in e.items() if key not in ("deposited", "alignment", "mapping")}
+                for e in results]
+    for e in entities:
+        e["unmodelled"] = {chain: ranges(missing) for chain, missing in e["unmodelled"].items()}
+    residues = sum(e["length"] * len(e["unmodelled"]) for e in entities)
+    unmodelled = sum(len(missing) for e in results for missing in e["unmodelled"].values())
+    return {
+        "report": report,
+        "entities": entities,
+        "identity": _first(entities, "identity", min),
+        "mutations": sum(len(e.get("mutations", [])) for e in entities) if any(
+            "mutations" in e for e in entities) else None,
+        "unmodelled": round(100 * unmodelled / residues, 2) if residues else None,
+    }
 
 
 def glycosylated(structure) -> dict[str, set[int]]:
@@ -306,7 +328,7 @@ def render_report(pdb_id: str, entities: list[dict]) -> str:
 
     Args:
         pdb_id: The entry.
-        entities: ``SequenceStep.execute`` results.
+        entities: Per polymer entity, as ``SequenceStep.run`` computes them.
 
     Returns:
         The report.

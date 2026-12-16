@@ -35,15 +35,14 @@ class Readme:
         Returns:
             The README path, or None if the entry has no folder.
         """
-        from tfvp.validate.base import Entry, find_structure_files
-        from tfvp.validate.readme import README_NAME, render_readme
+        from tfvp.validate.base import load_summary
+        from tfvp.validate.readme import README_NAME, ReadmeEntry, render_readme
 
         if not entry["path"] or not (db.data_root / entry["path"]).is_dir():
             return None
         directory = db.data_root / entry["path"]
-        target = Entry(pdb_id=entry["id"], path=directory, exp_method=entry["method"],
-                       files=find_structure_files(directory))
-        text = render_readme(target, target.load_summary(), self.step_classes, self.links,
+        target = ReadmeEntry(entry["id"], directory, entry["method"])
+        text = render_readme(target, load_summary(directory), self.step_classes, self.links,
                              overview=overview(entry))
         readme = directory / README_NAME
         temporary = readme.with_suffix(".md.tmp")

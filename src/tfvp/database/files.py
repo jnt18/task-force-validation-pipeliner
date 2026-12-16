@@ -8,12 +8,29 @@ import threading
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 
-from tfvp.fetch import FileSpec, fetch_group, plan_files
+from tfvp.download.runner import download_entry, plan_entry
 from tfvp.rcsb import same_model
 
 
 class FilesMixin:
     """The download stage (``download``, and ``update``)."""
+
+    def _entry_file_types(self, file_types: Sequence[str]) -> dict:
+        """``{name: FileType}`` for the names given.
+
+        Raises:
+            ValueError: For a file type the database does not have.
+        """
+        unknown = [kind for kind in file_types if kind not in self.file_types]
+        if unknown:
+            raise ValueError(f"Unknown file type(s) {unknown}; this database has {list(self.file_types)} "
+                             f"(add your own with tfvp.Database(..., file_types={{name: UrlFile(...)}}))")
+        return {kind: self.file_types[kind] for kind in file_types}
+
+    @staticmethod
+    def _row(entry: dict) -> dict:
+        """The row file types plan from: the entry's columns and its attribute values."""
+        return {**(entry.get("values") or {}), **entry}
 
     def _adopt_files(self, entry: dict, file_types: Sequence[str]) -> int:
         """Record complete files on disk that the database does not know (e.g. after an interrupted run).
@@ -35,28 +52,28 @@ class FilesMixin:
         revised = entry["revision_date"] or entry["release_date"] or "1970-01-01"
         since = (datetime.fromisoformat(revised).replace(tzinfo=timezone.utc) + timedelta(days=1)).timestamp()
         records = self.store.files(entry["id"])
-        groups: dict[str, list[FileSpec]] = {}
-        for spec in plan_files(entry, list(file_types)):
-            groups.setdefault(spec.group, []).append(spec)
         adopted = 0
-        for specs in groups.values():
+        for specs in plan_entry(self._entry_file_types(file_types), self._row(entry)):
             if any(s.name in records for s in specs):
                 continue
             paths = [directory / s.name for s in specs]
             if all(p.is_file() and p.stat().st_mtime >= since for p in paths):
                 for spec, path in zip(specs, paths):
-                    self.store.set_file(entry["id"], spec.name, spec.kind, status="ok", revision=entry["version"],
+                    self.store.set_file(entry["id"], spec.name, spec.file_type, status="ok", revision=entry["version"],
                                         url=spec.url, size=path.stat().st_size)
                 adopted += 1
         return adopted
 
-    def _pending_groups(self, entry: dict, file_types: Sequence[str], refetch_deleted: bool) -> list[list[FileSpec]]:
+    def _pending_files(self, entry: dict, file_types: Sequence[str], refetch_deleted: bool) -> set[str]:
+        """The names of the files ``download_entry`` should fetch for an entry (by groups: see ``plan_entry``).
+
+        A file is needed if it has no record for the entry's current
+        revision, failed, was recorded but is gone, or was deleted
+        (``keep_files=False``) and ``refetch_deleted``.
+        """
         self._adopt_files(entry, file_types)
         records = self.store.files(entry["id"])
         directory = self.data_root / entry["path"]
-        groups: dict[str, list[FileSpec]] = {}
-        for spec in plan_files(entry, list(file_types)):
-            groups.setdefault(spec.group, []).append(spec)
 
         def needed(spec):
             record = records.get(spec.name)
@@ -66,7 +83,8 @@ class FilesMixin:
                 return not (directory / spec.name).is_file()
             return record["status"] == "deleted" and refetch_deleted
 
-        return [specs for specs in groups.values() if any(needed(s) for s in specs)]
+        groups = plan_entry(self._entry_file_types(file_types), self._row(entry), needed)
+        return {spec.name for group in groups for spec in group}
 
     def _files_ready(self, entry: dict) -> bool:
         """Whether the entry's downloads for its current revision finished (none failed or deleted)."""
@@ -79,11 +97,11 @@ class FilesMixin:
     def _record_fetch(self, entry: dict, results: list[dict], transient: bool) -> None:
         for result in results:
             spec = result["spec"]
-            self.store.set_file(entry["id"], spec.name, spec.kind, status=result["status"],
+            self.store.set_file(entry["id"], spec.name, spec.file_type, status=result["status"],
                                 revision=entry["version"], url=spec.url, size=result["size"],
                                 transient=transient, error=result["error"])
 
-    def _download_stream(self, work: list[tuple[dict, list]], connections: int,
+    def _download_stream(self, work: list[tuple[dict, Sequence[str], set[str]]], connections: int,
                          ahead: int) -> Iterator[tuple[dict, list[dict]]]:
         """Download in a background thread and yield ``(entry, results)`` to the caller's thread.
 
@@ -92,14 +110,14 @@ class FilesMixin:
         does). The database is only touched by the caller.
 
         Args:
-            work: ``(entry, file groups)`` pairs.
+            work: ``(entry, file types, names of the files to fetch)`` (see ``_pending_files``).
             connections: Concurrent downloads.
             ahead: 0 to download all entries concurrently and yield them as they
                 finish; ``n > 0`` to download one entry at a time, in order,
                 at most ``n`` entries ahead of the caller.
 
         Yields:
-            ``(entry, results)`` with ``fetch_group`` results.
+            ``(entry, results)`` with ``download_entry`` results.
         """
         if not work:
             return
@@ -116,18 +134,19 @@ class FilesMixin:
 
         async def download():
             async with self._downloader(connections=connections) as downloader:
-                async def one(entry, groups):
-                    directory = self.data_root / entry["path"]
-                    found = await asyncio.gather(*(fetch_group(downloader, directory, g) for g in groups))
-                    return entry, [result for group in found for result in group]
+                async def one(entry, file_types, names):
+                    results = await download_entry(self._entry_file_types(file_types), self._row(entry),
+                                                   self.data_root / entry["path"], downloader,
+                                                   needed=lambda spec: spec.name in names)
+                    return entry, results
 
                 if ahead:
-                    for entry, groups in work:
+                    for item in work:
                         if stop.is_set():
                             return
-                        put(await one(entry, groups))
+                        put(await one(*item))
                 else:
-                    for finished in asyncio.as_completed([one(entry, groups) for entry, groups in work]):
+                    for finished in asyncio.as_completed([one(*item) for item in work]):
                         if stop.is_set():
                             return
                         put(await finished)

@@ -49,8 +49,8 @@ copy of one entry it applies to, and reports what came out. Nothing is
 stored and no result changes:
 
 ```python
-import polars as pl
-pl.Config.set_fmt_str_lengths(200)
+import pandas as pd
+pd.set_option("display.max_colwidth", 200)
 report = db.check_tools()                       # or check_tools(["phenix_molprobity", "auspex"])
 print(report)
 report["ok"].all()                              # everything checked passed
@@ -63,7 +63,7 @@ auspex             open source         requirements  false  Docker image auspex:
 auspex             open source         run           null   not run (requirements missing)
 xtriage            open source         requirements  true   installed
 xtriage            open source         run           true   5rvt: completeness=88.3, d_min=1.26, ...
-phenix_molprobity  Phenix 1.21.2-5419  requirements  true   phenix.molprobity {model}
+phenix_molprobity  Phenix 1.21.2-5419  requirements  true   phenix.molprobity {cif_path}
 phenix_molprobity  Phenix 1.21.2-5419  run           false  5rvt: error: phenix.molprobity exited with code 1: ...
 ```
 

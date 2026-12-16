@@ -37,7 +37,7 @@ extensions = [
 # has no Linux wheels, so Read the Docs would have to compile it). Sphinx reads tfvp from src/ and
 # these imports are replaced by stand-ins while the modules are documented.
 autodoc_mock_imports = ["Bio", "PIL", "aiohttp", "gemmi", "iotbx", "libtbx", "matplotlib", "mmtbx", "mrcfile",
-                        "numpy", "polars", "pytest", "pyvista", "rcsbapi", "requests", "scipy", "tqdm", "zstandard"]
+                        "numpy", "pandas", "pytest", "pyvista", "rcsbapi", "requests", "scipy", "tqdm", "zstandard"]
 
 autodoc_typehints = "description"
 autodoc_typehints_format = "short"

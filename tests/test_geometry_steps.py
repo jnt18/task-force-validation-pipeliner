@@ -42,15 +42,47 @@ def test_all_atom_steps_skip_ca_only_models(tmp_path):
     Protects against crashes (no hydrogens can be added) and meaningless
     clashscores on models with one atom per residue. Example: a five-residue
     CA-only model is "not applicable" for clashscore and fine for CaBLAM."""
-    from tfvp.validate.base import Entry
+    import pytest
+
+    pytest.importorskip("mmtbx")
     from tfvp.validate.geometry.cablam import CablamStep
     from tfvp.validate.geometry.clashscore import ClashscoreStep
+    from tfvp.validate.runner import EntryData, validate_step
 
     lines = [f"ATOM  {i:5d}  CA  ALA A{i:4d}    {i * 3.8:8.3f}   0.000   0.000  1.00 10.00           C" for i in range(1, 6)]
-    (tmp_path / "ca.pdb").write_text("\n".join(lines) + "\nEND\n")
-    entry = Entry("9cao", tmp_path, exp_method="X-RAY DIFFRACTION", files={"pdb": tmp_path / "ca.pdb"})
-    assert ClashscoreStep().check_input(entry).startswith("not_applicable")
-    assert CablamStep().check_input(entry) is None  # CaBLAM is made for such models
+    (tmp_path / "9cao.pdb").write_text("\n".join(lines) + "\nEND\n")
+    data = EntryData("9cao", tmp_path, "X-RAY DIFFRACTION", files={"pdb": [tmp_path / "9cao.pdb"]})
+    status, _ = validate_step(ClashscoreStep(), data)
+    assert status.startswith("not_applicable")
+    status, result = validate_step(CablamStep(), data)  # CaBLAM is made for such models
+    assert status == "done" and result["report"] == "validation/molprobity/cablam.out"
+
+
+def test_geometry_steps_need_a_model(tmp_path):
+    """Without a PDB or mmCIF model the geometry steps report missing input.
+
+    Protects against an error status (or a crash) for entries whose model is
+    not there yet. Example: clashscore on an empty folder is
+    ``no_input: needs cif_path or pdb_path``."""
+    from tfvp.validate.geometry.clashscore import ClashscoreStep
+    from tfvp.validate.runner import EntryData, validate_step
+
+    status, result = validate_step(ClashscoreStep(), EntryData("1abc", tmp_path))
+    assert (status, result) == ("no_input: needs cif_path or pdb_path", None)
+
+
+def test_charts_run_after_molprobity_and_cablam():
+    """The charts step runs after molprobity and cablam, so it reuses their cctbx results.
+
+    Protects against MolProbity being computed twice per entry. Example: in
+    the run order, charts comes after both."""
+    from tfvp.validate.geometry.cablam import CablamStep
+    from tfvp.validate.geometry.charts import ChartsStep
+    from tfvp.validate.geometry.molprobity import MolprobityStep
+    from tfvp.validate.runner import levels
+
+    steps = {"charts": ChartsStep(), "molprobity": MolprobityStep(), "cablam": CablamStep()}
+    assert levels(steps) == [["molprobity", "cablam"], ["charts"]]
 
 
 def test_metal_elements(tmp_path):

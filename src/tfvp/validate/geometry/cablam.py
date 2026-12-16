@@ -11,43 +11,38 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from tfvp.validate.base import Entry, chem_data_missing, Metric, ValidationStep
+from tfvp.validate.base import Metric, ValidationStep, chem_data_missing
+from tfvp.validate.geometry import model_file
 
 
 class CablamStep(ValidationStep):
-    """Run CaBLAM for one model and save the ``phenix.cablam`` text report."""
+    """Run CaBLAM for one model and save the ``phenix.cablam`` text report.
+
+    Parameters of ``run``: ``out_dir`` (``validation/molprobity``, where
+    ``cablam.out`` goes), the model, ``pdb_path`` (preferred) or
+    ``cif_path``, and ``cache``, where the cctbx result is kept under
+    ``"cablam"`` for the charts. Runs on Cα-only models too.
+    """
 
     name = "cablam"
-
-    @classmethod
-    def missing_requirements(cls) -> str | None:
-        return chem_data_missing()
+    folder = "molprobity"
     metrics = {
         "outliers_percent": Metric("CaBLAM outliers", better="lower", unit="%"),
         "disfavored_percent": Metric("CaBLAM disfavoured", better="lower", unit="%"),
         "ca_geom_outliers_percent": Metric("CA geometry outliers", better="lower", unit="%"),
     }
 
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.molprobity_dir
+    @classmethod
+    def missing_requirements(cls) -> str | None:
+        return chem_data_missing()
 
-    def target(self, entry: Entry) -> Path:
-        return entry.molprobity_dir / "cablam.out"
-
-    def execute(self, entry: Entry):
-        from iotbx.pdb import input as read_model
-        from mmtbx.validation.cablam import cablamalyze
-
-        hierarchy = read_model(file_name=str(entry.model_path)).construct_hierarchy()
-        hierarchy.atoms().reset_i_seq()
-        report = io.StringIO()
-        result = cablamalyze(pdb_hierarchy=hierarchy, out=report, outliers_only=False, quiet=True)
-        result.as_text(outliers_only=False)  # writes the table and SUMMARY to `report`
-        self.target(entry).write_text(report.getvalue())
-        entry.results[self.name] = result
-        return result
-
-    def summarize(self, entry: Entry, result) -> dict:
+    def run(self, out_dir: Path, cif_path: Path | None = None, pdb_path: Path | None = None,
+            cache: dict | None = None) -> dict:
+        result, report = run_cablam(model_file(cif_path, pdb_path))
+        target = Path(out_dir) / "cablam.out"
+        target.write_text(report)
+        if cache is not None:
+            cache[self.name] = result
         stats = result.summary_stats
         residues = stats["residue_count"]
 
@@ -55,9 +50,30 @@ class CablamStep(ValidationStep):
             return 100.0 * stats[key] / residues if residues else 0.0
 
         return {
-            "report": entry.rel(self.target(entry)),
+            "report": target,
             "residue_count": int(residues),
             "outliers_percent": percent("cablam_outliers"),
             "disfavored_percent": percent("cablam_disfavored"),
             "ca_geom_outliers_percent": percent("ca_geom_outliers"),
         }
+
+
+def run_cablam(model_path) -> tuple:
+    """Run cctbx's CaBLAM on a model.
+
+    Args:
+        model_path: PDB or mmCIF model.
+
+    Returns:
+        ``(result, report)``: the ``mmtbx.validation.cablam`` result and its
+        ``phenix.cablam`` text (every residue, then the SUMMARY lines).
+    """
+    from iotbx.pdb import input as read_model
+    from mmtbx.validation.cablam import cablamalyze
+
+    hierarchy = read_model(file_name=str(model_path)).construct_hierarchy()
+    hierarchy.atoms().reset_i_seq()
+    report = io.StringIO()
+    result = cablamalyze(pdb_hierarchy=hierarchy, out=report, outliers_only=False, quiet=True)
+    result.as_text(outliers_only=False)  # writes the table and SUMMARY to `report`
+    return result, report.getvalue()

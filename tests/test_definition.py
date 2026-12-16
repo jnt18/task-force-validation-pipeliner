@@ -137,7 +137,7 @@ def test_open_adds_what_is_passed_to_the_stored_definition(setup):
                           attributes={"journal": RcsbAttribute("rcsb_primary_citation.journal_abbrev")},
                           rcsb=lambda: rcsb)
     assert list(opened.queries) == ["q", "r"] and list(opened.attributes) == ["description", "journal"]
-    assert opened.sql("SELECT * FROM entry").columns[-1] == "journal"  # a new column
+    assert list(opened.sql("SELECT * FROM entry").columns)[-1] == "journal"  # a new column
     opened.close()
     reopened = reopen(root, rcsb)
     assert list(reopened.queries) == ["q", "r"] and list(reopened.attributes) == ["description", "journal"]

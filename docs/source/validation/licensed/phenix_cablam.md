@@ -5,11 +5,11 @@
 ## What it runs
 
 ```text
-phenix.cablam {model} > cablam.out
+phenix.cablam {cif_path} > cablam.out
 ```
 
 These are the original pipeline's commands, from `utils/validate_pipline/run_cablam.sh`, which ran `phenix.cablam <id>.pdb > cablam.out`. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads the three `SUMMARY:` lines (disfavoured, outlier and Cα geometry outlier percentages).
 
 **Metrics:** `phenix_cablam.outliers_percent`, `phenix_cablam.disfavored_percent`, `phenix_cablam.ca_geom_outliers_percent`.
@@ -46,7 +46,7 @@ Give the step its own command (or a list of commands) in the tool:
 
 ```python
 tools = {"phenix": tfvp.Tool("/Applications/phenix-1.21.2-5419", commands={
-    "phenix_cablam": "phenix.cablam {model} output=text > cablam.out",
+    "phenix_cablam": "phenix.cablam {cif_path} output=text > cablam.out",
 })}
 ```
 

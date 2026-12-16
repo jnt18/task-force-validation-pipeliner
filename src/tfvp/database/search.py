@@ -148,6 +148,31 @@ class SearchMixin:
     def _entries(self, ids: Sequence[str] | str = "all", include_superseded: bool = False) -> list[dict]:
         return self.store.entries(_entry_ids(ids), include_superseded=include_superseded, attributes=self._shapes())
 
+    def _chosen_entries(self, ids: Sequence[str] | str) -> list[dict]:
+        """The entries a method should work on (``entries=`` of download, validate, update, write_readmes).
+
+        Raises:
+            ValueError: If an ID is not in the database, or superseded.
+        """
+        rows = self._entries(ids)
+        wanted = _entry_ids(ids)
+        if wanted is not None:
+            found = {row["id"] for row in rows}
+            missing = [i for i in dict.fromkeys(wanted) if i not in found]
+            if missing:
+                stored = {row["id"]: row["superseded_by"] for row in self._entries(missing, include_superseded=True)}
+                superseded = [f"{i} (superseded by {stored[i]})" for i in missing if i in stored]
+                unknown = [i for i in missing if i not in stored]
+                parts = []
+                if unknown:
+                    parts.append(f"not in the database: {', '.join(unknown)}. Add entries with a query and "
+                                 "db.search(), or download an entry's files without a database with a file type's "
+                                 "download(), e.g. tfvp.download.filetypes.Model('cif').download('5rvt', 'structures/5rvt')")
+                if superseded:
+                    parts.append(f"superseded: {', '.join(superseded)}")
+                raise ValueError("Entries " + "; ".join(parts))
+        return rows
+
 
     def coverage(self) -> dict[str, list[tuple[str | None, str]]]:
         """Date ranges each query has been searched for.

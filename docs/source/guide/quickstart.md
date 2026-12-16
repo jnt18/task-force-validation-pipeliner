@@ -61,12 +61,9 @@ db.metrics(["clashscore.clashscore", "cablam.outliers_percent", "deposited.resol
 ```
 
 ```text
-┌──────┬───────────────────────┬─────────────────────────┬──────────────────────┐
-│ id   ┆ clashscore.clashscore ┆ cablam.outliers_percent ┆ deposited.resolution │
-╞══════╪═══════════════════════╪═════════════════════════╪══════════════════════╡
-│ 5rvt ┆ 1.888931              ┆ 0.609756                ┆ 1.26                 │
-│ 5rvu ┆ 2.808989              ┆ 0.609756                ┆ 1.2                  │
-└──────┴───────────────────────┴─────────────────────────┴──────────────────────┘
+     id  clashscore.clashscore  cablam.outliers_percent  deposited.resolution
+0  5rvt               1.888931                 0.609756                  1.26
+1  5rvu               2.808989                 0.609756                  1.20
 ```
 
 This takes about half a minute: 5rvt and 5rvu are small crystal structures
@@ -274,38 +271,36 @@ attributes. Entity-level attributes are listed there as the list of the
 entry's entities' values:
 
 ```python
-db.entries(found).select("id", "title", "method", "version", "gene", "chains", "path")
+db.entries(found)[["id", "title", "method", "version", "gene", "chains", "path"]]
 ```
 
 ```text
-┌──────┬─────────────────────────────────┬─────────────────────┬─────────┬────────┬─────────────────┬──────────────────────────────────────┐
-│ id   ┆ title                           ┆ method              ┆ version ┆ gene   ┆ chains          ┆ path                                 │
-╞══════╪═════════════════════════════════╪═════════════════════╪═════════╪════════╪═════════════════╪══════════════════════════════════════╡
-│ 32qc ┆ Structure of 3' cRNA bound avi… ┆ ELECTRON MICROSCOPY ┆ 1.0     ┆ ["NS"] ┆ ["D"]           ┆ pdb/Nuclear_export_protein/H1N1/32qc │
-│ 9umy ┆ Cryo-EM structure of hemagglut… ┆ ELECTRON MICROSCOPY ┆ 1.0     ┆ ["HA"] ┆ ["A", "B", "C"] ┆ pdb/Hemagglutinin/H1N1/9umy          │
-│ 9un0 ┆ Cryo-EM structure of hemagglut… ┆ ELECTRON MICROSCOPY ┆ 1.0     ┆ ["HA"] ┆ ["A", "B", "C"] ┆ pdb/Hemagglutinin/H1N1/9un0          │
-│ 9z45 ┆ Crystal structure of H3N2 in c… ┆ X-RAY DIFFRACTION   ┆ 1.0     ┆ ["NA"] ┆ ["A"]           ┆ pdb/Neuraminidase/H3N2/9z45          │
-│ …    ┆ …                               ┆ …                   ┆ …       ┆ …      ┆ …               ┆ …                                    │
-└──────┴─────────────────────────────────┴─────────────────────┴─────────┴────────┴─────────────────┴──────────────────────────────────────┘
+     id                                    title               method version  gene     chains                                  path
+0  32qc  Structure of 3' cRNA bound avian H5N...  ELECTRON MICROSCOPY     1.0  [NS]        [D]  pdb/Nuclear_export_protein/H1N1/32qc
+1  9umy  Cryo-EM structure of hemagglutinin f...  ELECTRON MICROSCOPY     1.0  [HA]  [A, B, C]           pdb/Hemagglutinin/H1N1/9umy
+2  9un0  Cryo-EM structure of hemagglutinin f...  ELECTRON MICROSCOPY     1.0  [HA]  [A, B, C]           pdb/Hemagglutinin/H1N1/9un0
+3  9z45  Crystal structure of H3N2 in complex...    X-RAY DIFFRACTION     1.0  [NA]        [A]           pdb/Neuraminidase/H3N2/9z45
+4  9z46  Crystal structure of H3N2 in complex...    X-RAY DIFFRACTION     1.0  [NA]        [A]           pdb/Neuraminidase/H3N2/9z46
+5  9z47  Crystal structure of H3N2 in complex...    X-RAY DIFFRACTION     1.0  [NA]        [A]           pdb/Neuraminidase/H3N2/9z47
+6  9z48  Crystal structure of H3N2 in complex...    X-RAY DIFFRACTION     1.0  [NA]        [A]           pdb/Neuraminidase/H3N2/9z48
 ```
 
 `db.entities(found)` has one row per entity, with the queries that matched
 it and its attributes:
 
 ```python
-db.entities(found).select("id", "entry_id", "queries", "protein", "gene", "chains")
+db.entities(found)[["id", "entry_id", "queries", "protein", "gene", "chains"]]
 ```
 
 ```text
-┌────────┬──────────┬──────────┬────────────────────────┬────────┬─────────────────┐
-│ id     ┆ entry_id ┆ queries  ┆ protein                ┆ gene   ┆ chains          │
-╞════════╪══════════╪══════════╪════════════════════════╪════════╪═════════════════╡
-│ 32qc_2 ┆ 32qc     ┆ ["H1N1"] ┆ Nuclear_export_protein ┆ ["NS"] ┆ ["D"]           │
-│ 9umy_1 ┆ 9umy     ┆ ["H1N1"] ┆ Hemagglutinin          ┆ ["HA"] ┆ ["A", "B", "C"] │
-│ 9un0_1 ┆ 9un0     ┆ ["H1N1"] ┆ Hemagglutinin          ┆ ["HA"] ┆ ["A", "B", "C"] │
-│ 9z45_1 ┆ 9z45     ┆ ["H3N2"] ┆ Neuraminidase          ┆ ["NA"] ┆ ["A"]           │
-│ …      ┆ …        ┆ …        ┆ …                      ┆ …      ┆ …               │
-└────────┴──────────┴──────────┴────────────────────────┴────────┴─────────────────┘
+       id entry_id queries                 protein  gene     chains
+0  32qc_2     32qc  [H1N1]  Nuclear_export_protein  [NS]        [D]
+1  9umy_1     9umy  [H1N1]           Hemagglutinin  [HA]  [A, B, C]
+2  9un0_1     9un0  [H1N1]           Hemagglutinin  [HA]  [A, B, C]
+3  9z45_1     9z45  [H3N2]           Neuraminidase  [NA]        [A]
+4  9z46_1     9z46  [H3N2]           Neuraminidase  [NA]        [A]
+5  9z47_1     9z47  [H3N2]           Neuraminidase  [NA]        [A]
+6  9z48_1     9z48  [H3N2]           Neuraminidase  [NA]        [A]
 ```
 
 Entry-level attributes (from fields of the entry, such as
@@ -383,19 +378,15 @@ db.status(["xtriage", "cablam", "clashscore"])
 ```
 
 ```text
-┌────────────┬──────┬───────┬──────────┬────────────────┬───────┐
-│ step       ┆ done ┆ error ┆ no_input ┆ not_applicable ┆ to_do │
-╞════════════╪══════╪═══════╪══════════╪════════════════╪═══════╡
-│ xtriage    ┆ 4    ┆ 0     ┆ 0        ┆ 3              ┆ 0     │
-│ cablam     ┆ 7    ┆ 0     ┆ 0        ┆ 0              ┆ 0     │
-│ clashscore ┆ 3    ┆ 4     ┆ 0        ┆ 0              ┆ 0     │
-└────────────┴──────┴───────┴──────────┴────────────────┴───────┘
+         step  done  error  no_input  not_applicable  to_do missing
+0     xtriage     4      0         0               3      0
+1      cablam     7      0         0               0      0
+2  clashscore     7      0         0               0      0
 ```
 
-xtriage is not applicable to the three cryo-EM entries. The clashscore
-errors come from cctbx: the inhibitor bound in 9z46 to 9z48 has no
-restraints, so no hydrogens can be added to it. A failed step is not run
-again automatically. Once you have fixed the cause, run
+xtriage is not applicable to the three cryo-EM entries. A step that fails
+for an entry is counted under `error`; it is not run again automatically.
+Once you have fixed the cause, run
 `db.validate(steps=[...], retry_failed=True)` with the same steps. The error message is in the database (see below) and
 in the entry's `validation/validation_summary.json`.
 
@@ -406,17 +397,14 @@ db.metrics(["deposited.resolution", "xtriage.d_min", "cablam.outliers_percent", 
 ```
 
 ```text
-┌──────┬──────────────────────┬───────────────┬─────────────────────────┬───────────────────────┐
-│ id   ┆ deposited.resolution ┆ xtriage.d_min ┆ cablam.outliers_percent ┆ clashscore.clashscore │
-╞══════╪══════════════════════╪═══════════════╪═════════════════════════╪═══════════════════════╡
-│ 32qc ┆ 2.60                 ┆ null          ┆ 2.12                    ┆ null                  │
-│ 9umy ┆ 2.21                 ┆ null          ┆ 3.42                    ┆ 2.58                  │
-│ 9un0 ┆ 2.32                 ┆ null          ┆ 1.99                    ┆ 6.99                  │
-│ 9z45 ┆ 2.49                 ┆ 2.49          ┆ 2.87                    ┆ 3.11                  │
-│ 9z46 ┆ 2.50                 ┆ 2.50          ┆ 2.87                    ┆ null                  │
-│ 9z47 ┆ 2.20                 ┆ 2.20          ┆ 2.35                    ┆ null                  │
-│ 9z48 ┆ 2.07                 ┆ 2.07          ┆ 3.13                    ┆ null                  │
-└──────┴──────────────────────┴───────────────┴─────────────────────────┴───────────────────────┘
+     id  deposited.resolution  xtriage.d_min  cablam.outliers_percent  clashscore.clashscore
+0  32qc                  2.60            NaN                 2.123995               3.504191
+1  9umy                  2.21            NaN                 3.420670               2.579338
+2  9un0                  2.32            NaN                 1.985816               6.994865
+3  9z45                  2.49       2.490071                 2.872063               3.110165
+4  9z46                  2.50       2.500086                 2.872063               3.800397
+5  9z47                  2.20       2.200028                 2.349869               3.599476
+6  9z48                  2.07       2.070022                 3.133159               4.772091
 ```
 
 A metric is named `step.metric`, or just `metric` where only one step has it
@@ -428,7 +416,7 @@ resolution and R values as deposited are the metrics of the step
 
 Each entry folder has a `README.md` and a `validation/` folder with every
 tool's output. Everything is also in the database, one table per kind of
-record. `db.tables()` lists them, and `db.sql` reads them as a polars
+record. `db.tables()` lists them, and `db.sql` reads them as a pandas
 DataFrame:
 
 ```python
@@ -448,19 +436,7 @@ db.sql("""
 """)
 ```
 
-If you prefer pandas, read the SQLite file with pandas directly:
-
-```python
-import sqlite3
-import pandas as pd
-
-with sqlite3.connect(db.database_path) as connection:
-    clashscores = pd.read_sql_query("SELECT entry_id, value AS clashscore FROM metric "
-                                    "WHERE step = 'clashscore' AND name = 'clashscore'", connection)
-```
-
-(`.to_pandas()` on any polars DataFrame works too, with `pyarrow`
-installed.) `db.config()` shows the definition: database path, data root,
+`db.config()` shows the definition: database path, data root,
 queries, attributes and layout.
 
 ## 10. Run it again

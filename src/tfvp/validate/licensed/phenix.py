@@ -5,18 +5,24 @@ Their default commands are those of the original scripts
 ``run_cablam.sh``), and their output files have the original names, in
 ``validation/licensed/phenix/``:
 
-    step               default command                                   output
-    phenix_xtriage     phenix.xtriage {model} {mtz}                      Xtriage_output.log
-    phenix_cablam      phenix.cablam {model} > cablam.out                molprobity/cablam.out
-    phenix_clashscore  phenix.clashscore {model} > clashscore.txt        molprobity/clashscore.txt
-    phenix_reduce      phenix.reduce -NOFLIP {model} > {id}.H.pdb        molprobity/{id}.H.pdb
-    phenix_molprobity  phenix.molprobity {model}                         molprobity/molprobity.out
-    phenix_charts      rama_chart_pdf {id}.H.pdb; multichart {id}.H.pdb  molprobity/{id}.H-rama.pdf, ...
+    step               default command                                    output
+    phenix_xtriage     phenix.xtriage {cif_path} {mtz_path}               Xtriage_output.log
+    phenix_cablam      phenix.cablam {cif_path} > cablam.out              molprobity/cablam.out
+    phenix_clashscore  phenix.clashscore {cif_path} > clashscore.txt      molprobity/clashscore.txt
+    phenix_reduce      phenix.reduce -NOFLIP {pdb_path} > {id}.H.pdb      molprobity/{id}.H.pdb
+    phenix_molprobity  phenix.molprobity {cif_path}                       molprobity/molprobity.out
+    phenix_charts      rama_chart_pdf {id}.H.pdb; multichart {id}.H.pdb   molprobity/{id}.H-rama.pdf, ...
+
+The original scripts gave the programs the ``.pdb`` model; the commands take
+the mmCIF model, which every entry has, except ``phenix.reduce``, which
+reads only PDB format (entries too large for it are ``no_input: needs
+pdb_path``). ``phenix_charts`` runs after ``phenix_reduce``, whose model it
+draws.
 
 Their metrics have the same names as those of the open-source steps
 (``phenix_molprobity.clashscore`` next to ``molprobity.clashscore``).
 ``phenix.molprobity`` ran without reflection data in the original pipeline,
-so its R values are those of the model's header; add ``{mtz}`` to the
+so its R values are those of the model's header; add ``{mtz_path}`` to the
 command to recalculate them.
 """
 
@@ -25,11 +31,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from tfvp.validate.base import Entry, Metric
-from tfvp.validate.licensed.base import LicensedStep
+from tfvp.methods import DIFFRACTION_METHODS
+from tfvp.validate.base import Metric, NoInput, NotApplicable, is_diffraction
+from tfvp.validate.data.xtriage import XtriageStep
 from tfvp.validate.geometry.cablam import CablamStep
 from tfvp.validate.geometry.molprobity import MolprobityStep
-from tfvp.validate.data.xtriage import XtriageStep
+from tfvp.validate.licensed.base import LicensedStep
 
 
 def _number(text: str | None) -> float | None:
@@ -105,23 +112,23 @@ class PhenixXtriageStep(LicensedStep):
     """``phenix.xtriage``: analysis of the diffraction data (Phenix). See ``tfvp.validate.licensed.phenix``."""
 
     name = "phenix_xtriage"
+    applies_to = DIFFRACTION_METHODS
     package = "phenix"
     output_name = "Xtriage_output.log"
     original_dir = ""
-    commands = ("phenix.xtriage {model} {mtz}",)
+    commands = ("phenix.xtriage {cif_path} {mtz_path}",)
     metrics = XtriageStep.metrics
 
-    def check_input(self, entry: Entry):
-        if not entry.is_diffraction:
-            return f"not_applicable: xtriage needs diffraction data, method is {entry.exp_method!r}"
-        return None if entry.files.get("mtz") else "no_input: no .mtz file found"
+    def check(self, inputs: dict) -> None:
+        if not is_diffraction(inputs.get("method")):
+            raise NotApplicable(f"xtriage needs diffraction data, method is {inputs.get('method')!r}")
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
+    def read(self, out_dir: Path, entry_id: str) -> dict:
         log = out_dir / "logfile.log"
         if log.is_file():  # phenix.xtriage writes logfile.log; the original kept it under this name
             log.replace(out_dir / "Xtriage_output.log")
         log = self.expect(out_dir, "Xtriage_output.log")
-        return {"log": entry.rel(log), **parse_xtriage(log.read_text(errors="replace"))}
+        return {"log": log, **parse_xtriage(log.read_text(errors="replace"))}
 
 
 class PhenixCablamStep(LicensedStep):
@@ -132,12 +139,12 @@ class PhenixCablamStep(LicensedStep):
     output_name = "cablam.out"
     original_dir = "molprobity"
     folder = "molprobity"
-    commands = ("phenix.cablam {model} > cablam.out",)
+    commands = ("phenix.cablam {cif_path} > cablam.out",)
     metrics = CablamStep.metrics
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
+    def read(self, out_dir: Path, entry_id: str) -> dict:
         report = self.expect(out_dir, "cablam.out")
-        return {"report": entry.rel(report), **parse_cablam(report.read_text(errors="replace"))}
+        return {"report": report, **parse_cablam(report.read_text(errors="replace"))}
 
 
 class PhenixClashscoreStep(LicensedStep):
@@ -148,12 +155,12 @@ class PhenixClashscoreStep(LicensedStep):
     output_name = "clashscore.txt"
     original_dir = "molprobity"
     folder = "molprobity"
-    commands = ("phenix.clashscore {model} > clashscore.txt",)
+    commands = ("phenix.clashscore {cif_path} > clashscore.txt",)
     metrics = {"clashscore": Metric("Clashscore", better="lower")}
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
+    def read(self, out_dir: Path, entry_id: str) -> dict:
         report = self.expect(out_dir, "clashscore.txt")
-        return {"report": entry.rel(report), **parse_clashscore(report.read_text(errors="replace"))}
+        return {"report": report, **parse_clashscore(report.read_text(errors="replace"))}
 
 
 class PhenixReduceStep(LicensedStep):
@@ -164,10 +171,10 @@ class PhenixReduceStep(LicensedStep):
     output_name = "{id}.H.pdb"
     original_dir = "molprobity"
     folder = "molprobity"
-    commands = ("phenix.reduce -NOFLIP {model} > {id}.H.pdb",)
+    commands = ("phenix.reduce -NOFLIP {pdb_path} > {id}.H.pdb",)
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
-        return {"model": entry.rel(self.expect(out_dir, f"{entry.pdb_id}.H.pdb"))}
+    def read(self, out_dir: Path, entry_id: str) -> dict:
+        return {"model": self.expect(out_dir, f"{entry_id}.H.pdb")}
 
 
 class PhenixMolprobityStep(LicensedStep):
@@ -178,12 +185,12 @@ class PhenixMolprobityStep(LicensedStep):
     output_name = "molprobity.out"
     original_dir = "molprobity"
     folder = "molprobity"
-    commands = ("phenix.molprobity {model}",)
+    commands = ("phenix.molprobity {cif_path}",)
     metrics = MolprobityStep.metrics
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
+    def read(self, out_dir: Path, entry_id: str) -> dict:
         report = self.expect(out_dir, "molprobity.out")
-        return {"report": entry.rel(report), **parse_molprobity_summary(report.read_text(errors="replace"))}
+        return {"report": report, **parse_molprobity_summary(report.read_text(errors="replace"))}
 
 
 class PhenixChartsStep(LicensedStep):
@@ -195,16 +202,17 @@ class PhenixChartsStep(LicensedStep):
     original_dir = "molprobity"
     folder = "molprobity"
     commands = ("rama_chart_pdf {id}.H.pdb", "multichart {id}.H.pdb")
+    after = ("phenix_reduce",)
 
-    def check_input(self, entry: Entry):
-        model = self.output_dir(entry) / f"{entry.pdb_id}.H.pdb"
-        return None if model.is_file() else "no_input: run phenix_reduce first (it writes the model the charts use)"
+    def check(self, inputs: dict) -> None:
+        if not (Path(inputs["out_dir"]) / f"{inputs['entry_id']}.H.pdb").is_file():
+            raise NoInput("run phenix_reduce first (it writes the model the charts use)")
 
-    def read(self, entry: Entry, out_dir: Path) -> dict:
+    def read(self, out_dir: Path, entry_id: str) -> dict:
         charts = sorted(p for p in out_dir.iterdir() if p.suffix.lower() in (".pdf", ".png") and p.is_file())
         if not charts:
             raise RuntimeError(f"no chart was written in {out_dir}")
-        return {"charts": [entry.rel(p) for p in charts]}
+        return {"charts": charts}
 
 
 #: The Phenix steps in run order (charts use phenix_reduce's model).

@@ -66,13 +66,10 @@ db.metrics(["clashscore.clashscore", "cablam.outliers_percent", "deposited.resol
 ```
 
 ```text
-┌──────┬───────────────────────┬─────────────────────────┬──────────────────────┐
-│ id   ┆ clashscore.clashscore ┆ cablam.outliers_percent ┆ deposited.resolution │
-╞══════╪═══════════════════════╪═════════════════════════╪══════════════════════╡
-│ 5rvt ┆ 1.888931              ┆ 0.609756                ┆ 1.26                 │
-│ 7kr0 ┆ 4.502251              ┆ 1.212121                ┆ 0.77                 │
-│ 7tx0 ┆ 2.968914              ┆ 0.920245                ┆ 0.84                 │
-└──────┴───────────────────────┴─────────────────────────┴──────────────────────┘
+     id  clashscore.clashscore  cablam.outliers_percent  deposited.resolution
+0  5rvt               1.888931                 0.609756                  1.26
+1  7kr0               4.502251                 1.212121                  0.77
+2  7tx0               2.968914                 0.920245                  0.84
 ```
 
 `update` searched from where the last search ended (`start="last_update"`,

@@ -18,7 +18,8 @@ import os
 import platform
 from pathlib import Path
 
-from tfvp.validate.base import Entry, ValidationStep
+from tfvp.methods import EM_METHOD
+from tfvp.validate.base import NotApplicable, ValidationStep, is_em
 from tfvp.validate.docker_service import image_missing, run_tool
 
 logger = logging.getLogger(__name__)
@@ -31,8 +32,6 @@ _NATIVE = "linux/arm64" if platform.machine().lower() in ("arm64", "aarch64") el
 HARUSPEX_IMAGE = os.environ.get("HARUSPEX_IMAGE", "haruspex:gpu" if HARUSPEX_GPU else "haruspex:cpu")
 HARUSPEX_PLATFORM = os.environ.get("HARUSPEX_PLATFORM", "linux/amd64" if HARUSPEX_GPU else _NATIVE)
 HARUSPEX_RUN_ARGS = ["--gpus", "all"] if HARUSPEX_GPU else []
-MAP_SUFFIXES = (".mrc", ".map", ".ccp4")
-SKIP_IN_NAME = ("half", "mask", "msk")  # prefer the full map over half maps and masks
 RENDER_NAME = "haruspex_render.jpg"
 LOG_NAMES = {"haruspex_stdout.log", "haruspex_stderr.log", RENDER_NAME}
 # Map class -> (file-name keywords, colour, contour level). Haruspex writes
@@ -47,10 +46,15 @@ RENDER_CLASSES = {
 
 
 class HaruspexStep(ValidationStep):
-    """Run Haruspex on an EM entry's primary map and render the result.
+    """Run Haruspex on an EM entry's primary map and render the result (``validation/haruspex``).
+
+    Parameters of ``run``:
+
+        method: The entry's experimental method(s); cryo-EM only.
+        em_map_path: The map (the primary one: full maps before half maps and masks).
+        out_dir: ``validation/haruspex``.
 
     Args:
-        skip_existing: Skip entries that already have Haruspex maps.
         service: Shared ``ContainerService`` for the Haruspex image, or
             ``None`` to start a container per entry.
         **options: ``timeout`` (seconds, default 3600), ``extra_args`` and
@@ -58,76 +62,35 @@ class HaruspexStep(ValidationStep):
     """
 
     name = "haruspex"
-    file_types = ("em_map",)
+    applies_to = (EM_METHOD,)
 
     @classmethod
     def missing_requirements(cls) -> str | None:
         return image_missing(HARUSPEX_IMAGE, f"tfvp.build_containers(haruspex={'gpu' if HARUSPEX_GPU else 'cpu'!r})")
 
-    def __init__(self, *, skip_existing=True, service=None, **options):
-        super().__init__(skip_existing=skip_existing, **options)
+    def __init__(self, *, service=None, **options):
+        super().__init__(**options)
         self.service = service
-        self.map_path = None
 
-    def check_input(self, entry: Entry):
-        if not entry.is_em:
-            return f"not_applicable: exp_method is {entry.exp_method!r}"
-        self.map_path = find_map(entry.path)
-        return None if self.map_path else "no_input: no .mrc/.map/.ccp4 file found"
-
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.haruspex_dir
-
-    def is_complete(self, entry: Entry) -> bool:
-        directory = entry.haruspex_dir
-        return directory.is_dir() and any(p.is_file() and p.name not in LOG_NAMES for p in directory.iterdir())
-
-    def execute(self, entry: Entry) -> list[Path]:
-        in_map, out_dir = Path(self.map_path).resolve(), entry.haruspex_dir.resolve()
-        args = ["-d", "map-predict", str(in_map), "-o", str(out_dir), *(self.options.get("extra_args") or [])]
-        process, written = run_tool(self.service, HARUSPEX_IMAGE, HARUSPEX_PLATFORM, args, out_dir,
+    def run(self, method: str, em_map_path: Path, out_dir: Path) -> dict:
+        if not is_em(method):
+            raise NotApplicable(f"method is {method!r}")
+        in_map, work_dir = Path(em_map_path).resolve(), Path(out_dir).resolve()
+        args = ["-d", "map-predict", str(in_map), "-o", str(work_dir), *(self.options.get("extra_args") or [])]
+        process, written = run_tool(self.service, HARUSPEX_IMAGE, HARUSPEX_PLATFORM, args, work_dir,
                                     inputs=[in_map], timeout=self.options.get("timeout", 3600), ignore=LOG_NAMES,
                                     run_args=HARUSPEX_RUN_ARGS)
-        (out_dir / "haruspex_stdout.log").write_text(process.stdout or "")
-        (out_dir / "haruspex_stderr.log").write_text(process.stderr or "")
+        (work_dir / "haruspex_stdout.log").write_text(process.stdout or "")
+        (work_dir / "haruspex_stderr.log").write_text(process.stderr or "")
         if not written:
             raise RuntimeError("Haruspex exited cleanly but wrote no output (see haruspex_stdout.log)")
-        if self.options.get("render", True):
-            image = render_maps(written, out_dir / RENDER_NAME)
-            written += [image] if image else []
-        return written
-
-    def format_result(self, result: list[Path]) -> str:
-        return f"done ({len(result)} files)"
-
-    def summarize(self, entry: Entry, result: list[Path]) -> dict:
-        render = next((p for p in result if p.name == RENDER_NAME), None)
+        render = render_maps(written, work_dir / RENDER_NAME) if self.options.get("render", True) else None
         return {
-            "directory": entry.rel(entry.haruspex_dir),
-            "map": entry.rel(self.map_path),
-            "files": [entry.rel(p) for p in result if p.name != RENDER_NAME],
-            "render": entry.rel(render) if render else None,
+            "directory": Path(out_dir),
+            "map": Path(em_map_path),
+            "files": written,
+            "render": render,
         }
-
-
-def find_map(directory):
-    """Primary density map in an entry folder.
-
-    Full maps are preferred over half maps and masks; compressed maps (.gz)
-    are ignored, so gunzip them first.
-
-    Args:
-        directory: Entry folder.
-
-    Returns:
-        Path of the map, or ``None`` if the folder has none.
-    """
-    directory = Path(directory)
-    if not directory.is_dir():
-        return None
-    maps = sorted(p for p in directory.iterdir() if p.is_file() and p.name.lower().endswith(MAP_SUFFIXES))
-    primary = [p for p in maps if not any(word in p.name.lower() for word in SKIP_IN_NAME)]
-    return (primary or maps or [None])[0]
 
 
 def render_maps(maps, out_path, size=(2000, 2000), smooth_sigma=0.3, levels=None,

@@ -30,6 +30,9 @@ import json
 import pytest
 from fakes import FILES, VALIDATE, FakeStep, Flaky, NeedsPdbStep, NeedsToolStep
 
+from tfvp.frames import records
+from tfvp.validate.base import ValidationStep
+
 
 def test_update_can_search_first_and_download_later(setup):
     """A search assigns folders without downloading; a later run downloads without searching again.
@@ -103,7 +106,7 @@ def test_downloads_are_retried_after_connection_failures(tmp_path, monkeypatch):
 
     import aiohttp
 
-    import tfvp.fetch as fetch
+    import tfvp.download.downloader as fetch
 
     monkeypatch.setattr(fetch, "RETRY_WAITS", (0.0, 0.0))
     calls = []
@@ -164,11 +167,11 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
     Protects against MicroED and neutron entries never getting their data
     (the method name of MicroED, "ELECTRON CRYSTALLOGRAPHY", has no
     "DIFFRACTION" in it). Example: an NMR entry gets only its model."""
-    from tfvp.fetch import plan_files
+    from tfvp.download.filetypes import BUILT_IN
 
     def names(method):
-        return [s.name for s in plan_files({"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1},
-                                           ["cif", "mtz"])]
+        entry = {"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1}
+        return [s.name for kind in ("cif", "mtz") for s in BUILT_IN[kind].plan(entry)]
 
     assert "1abc-sf.cif" in names("ELECTRON CRYSTALLOGRAPHY")  # MicroED
     assert "1abc-sf.cif" in names("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
@@ -205,7 +208,7 @@ def test_validation_runs_once_and_again_after_revision_or_new_step_version(setup
     FakeStep.version = 2
     db.validate(**VALIDATE)
     assert FakeStep.calls == ["1abc", "1abc", "1abc"]
-    assert db.status(["fake"]).row(0, named=True)["done"] == 1
+    assert db.status(["fake"])["done"][0] == 1
 
 
 def test_a_failed_rerun_after_a_revision_drops_the_old_result(setup, monkeypatch):
@@ -333,7 +336,7 @@ def test_superseded_entries_are_kept_and_excluded(setup):
     rcsb.replacements = {"1abc": "2def"}
     db.update(end="2026-02-28", file_types=FILES)
     frame = db.entries(include_superseded=True)
-    assert frame.filter(frame["id"] == "1abc")["superseded_by"].to_list() == ["2def"]
+    assert frame.loc[frame["id"] == "1abc", "superseded_by"].to_list() == ["2def"]
     assert db.entries()["id"].to_list() == ["2def"]
     assert (root / "q/1abc/1abc.cif").is_file()
 
@@ -351,23 +354,22 @@ def test_steps_with_missing_tools_are_skipped_once(setup, capsys):
     counts = db.validate(steps=["fake", NeedsToolStep], readme=False)
     assert counts["errors"] == 0 and "needs_tool" not in db.store.validations("1abc")
     assert capsys.readouterr().out.count("Skipping needs_tool: the tool is not installed") == 1
-    status = {row["step"]: row for row in db.status(["fake", NeedsToolStep]).iter_rows(named=True)}
+    status = {row["step"]: row for row in records(db.status(["fake", NeedsToolStep]))}
     assert status["needs_tool"]["to_do"] == 1 and "install it with X" in status["needs_tool"]["missing"]
     with pytest.raises(TypeError, match="ValidationStep subclass"):
         db.validate(steps=[object])
 
 
 def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
-    """A step whose input check fails on an unreadable model records an error instead of raising.
+    """A step failing on an unreadable model records an error instead of raising.
 
-    Protects against one corrupt file aborting the whole run (``run`` promises
-    never to raise). Example: CheckMyMetal's check of a ``.cif`` that is not
+    Protects against one corrupt file aborting the whole run (``validate_step``
+    promises never to raise). Example: CheckMyMetal on a ``.cif`` that is not
     mmCIF returns ``error: ...``."""
-    from tfvp.validate.base import Entry, find_structure_files
     from tfvp.validate.geometry.checkmymetal import CheckMyMetalStep
+    from tfvp.validate.runner import EntryData, validate_step
     (tmp_path / "1abc.cif").write_text("not a cif")
-    entry = Entry("1abc", tmp_path, "X-RAY DIFFRACTION", files=find_structure_files(tmp_path))
-    status = CheckMyMetalStep().run(entry)   # documented: "Never raises"
+    status, _ = validate_step(CheckMyMetalStep(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
     assert status.startswith("error")
 
 
@@ -436,3 +438,102 @@ def test_search_returns_the_ids_that_scope_the_other_methods(setup):
     assert db.metrics(entries=found)["id"].to_list() == ["2def"]
     assert db.sql("SELECT entry_id FROM validation")["entry_id"].to_list() == ["2def"]
     assert db.download(file_types=FILES)["files"]["ok"] == 2  # "all": 1abc, still missing its files
+
+
+def test_workers_validate_entries_in_other_processes(setup):
+    """With ``workers=2`` entries are validated in worker processes, and recorded as with one.
+
+    Protects against parallel runs losing or mixing up results. Example:
+    three entries are validated by processes other than this one, each
+    result stored under its own entry, the summary files written."""
+    import os
+
+    from fakes import WhichProcess
+
+    from tfvp.validate.base import load_summary
+
+    make, rcsb, _, root = setup
+    for entry_id in ("1abc", "2def", "3ghi"):
+        rcsb.add(entry_id, "2026-01-10")
+    db = make()
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"])
+    counts = db.validate(steps=[WhichProcess], workers=2)
+    assert counts["validated"] == 3 and counts["errors"] == 0
+    pids = {e: db.store.validations(e)["which_process"]["result"]["pid"] for e in ("1abc", "2def", "3ghi")}
+    assert os.getpid() not in pids.values()
+    for entry in db._entries():
+        assert load_summary(root / entry["path"])["which_process"]["status"] == "done"
+
+
+class ReadsColumns(ValidationStep):
+    """Takes columns of the entries table: a built-in one, ``queries`` and an attribute."""
+    name = "reads_columns"
+
+    def run(self, title: str, queries: list, protein: list) -> dict:
+        return {"title": title, "queries": queries, "protein": protein}
+
+
+def test_steps_take_any_column_of_the_entries_table(setup):
+    """A step's parameter named after a column of ``db.entries()`` gets the entry's value there.
+
+    Protects against custom steps having to read the database for values it
+    already has. Example: ``title``, ``queries`` and the entity-level
+    attribute ``protein`` arrive as they are in ``db.entries()``."""
+    from fakes import DESCRIPTION_PATH
+
+    from tfvp.attributes import RcsbAttribute
+
+    make, rcsb, _, _ = setup
+    rcsb.add("1abc", "2026-01-10")
+    db = make(attributes={"protein": RcsbAttribute(DESCRIPTION_PATH)})
+    db.update(start="beginning", end="2026-01-31", file_types=["cif"])
+    assert db.validate(steps=[ReadsColumns], readme=False)["errors"] == 0
+    row = records(db.entries())[0]
+    result = db.store.validations("1abc")["reads_columns"]["result"]
+    assert result == {"title": row["title"], "queries": row["queries"], "protein": row["protein"]}
+
+
+def test_unknown_or_superseded_entry_ids_are_an_error(setup):
+    """``entries=`` naming an ID the database does not have is an error, not a run that does nothing.
+
+    Protects against ``db.download(entries=["5rvt"])`` silently downloading
+    nothing because 5rvt was never searched. Example: 9zzz is unknown and
+    named in the error, which points to ``search`` and ``FileType.download``;
+    1abc, superseded by 2def, is named with its replacement."""
+    make, rcsb, _, _ = setup
+    rcsb.add("1abc", "2026-01-10")
+    db = make()
+    db.search(start="beginning", end="2026-01-31")
+    with pytest.raises(ValueError, match=r"not in the database: 9zzz.*db\.search\(\).*download\("):
+        db.download(file_types=["cif"], entries=["1abc", "9zzz"])
+    with pytest.raises(ValueError, match="9zzz"):
+        db.validate(steps=["fake"], entries=["9zzz"])
+    db.store.mark_superseded({"1abc": "2def"})
+    with pytest.raises(ValueError, match=r"superseded: 1abc \(superseded by 2def\)"):
+        db.download(file_types=["cif"], entries=["1abc"])
+
+
+def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatch):
+    """``FileType.download`` fetches one entry's files into a folder and returns them; again, nothing is fetched.
+
+    Protects against the quick, database-free download differing from
+    ``db.download``: the MTZ made from the structure factors, an EM map not
+    asked for for an X-ray entry. Example: the mtz type downloads
+    ``1abc-sf.cif`` and makes ``1abc.mtz``; a second call downloads nothing."""
+    import tfvp.download.downloader
+    from fakes import FakeDownloader
+
+    from tfvp.download.filetypes import EmdbMap, Model, Mtz
+
+    downloader = FakeDownloader()
+    monkeypatch.setattr(tfvp.download.downloader, "Downloader", lambda connections: downloader)
+    monkeypatch.setattr("tfvp.download.runner.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
+    row = {"id": "1abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
+    folder = tmp_path / "1abc"
+    assert Model("cif").download(row, folder) == [folder / "1abc.cif"]
+    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert (folder / "1abc-sf.cif").is_file()
+    assert EmdbMap().download(row, folder) == []
+    calls = len(downloader.calls)
+    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert len(downloader.calls) == calls

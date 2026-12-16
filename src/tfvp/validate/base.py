@@ -1,15 +1,33 @@
-"""Entry context and the common lifecycle of every validation step.
+"""``ValidationStep``, the base class of every validation step, and its helpers.
+
+A step is a description (``name``, ``version``, ``metrics``) and one method,
+``run``, whose parameters are everything the step reads::
+
+    class XtriageStep(ValidationStep):
+        name = "xtriage"
+
+        def run(self, entry_id: str, method: str, mtz_path: Path, out_dir: Path) -> dict:
+            ...
+            return {"completeness": 98.1}
+
+so a step can be called on its own files, without a database::
+
+    XtriageStep().run(entry_id="5rvt", method="X-RAY DIFFRACTION",
+                      mtz_path=Path("5rvt.mtz"), out_dir=Path("tmp"))
+
+The parameter names say where the database takes the values from (see
+``tfvp.validate.runner``, which calls steps for ``validate``/``update``):
+``entry_id``, ``method``, ``<kind>_path``/``<kind>_paths`` for files,
+``out_dir``, ``entry_dir``, another step's name (its result), a column of
+``Database.entries()`` (``title``, ``queries``, an attribute, ...), ``cache``
+and ``db``.
 
 The original pipeline was a set of shell scripts (``utils/validate_pipline``)
-that each looped over the repository and skipped an entry when its output
-file existed. Here every validation is a ``ValidationStep`` subclass and
-``ValidationStep.run`` owns the shared parts: checking the inputs, skipping
-finished work, cleaning up after a failure and recording the outcome.
-
-New compared with the original: each step's findings are stored in the
-entry's ``validation/validation_summary.json`` (via ``summarize``), which the
-README step renders. A later failure never replaces an earlier success, so
-re-running steps never loses results.
+that each looped over the repository. New compared with the original: each
+step's findings are stored in the entry's
+``validation/validation_summary.json``, which the README renders. A later
+failure never replaces an earlier success, so re-running steps never loses
+results.
 """
 
 from __future__ import annotations
@@ -18,18 +36,18 @@ import json
 import logging
 import shutil
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+import inspect
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from tfvp.methods import DIFFRACTION_METHODS, EM_METHOD
+
 logger = logging.getLogger(__name__)
 
 SUMMARY_NAME = "validation_summary.json"
-EM_METHOD = "ELECTRON MICROSCOPY"
-# Methods whose deposited data are structure factors (reflections).
-from tfvp.fetch import DIFFRACTION_METHODS  # noqa: E402
 # Status prefixes that mean a step produced no usable results.
 UNSUCCESSFUL = ("error", "no_input", "not_applicable")
 
@@ -42,7 +60,7 @@ class Metric:
         description: What the number is, e.g. ``"Clashscore"``.
         better: ``"lower"``, ``"higher"`` or ``None`` (neither).
         unit: Unit, e.g. ``"%"`` or ``"Å"``; empty if none.
-        extract: Function computing the number from the step's ``summarize``
+        extract: Function computing the number from the step's ``run``
             result; default: the result's value under the metric's name.
     """
 
@@ -56,7 +74,7 @@ class Metric:
 
         Args:
             name: The metric's name (its key in ``ValidationStep.metrics``).
-            result: The step's ``summarize`` result.
+            result: The step's ``run`` result.
 
         Returns:
             The value as a float, or ``None`` if the result has none.
@@ -148,133 +166,73 @@ def succeeded(status: str) -> bool:
     return not str(status).startswith(UNSUCCESSFUL)
 
 
-@dataclass
-class Entry:
-    """Paths, metadata and shared results for one structure entry.
+def experiment_methods(method: str | None) -> set[str]:
+    """An entry's experimental methods, upper case (RCSB joins several with ``"; "``).
 
     Args:
-        pdb_id: PDB identifier.
-        path: Entry folder (holds the model, data and ``validation/``).
-        exp_method: Experimental method, e.g. ``"X-RAY DIFFRACTION"``.
-        files: Input files by kind: ``"pdb"``, ``"cif"``, ``"mtz"``.
-        results: In-memory results shared between the steps of one run
-            (e.g. MolProbity's result object, reused by the charts).
-        context: The database, for steps that need more than the entry's
-            own files (``tfvp.database.context.StepContext``); ``None`` when
-            a step runs outside ``tfvp.Database.update``.
+        method: The entry's ``method`` column, e.g. ``"X-RAY DIFFRACTION"``.
+
+    Returns:
+        The set of methods; empty for ``None``.
     """
+    if not isinstance(method, str):
+        return set()
+    return {m.strip().upper() for m in method.replace(",", ";").split(";") if m.strip()}
 
-    pdb_id: str
-    path: Path
-    exp_method: str | None = None
-    files: dict[str, Path | None] = field(default_factory=dict)
-    results: dict[str, Any] = field(default_factory=dict)
-    context: Any = None
 
-    def __post_init__(self):
-        self.path = Path(self.path)
-        self.validation_dir = self.path / "validation"
-        self.auspex_dir = self.validation_dir / "auspex"
-        self.haruspex_dir = self.validation_dir / "haruspex"
-        self.em_validation_dir = self.validation_dir / "em_validation"
-        self.molprobity_dir = self.validation_dir / "molprobity"
-        self.summary_path = self.validation_dir / SUMMARY_NAME
-        self.model_path = self.files.get("pdb") or self.files.get("cif")
+def is_em(method: str | None) -> bool:
+    """Whether the method is (or includes) cryo-EM."""
+    return EM_METHOD in experiment_methods(method)
 
-    @property
-    def methods(self) -> set[str]:
-        """The entry's experimental methods, upper case (RCSB joins several with ``"; "``)."""
-        if not isinstance(self.exp_method, str):
-            return set()
-        return {m.strip().upper() for m in self.exp_method.replace(",", ";").split(";") if m.strip()}
 
-    @property
-    def is_em(self) -> bool:
-        """Whether the entry is a cryo-EM structure (alone or with other methods)."""
-        return EM_METHOD in self.methods
+def is_diffraction(method: str | None) -> bool:
+    """Whether the method has diffraction data: X-ray, neutron, electron crystallography (MicroED), fibre."""
+    return bool(experiment_methods(method) & set(DIFFRACTION_METHODS))
 
-    @property
-    def is_xray(self) -> bool:
-        """Whether X-ray diffraction is one of the entry's methods (also joint X-ray/neutron entries)."""
-        return "X-RAY DIFFRACTION" in self.methods
 
-    @property
-    def is_diffraction(self) -> bool:
-        """Whether the entry has diffraction data: X-ray, neutron, electron crystallography (MicroED), fibre."""
-        return bool(self.methods & set(DIFFRACTION_METHODS))
+def load_summary(entry_dir) -> dict[str, dict]:
+    """The step records in an entry's ``validation/validation_summary.json``.
 
-    def rel(self, path) -> str:
-        """Express a path relative to the entry folder, as stored in summaries.
+    Args:
+        entry_dir: The entry folder.
 
-        Args:
-            path: A path inside the entry folder.
+    Returns:
+        ``{step_name: {"status", "data", "version", "updated"}}``; empty if none.
+    """
+    path = Path(entry_dir) / "validation" / SUMMARY_NAME
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        logger.warning("Unreadable %s (%s); starting afresh", path, exc)
+        return {}
 
-        Returns:
-            The relative POSIX path, or ``str(path)`` if it lies outside.
-        """
-        try:
-            return Path(path).resolve().relative_to(self.path.resolve()).as_posix()
-        except ValueError:
-            return str(path)
 
-    def load_summary(self) -> dict[str, dict]:
-        """Persisted per-step records from this and all earlier runs.
+def write_summary(entry_dir, records: Mapping[str, dict], forget=()) -> None:
+    """Store step outcomes in an entry's ``validation_summary.json``.
 
-        Returns:
-            ``{step_name: {"status", "data", "updated"}}``; empty if none.
-        """
-        try:
-            return json.loads(self.summary_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as exc:
-            logger.warning("Unreadable %s (%s); starting afresh", self.summary_path, exc)
-            return {}
+    A failure never replaces an earlier success of the same step.
 
-    def has_result(self, step_name: str) -> bool:
-        """Whether a successful result of ``step_name`` is recorded.
-
-        Args:
-            step_name: ``ValidationStep.name`` of the step.
-
-        Returns:
-            True if the stored record has a successful status.
-        """
-        record = self.load_summary().get(step_name)
-        return bool(record) and succeeded(record.get("status", ""))
-
-    def record(self, step_name: str, status: str, data: dict | None = None, version: int | None = None) -> None:
-        """Store a step's outcome, never replacing an earlier success with a failure.
-
-        Args:
-            step_name: ``ValidationStep.name`` of the step.
-            status: Status string returned by the step.
-            data: JSON-serialisable findings from ``ValidationStep.summarize``.
-            version: The step's ``version``, so a database reading the summary knows which version made it.
-        """
-        store = self.load_summary()
-        previous = store.get(step_name)
-        if not succeeded(status) and previous and succeeded(previous.get("status", "")):
-            return
-        store[step_name] = {"status": status, "data": data or {}, "version": version,
-                            "updated": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        self._write_summary(store)
-
-    def forget(self, step_names) -> None:
-        """Drop steps' records, e.g. results of an earlier revision of the entry.
-
-        Args:
-            step_names: ``ValidationStep.name`` of each step to forget.
-        """
-        store = self.load_summary()
-        if any(name in store for name in step_names):
-            self._write_summary({k: v for k, v in store.items() if k not in step_names})
-
-    def _write_summary(self, store: dict) -> None:
-        self.validation_dir.mkdir(parents=True, exist_ok=True)
-        temporary = self.summary_path.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(store, indent=2, sort_keys=True), encoding="utf-8")
-        temporary.replace(self.summary_path)
+    Args:
+        entry_dir: The entry folder.
+        records: ``{step_name: {"status", "data", "version"}}``.
+        forget: Step names whose earlier records are dropped first (results
+            of an earlier model, which a failure must not leave behind).
+    """
+    store = {k: v for k, v in load_summary(entry_dir).items() if k not in set(forget)}
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for name, record in records.items():
+        previous = store.get(name)
+        if not succeeded(record["status"]) and previous and succeeded(previous.get("status", "")):
+            continue
+        store[name] = {"status": record["status"], "data": record.get("data") or {},
+                       "version": record.get("version"), "updated": now}
+    validation_dir = Path(entry_dir) / "validation"
+    validation_dir.mkdir(parents=True, exist_ok=True)
+    temporary = validation_dir / (SUMMARY_NAME + ".tmp")
+    temporary.write_text(json.dumps(store, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(validation_dir / SUMMARY_NAME)
 
 
 def reduced_model(model_path) -> bool:
@@ -298,70 +256,60 @@ def reduced_model(model_path) -> bool:
     return bool(counts) and max(counts) <= 1
 
 
-def _all_atom_input(entry) -> str | None:
-    """``check_input`` of the all-atom geometry steps: not for Cα-only models."""
-    if entry.model_path is not None and reduced_model(entry.model_path):
-        return "not_applicable: the model has only Cα or P atoms (CaBLAM still applies)"
-    return None
+def require_all_atoms(model_path) -> None:
+    """Raise ``NotApplicable`` for a Cα- or P-only model (for the all-atom geometry steps)."""
+    if model_path is not None and reduced_model(model_path):
+        raise NotApplicable("the model has only Cα or P atoms (CaBLAM still applies)")
 
 
-def find_structure_files(path_in_repo) -> dict[str, Path | None]:
-    """Find an entry's model and reflection files.
 
-    Matching is by extension only (case-insensitive), so different PDB-ID
-    casing conventions work; ``*-sf.cif`` structure-factor files are not taken
-    for models. Density maps are found by ``haruspex.find_map``.
 
-    Args:
-        path_in_repo: Entry folder.
+class NotApplicable(Exception):  # noqa: N818 - an outcome, not an error
+    """Raised by ``ValidationStep.run`` when the step does not apply to the entry (``not_applicable: ...``)."""
 
-    Returns:
-        ``{"pdb": ..., "cif": ..., "mtz": ...}`` with a Path or ``None`` each.
-    """
-    found = {"pdb": None, "cif": None, "mtz": None}
-    path = Path(path_in_repo)
-    for file in sorted(path.iterdir()) if path.is_dir() else []:
-        kind = file.suffix.lower().lstrip(".")
-        if file.is_file() and kind in found and found[kind] is None and not file.name.lower().endswith("-sf.cif"):
-            found[kind] = file
-    return found
+
+class NoInput(Exception):  # noqa: N818 - an outcome, not an error
+    """Raised by ``ValidationStep.run`` when input it needs is missing (``no_input: ...``)."""
 
 
 class ValidationStep:
     """Base class of all validation steps.
 
-    Subclasses set ``name`` and implement ``execute``; the other hooks have
-    defaults. ``run`` calls them in order: ``check_input`` →
-    (``is_complete`` → skip) → ``prepare`` → ``execute`` → ``format_result``
-    → ``summarize`` → record. Optionally they set ``version``, ``metrics``
-    (the numbers in their ``summarize`` result worth comparing across
-    entries), ``file_types`` (the files they read, which ``update``
-    downloads for them) and ``missing_requirements`` (tools the step needs).
+    Subclasses set ``name`` and implement ``run``, whose parameters are
+    everything the step reads (see the module docstring and
+    ``tfvp.validate.runner.FIXED_INPUTS``). A parameter without a default is
+    required: when its value is missing (no file of that kind), the step is
+    not called and its status is ``no_input: needs <parameter>``. ``run``
+    returns the step's findings as a dict (``Path`` values are stored
+    relative to the entry folder), or raises ``NotApplicable`` or
+    ``NoInput``; any other exception is recorded as ``error: ...``.
 
-    Steps that need more than the entry's own files (other entries,
-    attribute values, reference sequences) read ``entry.context``, and may
-    implement ``finish``, which ``validate`` and ``update`` call once after
-    the last entry.
+    Optionally they set ``version`` (raise it when results change, so they
+    are redone), ``metrics`` (the numbers in the result worth comparing
+    across entries), ``folder`` (``out_dir`` is ``validation/<folder>``,
+    default the step's name), ``after`` (steps to run first, e.g. to reuse
+    their ``cache``), ``applies_to`` (the experimental methods it is for)
+    and ``missing_requirements`` (tools the step needs).
 
     Args:
-        skip_existing: Skip entries whose output is complete and recorded.
-        **options: Step-specific options (see each step's docstring).
+        **options: Step-specific options (see each step's docstring), in ``self.options``.
     """
 
     name = ""
-    record_result = True
-    # Raise when a step's results change, so existing results are redone.
+    #: Raise when a step's results change, so existing results are redone.
     version = 1
-    # Numbers the step reports, stored in the database's metric table.
+    #: Numbers the step reports, stored in the database's metric table.
     metrics: Mapping[str, Metric] = NO_METRICS
-    #: The file types the step reads (see ``tfvp.fetch.FILE_TYPES``): ``update`` downloads these for the
-    #: steps it runs. The default is the model in both formats.
-    file_types: tuple[str, ...] = ("cif", "pdb")
+    #: ``out_dir`` is ``validation/<folder>``; default: the step's name.
+    folder = ""
+    #: Steps to run before this one on an entry (besides those whose results it takes as parameters).
+    after: tuple[str, ...] = ()
+    #: Experimental methods the step applies to (``entry.method``, e.g. ``DIFFRACTION_METHODS``); empty: all.
+    #: For other entries the runner records ``not_applicable`` without looking for files.
+    applies_to: tuple[str, ...] = ()
 
-    @classmethod
-    def needed_file_types(cls, tool=None) -> tuple[str, ...]:
-        """The file types this step reads; ``tool`` is the licensed program's installation, if any."""
-        return cls.file_types
+    def __init__(self, **options):
+        self.options = options
 
     @classmethod
     def missing_requirements(cls) -> str | None:
@@ -375,192 +323,91 @@ class ValidationStep:
         """
         return None
 
-    def __init__(self, *, skip_existing: bool = True, **options):
-        self.skip_existing = skip_existing
-        self.options = options
+    def parameters(self) -> dict[str, inspect.Parameter]:
+        """The inputs the step reads: ``run``'s parameters by name."""
+        return {name: parameter for name, parameter in inspect.signature(self.run).parameters.items()
+                if parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)}
 
-    def run(self, entry: Entry) -> str:
-        """Run the step on one entry and record the outcome.
+    def output_dir(self, entry_dir: Path) -> Path:
+        """The step's ``out_dir`` for an entry folder: ``validation/<folder or name>``."""
+        return Path(entry_dir) / "validation" / (self.folder or self.name)
+
+    def run(self, **inputs) -> dict:
+        """Validate one entry.
 
         Args:
-            entry: The entry to validate.
+            **inputs: What the step reads; a subclass names them as parameters.
 
         Returns:
-            A status string: ``done ...``, ``skipped``, ``no_input: ...``,
-            ``not_applicable: ...`` or ``error: ...``. Never raises.
-        """
-        try:
-            reason = self.check_input(entry)
-        except Exception as exc:  # noqa: BLE001 - e.g. a model gemmi cannot read; run() never raises
-            logger.exception("%s could not check the input of %s", self.name, entry.pdb_id)
-            reason = f"error: {exc}"
-        if reason:
-            self._record(entry, reason)
-            return reason
-        if self.skip_existing and self.is_complete(entry):
-            if not self.record_result or entry.has_result(self.name):
-                return "skipped"
-            logger.info("%s output exists for %s but has no stored summary; re-running", self.name, entry.pdb_id)
-        output_dir = self.output_dir(entry)
-        existed = output_dir.exists() if output_dir else True
-        before = set(output_dir.rglob("*")) if output_dir and existed else set()
-        try:
-            self.prepare(entry)
-            result = self.execute(entry)
-            status = self.format_result(result)
-            data = self.summarize(entry, result) if succeeded(status) else None
-        except Exception as exc:
-            logger.exception("%s failed for %s", self.name, entry.pdb_id)
-            status, data = f"error: {exc}", None
-        if status.startswith("error"):
-            self.cleanup(entry, output_dir, existed, before)
-        self._record(entry, status, data)
-        return status
+            The findings, JSON-serialisable (``Path`` values allowed).
 
-    def _record(self, entry: Entry, status: str, data: dict | None = None) -> None:
-        if self.record_result:
-            entry.record(self.name, status, data, version=self.version)
-
-    def existing_output(self, entry: Entry) -> Path | None:
-        """Where output of this step already is for an entry, if it can be read without running the step.
-
-        Used when a database reads folders already in its data root. The
-        default is ``None``: results come only from ``validation_summary.json``.
-
-        Args:
-            entry: The entry.
-
-        Returns:
-            The output folder, or ``None``.
-        """
-        return None
-
-    def recover(self, entry: Entry, out_dir: Path) -> dict:
-        """The step's result read from existing output (see ``existing_output``), as ``summarize`` gives it.
-
-        Args:
-            entry: The entry.
-            out_dir: The folder ``existing_output`` returned.
-
-        Returns:
-            The result, with ``provenance`` ``{"recovered": folder}``.
-        """
-        raise NotImplementedError(f"{self.name} cannot read existing output")
-
-    def check_input(self, entry: Entry) -> str | None:
-        """Decide whether the step applies to the entry.
-
-        Args:
-            entry: The entry to validate.
-
-        Returns:
-            ``None`` to run, or a ``no_input: ...``/``not_applicable: ...`` reason.
-        """
-        return None
-
-    def target(self, entry: Entry) -> Path | None:
-        """Main output file of the step, if it has one.
-
-        Args:
-            entry: The entry to validate.
-
-        Returns:
-            The file whose existence marks the step as complete, or ``None``.
-        """
-        return None
-
-    def is_complete(self, entry: Entry) -> bool:
-        """Whether the step's output already exists (default: ``target`` is a file).
-
-        Args:
-            entry: The entry to validate.
-
-        Returns:
-            True if the step can be skipped when ``skip_existing`` is set.
-        """
-        target = self.target(entry)
-        return target is not None and target.is_file()
-
-    def output_dir(self, entry: Entry) -> Path | None:
-        """Folder the step writes to; new files there are removed after a failure.
-
-        Args:
-            entry: The entry to validate.
-
-        Returns:
-            The output folder, or ``None`` if the step writes no files.
-        """
-        return None
-
-    def prepare(self, entry: Entry) -> None:
-        """Create the output folder before ``execute``.
-
-        Args:
-            entry: The entry to validate.
-        """
-        output_dir = self.output_dir(entry)
-        if output_dir is not None:
-            output_dir.mkdir(parents=True, exist_ok=True)
-
-    def execute(self, entry: Entry):
-        """Do the work. Exceptions become ``error: ...`` statuses.
-
-        Args:
-            entry: The entry to validate.
-
-        Returns:
-            Any result object; it is passed to ``format_result`` and ``summarize``.
+        Raises:
+            NotApplicable: The step does not apply to the entry.
+            NoInput: Input the step needs is missing.
         """
         raise NotImplementedError
 
-    def finish(self, context) -> None:
+    def finish(self, db) -> None:
         """Work left after the last entry of a run, e.g. a figure over several entries.
 
         Called once per run by ``tfvp.Database.update`` (also when no entry
         needed the step); does nothing by default.
 
         Args:
-            context: The database (``tfvp.database.context.StepContext``).
+            db: The database (``tfvp.database.context.StepContext``).
         """
 
-    def format_result(self, result) -> str:
-        """Turn the ``execute`` result into a status string.
+    def existing_output(self, entry_dir: Path, entry_id: str) -> Path | None:
+        """Where output of this step already is for an entry, if it can be read without running the step.
+
+        Used when a database reads folders already in its data root. The
+        default is ``None``: results come only from ``validation_summary.json``.
 
         Args:
-            result: Return value of ``execute``.
+            entry_dir: The entry folder.
+            entry_id: The entry's ID.
 
         Returns:
-            The status; ``"done"`` by default.
+            The output folder, or ``None``.
         """
-        return "done"
+        return None
 
-    def summarize(self, entry: Entry, result) -> dict:
-        """Findings worth reporting, stored in ``validation_summary.json``.
+    def recover(self, out_dir: Path, entry_dir: Path, entry_id: str) -> dict:
+        """The step's result read from existing output (see ``existing_output``), as ``run`` returns it.
 
         Args:
-            entry: The validated entry.
-            result: Return value of ``execute``.
+            out_dir: The folder ``existing_output`` returned.
+            entry_dir: The entry folder.
+            entry_id: The entry's ID.
 
         Returns:
-            A JSON-serialisable dict (paths relative to the entry folder).
+            The result, with ``provenance`` ``{"recovered": folder}``.
         """
-        return {}
+        raise NotImplementedError(f"{self.name} cannot read existing output")
 
-    def cleanup(self, entry: Entry, output_dir: Path | None, existed: bool, before: set[Path]) -> None:
-        """Remove files a failed run created, keeping earlier output.
 
-        Args:
-            entry: The entry that failed.
-            output_dir: The step's output folder.
-            existed: Whether the folder existed before the run.
-            before: Paths in the folder before the run.
-        """
-        if output_dir is None or not output_dir.exists():
-            return
-        for path in sorted(output_dir.rglob("*"), reverse=True):
-            if path not in before:
-                shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
-        if not existed:
-            shutil.rmtree(output_dir, ignore_errors=True)
-        elif not any(output_dir.iterdir()):
-            output_dir.rmdir()
+def relative(value, entry_dir: Path):
+    """A step result with every ``Path`` made relative to the entry folder (POSIX), as stored in summaries."""
+    if isinstance(value, Path):
+        try:
+            return value.resolve().relative_to(Path(entry_dir).resolve()).as_posix()
+        except ValueError:
+            return str(value)
+    if isinstance(value, dict):
+        return {key: relative(item, entry_dir) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [relative(item, entry_dir) for item in value]
+    return value
+
+
+def remove_new_files(out_dir: Path, existed: bool, before: set[Path]) -> None:
+    """Remove files a failed run created in ``out_dir``, keeping earlier output."""
+    if not out_dir.exists():
+        return
+    for path in sorted(out_dir.rglob("*"), reverse=True):
+        if path not in before:
+            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+    if not existed:
+        shutil.rmtree(out_dir, ignore_errors=True)
+    elif not any(out_dir.iterdir()):
+        out_dir.rmdir()

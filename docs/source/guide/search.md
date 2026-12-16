@@ -48,49 +48,42 @@ This takes a few seconds. `start="beginning"` searches without a date
 limit. `db.entries()` has one row per entry, with the entry-level
 attributes (`doi`); `db.entities()` one row per polymer entity, with the
 entity-level ones (`description`, `uniprot`); `db.metrics()` the deposited
-resolution and R values. All are [Polars](https://pola.rs) DataFrames:
+resolution and R values. All are [pandas](https://pandas.pydata.org) DataFrames:
 
 ```python
-db.entries(found).select("id", "release_date", "version", "doi")
+db.entries(found)[["id", "release_date", "version", "doi"]]
 ```
 
 ```text
-┌──────┬──────────────┬─────────┬────────────────────────────┐
-│ id   ┆ release_date ┆ version ┆ doi                        │
-╞══════╪══════════════╪═════════╪════════════════════════════╡
-│ 44ps ┆ 2026-09-30   ┆ 1.0     ┆ 10.64898/2026.09.17.752399 │
-│ 7hco ┆ 2025-06-11   ┆ 1.0     ┆ 10.1126/sciadv.ads7187     │
-│ 7kqo ┆ 2020-12-09   ┆ 1.3     ┆ 10.1126/sciadv.abf8711     │
-│ …    ┆ …            ┆ …       ┆ …                          │
-│ 9cy0 ┆ 2025-11-12   ┆ 1.0     ┆ null                       │
-└──────┴──────────────┴─────────┴────────────────────────────┘
+      id release_date version                         doi
+0   44ps   2026-09-30     1.0  10.64898/2026.09.17.752399
+1   7hco   2025-06-11     1.0      10.1126/sciadv.ads7187
+2   7kqo   2020-12-09     1.3      10.1126/sciadv.abf8711
+..   ...          ...     ...                         ...
+21  9cy0   2025-11-12     1.0                        None
 ```
 
 ```python
-db.entities(found).select("id", "entry_id", "description", "uniprot")
+db.entities(found)[["id", "entry_id", "description", "uniprot"]]
 ```
 
 ```text
-┌────────┬──────────┬───────────────────────────┬────────────┐
-│ id     ┆ entry_id ┆ description               ┆ uniprot    │
-╞════════╪══════════╪═══════════════════════════╪════════════╡
-│ 44ps_1 ┆ 44ps     ┆ Papain-like protease nsp3 ┆ ["P0DTD1"] │
-│ 7hco_1 ┆ 7hco     ┆ Non-structural protein 3  ┆ ["P0DTD1"] │
-│ 7kqo_1 ┆ 7kqo     ┆ Non-structural protein 3  ┆ ["P0DTD1"] │
-│ …      ┆ …        ┆ …                         ┆ …          │
-└────────┴──────────┴───────────────────────────┴────────────┘
+        id entry_id                                    description   uniprot
+0   44ps_1     44ps                      Papain-like protease nsp3  [P0DTD1]
+1   7hco_1     7hco                       Non-structural protein 3  [P0DTD1]
+2   7kqo_1     7kqo                       Non-structural protein 3  [P0DTD1]
+..     ...      ...                                            ...       ...
+21  9cy0_1     9cy0  Papain-like protease Non-structural protein 3  [P0DTD1]
 ```
 
 Joined into one table and saved:
 
 ```python
-table = db.entries(found).join(db.metrics(["deposited.resolution", "deposited.r_free"], entries=found), on="id")
-table.select("id", "doi", "deposited.resolution", "deposited.r_free").write_csv("sub_angstrom.csv")
-table.write_parquet("sub_angstrom.parquet")   # all columns, lists included
+table = db.entries(found).merge(db.metrics(["deposited.resolution", "deposited.r_free"], entries=found), on="id")
+table.to_csv("sub_angstrom.csv", index=False)   # lists become text, e.g. ['q']
 ```
 
-`table.to_pandas()` turns a table into a pandas DataFrame (with pandas and
-pyarrow installed). Any field of RCSB's data API can be a column:
+Any field of RCSB's data API can be a column:
 `RcsbAttribute` takes its path (see [Attributes](../database/attributes.md)),
 and `tfvp.rcsb.find_paths("pdbx_database_id_DOI")` finds the full paths of a
 field name. Several queries can be searched at once; the `queries` column

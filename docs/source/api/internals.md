@@ -26,12 +26,13 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/rcsb.py` | RCSB search and data API through rcsb-api; path checks (`resolve_path`, `find_paths`) |
 | `tfvp/attributes.py` | `UniProtMatch`, `FastaMatch`, `RcsbAttribute`, the attribute protocol and its cache |
 | `tfvp/layout.py` | Folder templates |
-| `tfvp/fetch.py` | Which files an entry needs; the asynchronous downloader; structure factors to MTZ |
+| `tfvp/download/` | The download stage, laid out like `tfvp/validate/`: `filetypes.py` (`FileType`, `FileSpec`, the built-in types, structure factors to MTZ), `runner.py` (`plan_entry`, `download_group`, `download_entry`) and `downloader.py` (the asynchronous HTTP `Downloader`) |
+| `tfvp/methods.py` | The experimental method names both stages test for (`EM_METHOD`, `DIFFRACTION_METHODS`) |
 | `tfvp/steps.py` | The step names, as lists by kind of check and by software, and `describe()` |
 | `tfvp/tools.py` | Licensed programs: where they are, their versions, command templates and running them |
 | `tfvp/install.py` | chem_data and the Docker images: installing and removing them |
 | `tfvp/presets.py`, `tfvp/fasta/` | The task force's definitions and reference sequences |
-| `tfvp/validate/` | `base.py` (`ValidationStep`, `Entry`, `Metric`), `registry.py` (the step classes in run order; the names to choose from are in `tfvp/steps.py`), one subpackage per kind of check with one module per step, as in the Validation section of the documentation: `data/` (`xtriage.py`, `auspex.py`, `haruspex.py`), `fit/` (`em_map_fit.py`, `pdb_redo.py`), `geometry/` (`reduce.py`, `clashscore.py`, `cablam.py`, `molprobity.py`, `charts.py` with `plots.py`, `checkmymetal.py`), `comparisons/` (`sequence.py`, `rmsd.py`) and `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`); `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
+| `tfvp/validate/` | `base.py` (`ValidationStep`, `Metric`), `runner.py` (`arguments`, `validate_step`, `validate_entry`, `levels`), `workers.py` (entries in worker processes), `registry.py` (the step classes in run order; the names to choose from are in `tfvp/steps.py`), one subpackage per kind of check with one module per step, as in the Validation section of the documentation: `data/` (`xtriage.py`, `auspex.py`, `haruspex.py`), `fit/` (`em_map_fit.py`, `pdb_redo.py`), `geometry/` (`reduce.py`, `clashscore.py`, `cablam.py`, `molprobity.py`, `charts.py` with `plots.py`, `checkmymetal.py`), `comparisons/` (`sequence.py`, `rmsd.py`) and `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`); `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
 
 ## The definition and the store
 
@@ -74,23 +75,80 @@ file is opened; `PRAGMA user_version` records how far a file is.
 Every write happens per entry, so an interrupted run leaves a consistent
 database and the next run continues.
 
+## How tfvp runs a stage
+
+Download and validation are built the same way, in three layers. Knowing
+one stage tells you where to look in the other.
+
+| Layer | Download | Validate |
+|---|---|---|
+| **The extension**: what a user writes, knowing nothing about databases | `FileType` (`download/filetypes.py`): `plan(entry)` lists an entry's files as `FileSpec`; `find(folder, entry_id)` finds them | `ValidationStep` (`validate/base.py`): `run(**inputs)` returns a dict |
+| Used on its own | `file_type.download(entry, folder)` | `step.run(cif_path=...)` |
+| **The runner**: one entry, no database | `download/runner.py` | `validate/runner.py` |
+| Decide before any work | `plan_entry`: the types' plans, files listed twice planned once, grouped; nothing planned = does not apply | `arguments`: `not_applicable` (`applies_to`), `no_input` (a required parameter without a value) |
+| One unit of work, never raises | `download_group`: `ok`, `unavailable` or `error` per file | `validate_step`: `done`, `no_input`, `not_applicable` or `error` |
+| One entry | `download_entry` | `validate_entry` (dependency order, `levels`) |
+| Many entries at once | one event loop and one shared `Downloader` (`connections`) | `Workers`, a pool of processes (`workers`) |
+| **The database**: bookkeeping only | `database/files.py`: which files are needed (the `file` table: missing, failed, revised, deleted), adopting files left by an interrupted run, recording each file's status | `database/validation.py`: which steps are needed (the `validation` table: no result, revised entry, new step version, new input), recording statuses, results and metrics |
+
+The rules both stages keep:
+
+- **The extension works without the database.** Everything a file type or
+  step needs comes in as arguments (the entry's row, its files, other
+  steps' results), so `FileType.download` and `step.run` test it alone,
+  and the database runs exactly that code.
+- **The runner never raises for one item.** A failure becomes a status
+  and the run goes on. Successes are kept; errors are retried (a file on
+  the next run, a step with `retry_failed=True`).
+- **No half-written files.** Downloads are written to `*.part` and renamed
+  when complete; a failed step's new files in `out_dir` are removed.
+- **Not applicable is decided first**, from the entry alone: a file type
+  that plans nothing for it, a step whose `applies_to` excludes its method.
+  Nothing is fetched or run for it.
+- **Only the main thread or process touches the database.** The runner
+  gets what it needs up front (the files to fetch, the `EntryData`) and
+  returns results; the database records them in order.
+
+The work of one entry has the same shape in both: small units, some
+waiting for others. An `.mtz` waits for its `-sf.cif` (a group), a step
+for the steps whose results it takes (`levels`, decided up front from the
+step classes alone), and comparison steps and `finish(db)` come last. What
+runs in parallel is the opposite today: downloads fetch the groups of one
+entry at the same time but go through the entries in order (at most
+`prefetch` ahead), while validation runs several entries at once
+(`workers`) and the steps of each one after another. The real difference
+is what they wait on: the network (async, one event loop) and the CPU
+(processes).
+
 ## Validation steps
 
-`ValidationStep.run` (`validate/base.py`) owns the lifecycle shared by all
-steps: `check_input` → skip if complete → `prepare` → `execute` →
-`format_result` → `summarize` → record in `validation_summary.json`. It
-never raises: an exception becomes an `error: …` status and the step's new
-output files are removed. A failure never replaces an earlier success in
-the summary. `missing_requirements()` is checked once per run, so a missing
-tool is reported once instead of failing every entry.
+A step (`validate/base.py`) is a description plus `run(**inputs)`, whose
+parameter names say what it reads (see [your own steps](../configuration/validate.md)).
+`validate/runner.py` turns an entry into those arguments (`arguments`:
+files found by the database's file types, `tfvp.download.filetypes`, the method,
+attribute values, other steps' results), decides `not_applicable`
+(`applies_to`) and `no_input` (a required parameter without a value)
+before calling the step, and turns exceptions into `error: …` statuses,
+removing the step's new output files (`validate_step`). `levels` orders the
+steps of an entry by their dependencies (parameters named after other
+steps, `after`), in levels whose steps are independent: the basis for
+running them concurrently later. The database writes
+`validation_summary.json` once per entry, and a failure never replaces an
+earlier success there. `missing_requirements()` is checked once per run, so
+a missing tool is reported once instead of failing every entry.
 
-Steps that need more than the entry's files read `entry.context`, a
-`StepContext` (`database/context.py`): the entry's attribute values and
-entities, entries by folder, reference sequences and the stored comparisons.
+With `workers`, `validate/workers.py` runs the entries' steps in a pool of
+processes; the main process sends each entry's `EntryData` and records the
+outcomes in order, so only it touches the database.
+
+Steps comparing entries take `db`, a `StepContext` (`database/context.py`):
+the entry's attribute values and entities, entries by folder, reference
+sequences and the stored comparisons. They run after the other steps, in
+the main process.
 Reference sequences come from the attribute that named the entities
 (`reference_sequences`); `FastaMatch` and `UniProtMatch` cache, while
 computing, which sequences matched, so the `sequence` step searches nothing.
-After the last entry `validate()` and `update()` call every step's `finish(context)`; the
+After the last entry `validate()` and `update()` call every step's `finish(db)`; the
 `rmsd` step uses it to update the other entries of the folders it compared
 in (their metrics and `rmsd.csv`) and redraw the heatmaps once per run
 rather than once per entry. Its pairs (table `rmsd_pair`) carry both
@@ -110,7 +168,7 @@ root mounted at the same path inside.
 
 ## Decisions
 
-- Users get polars DataFrames; inside, stages pass plain Python objects and
+- Users get pandas DataFrames (built by `tfvp.frames`, with consistent column types); inside, stages pass plain Python objects and
   talk to the database. SQL is the way to combine tables, and pandas users
   read the same file with `pandas.read_sql_query`.
 - Labels are attributes: a computed value is an attribute like a fetched

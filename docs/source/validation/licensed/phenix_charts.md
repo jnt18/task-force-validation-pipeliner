@@ -10,7 +10,7 @@ multichart {id}.H.pdb
 ```
 
 These are the original pipeline's commands, from `utils/validate_pipline/run_rama_chart.sh`, which ran `rama_chart_pdf` and `multichart` on `<id>.H.pdb` in `validation/molprobity/`. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads nothing: it keeps the PDF (or PNG) charts written. It needs `phenix_reduce`'s `{id}.H.pdb`; without it the result is `no_input`.
 
 **Metrics:** none (files only).

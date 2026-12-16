@@ -12,8 +12,10 @@ Start with the :doc:`guide/installation` and the :doc:`guide/quickstart`. The us
 explains the :doc:`workflow <guide/workflow>` (:doc:`search <guide/search>`, :doc:`download <guide/download>`,
 :doc:`validate <guide/validate>`, each also usable on its own) and the
 :doc:`results <guide/results/index>`. :doc:`Database <database/index>` explains each argument of
-``tfvp.Database``, and :doc:`Validation <validation/index>` each validation step: which to
-choose, the licensed programs and their open-source counterparts. The :doc:`api/index` lists every
+``tfvp.Database``, :doc:`Validation <validation/index>` each validation step: which to
+choose, the licensed programs and their open-source counterparts, and
+:doc:`Configuration <configuration/index>` how to add your own attributes, files and
+validation steps, and how ``tfvp`` uses them. The :doc:`api/index` lists every
 class and function, and :doc:`api/internals` explains how ``tfvp`` works, for contributors;
 :doc:`api/credits` lists the software and data ``tfvp`` uses, with their licences and what to cite.
 
@@ -56,6 +58,15 @@ class and function, and :doc:`api/internals` explains how ``tfvp`` works, for co
    validation/comparisons/index
    validation/differences
    validation/own_steps
+
+.. toctree::
+   :caption: Configuration
+   :maxdepth: 2
+
+   configuration/index
+   configuration/search
+   configuration/download
+   configuration/validate
 
 .. toctree::
    :caption: Reference

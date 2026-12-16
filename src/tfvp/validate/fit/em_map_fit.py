@@ -40,8 +40,15 @@ import xml.etree.ElementTree as ET
 from importlib.metadata import version
 from pathlib import Path
 
-from tfvp.validate.base import Entry, Metric, ValidationStep, packages_missing
-from tfvp.validate.data.haruspex import find_map
+from tfvp.methods import EM_METHOD
+from tfvp.validate.base import (
+    Metric,
+    NoInput,
+    NotApplicable,
+    ValidationStep,
+    is_em,
+    packages_missing,
+)
 
 SUMMARY_NAME = "model_map_validation.json"
 SUMMARY_VERSION = 3  # bump when the summary's meaning changes, to rescore
@@ -53,14 +60,26 @@ CONTOUR_SIGMA_FACTOR = 1.5
 
 
 class EMMapFitStep(ValidationStep):
-    """Model-map FSCavg, TEMPy global scores and SMOC outliers for an EM entry.
+    """Model-map FSCavg, TEMPy global scores and SMOC outliers for an EM entry (``validation/em_validation``).
+
+    Writes ``model_map_validation.json`` and the programs' output
+    (``tool_output/``) into ``out_dir``.
+
+    Parameters of ``run``:
+
+        method: The entry's experimental method(s); cryo-EM only.
+        em_map_path: The map.
+        out_dir: ``validation/em_validation``.
+        pdb_path, cif_path: The model (at least one; the PDB file is used if both are given).
+        em_header_path: The map's EMDB header (optional), for its resolution and recommended contour level; used only if it is the header of this map (same EMD number).
 
     Options: ``resolution`` (fallback in A when neither the model nor the EMDB
     header gives one) and ``timeout`` (seconds per program, default 3600).
     """
 
     name = "em_map_fit"
-    file_types = ("cif", "pdb", "em_map")
+    applies_to = (EM_METHOD,)
+    folder = "em_validation"
     metrics = {
         "resolution": Metric("Resolution used", better="lower", unit="Å"),
         "fsc_avg": Metric("FSCavg (model vs map)", better="higher"),
@@ -73,43 +92,20 @@ class EMMapFitStep(ValidationStep):
     def missing_requirements(cls) -> str | None:
         return packages_missing("servalcat", "TEMPy", "mrcfile", "numpy", "scipy")
 
-    def __init__(self, *, skip_existing=True, **options):
-        super().__init__(skip_existing=skip_existing, **options)
-        self.map_path = None
-
-    def check_input(self, entry: Entry):
-        if not entry.is_em:
-            return f"not_applicable: exp_method is {entry.exp_method!r}"
-        if not entry.model_path:
-            return "no_input: no model file found"
-        self.map_path = find_map(entry.path)
-        return None if self.map_path else "no_input: no .mrc/.map/.ccp4 file found"
-
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.em_validation_dir
-
-    def target(self, entry: Entry) -> Path:
-        return self.output_dir(entry) / SUMMARY_NAME
-
-    def is_complete(self, entry: Entry) -> bool:
-        try:
-            summary = json.loads(self.target(entry).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        return summary.get("summary_version") == SUMMARY_VERSION
-
-    def execute(self, entry: Entry) -> dict:
-        model = Path(entry.model_path).resolve()
-        map_path = Path(self.map_path).resolve()
-        resolution, resolution_source = self._resolution_for(entry, model, map_path)
-        contour = self._recommended_contour(entry.path, map_path)
-        contour_source = "EMDB recommended"
-        if contour is None:
-            contour = round(sigma_contour(map_path), 3)
-            contour_source = "1.5 sigma above background peak"
-        out_dir = self.output_dir(entry) / "tool_output"
-        shutil.rmtree(out_dir, ignore_errors=True)  # never read a stale output
-        out_dir.mkdir(parents=True)
+    def run(self, method: str, em_map_path: Path, out_dir: Path, pdb_path: Path | None = None,
+            cif_path: Path | None = None, em_header_path: Path | None = None) -> dict:
+        if not is_em(method):
+            raise NotApplicable(f"method is {method!r}")
+        if not (pdb_path or cif_path):
+            raise NoInput("no model file found")
+        model = Path(pdb_path or cif_path).resolve()
+        map_path = Path(em_map_path).resolve()
+        header = emdb_header(map_path, em_header_path)
+        resolution, resolution_source = resolution_for(model, header, self.options.get("resolution"))
+        contour, contour_source = contour_for(map_path, header)
+        tool_dir = Path(out_dir) / "tool_output"
+        shutil.rmtree(tool_dir, ignore_errors=True)  # never read a stale output
+        tool_dir.mkdir(parents=True)
         summary = {
             "summary_version": SUMMARY_VERSION,
             "programs": "servalcat {}, BioTEMPy {}".format(
@@ -119,16 +115,14 @@ class EMMapFitStep(ValidationStep):
             "resolution_source": resolution_source,
             "contour": contour,
             "contour_source": contour_source,
-            **self._score(model, map_path, resolution, contour, out_dir),
+            **self._score(model, map_path, resolution, contour, tool_dir),
         }
-        self.target(entry).write_text(json.dumps(summary, indent=2), encoding="utf-8")
-        return summary
-
-    def summarize(self, entry: Entry, result: dict) -> dict:
+        report = Path(out_dir) / SUMMARY_NAME
+        report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         return {
-            "report": entry.rel(self.target(entry)),
-            "map": entry.rel(self.map_path),
-            **{k: v for k, v in result.items() if k != "summary_version"},
+            "report": report,
+            "map": Path(em_map_path),
+            **{k: v for k, v in summary.items() if k != "summary_version"},
         }
 
     def _score(self, model, map_path, resolution, contour, out_dir: Path) -> dict:
@@ -173,70 +167,111 @@ class EMMapFitStep(ValidationStep):
             **smoc_summary(zscores),
         }
 
-    def _resolution_for(self, entry, model, map_path):
-        resolution = self._resolution(model)
-        if resolution is not None:
-            return resolution, "model metadata"
-        resolution = self._emdb_resolution(entry.path, map_path)
-        if resolution is not None:
-            return resolution, "EMDB header"
-        if "resolution" in self.options:
-            return float(self.options["resolution"]), "configured fallback"
-        raise RuntimeError(
-            "No resolution in the model or EMDB header; pass resolution= to the step"
-        )
 
-    @staticmethod
-    def _emdb_header(entry_path: Path, map_path: Path):
-        match = re.search(r"emd[_-](\d+)", Path(map_path).name, re.IGNORECASE)
-        if not match:
-            return None
-        try:
-            return ET.parse(Path(entry_path) / "emd-{}.xml".format(match.group(1))).getroot()
-        except (OSError, ET.ParseError):
-            return None
+# ---------------------------------------------------------------------------
+# Resolution and contour level
+# ---------------------------------------------------------------------------
 
-    @classmethod
-    def _emdb_resolution(cls, entry_path: Path, map_path: Path):
-        root = cls._emdb_header(entry_path, map_path)
-        node = root.find(".//final_reconstruction/resolution") if root is not None else None
-        try:
-            return float(node.text) if node is not None else None
-        except (TypeError, ValueError):
-            return None
 
-    @classmethod
-    def _recommended_contour(cls, entry_path: Path, map_path: Path):
-        """Author-recommended contour of the primary map from the EMDB header."""
-        root = cls._emdb_header(entry_path, map_path)
-        level = root.find("map/contour_list/contour/level") if root is not None else None
-        try:
-            return float(level.text) if level is not None else None
-        except (TypeError, ValueError):
-            return None
+def emdb_header(map_path, header_path):
+    """The parsed EMDB header of a map, if ``header_path`` is that map's header.
 
-    @staticmethod
-    def _resolution(model_path: Path):
-        """Read a nominal resolution from common PDB/mmCIF metadata fields."""
-        try:
-            text = Path(model_path).read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            return None
-        patterns = (
-            r"(?im)^REMARK\s+2\s+RESOLUTION\.\s*([0-9.]+)\s+ANGSTROMS",
-            r"(?im)^\s*_em_3d_reconstruction\.resolution\s+['\"]?([0-9.]+)",
-            r"(?im)^\s*_refine\.ls_d_res_high\s+['\"]?([0-9.]+)",
-        )
-        for pattern in patterns:
-            match = re.search(pattern, text)
-            if match:
-                try:
-                    value = float(match.group(1))
-                except ValueError:  # mmCIF null "." (e.g. _refine.ls_d_res_high of EM entries)
-                    continue
-                if value > 0:
-                    return value
+    Args:
+        map_path: The map (``emd_1234.map``).
+        header_path: An EMDB header (``emd-1234.xml``), or ``None``.
+
+    Returns:
+        The header's root element, or ``None`` if there is no header, it is
+        unreadable, or its EMD number differs from the map's (or the map's
+        name has none).
+    """
+    number = re.search(r"emd[_-](\d+)", Path(map_path).name, re.IGNORECASE)
+    if header_path is None or not number:
         return None
+    if Path(header_path).name.lower() != f"emd-{number.group(1)}.xml":
+        return None
+    try:
+        return ET.parse(header_path).getroot()
+    except (OSError, ET.ParseError):
+        return None
+
+
+def header_resolution(header):
+    """The reconstruction's resolution from a parsed EMDB header (see ``emdb_header``), or ``None``."""
+    node = header.find(".//final_reconstruction/resolution") if header is not None else None
+    try:
+        return float(node.text) if node is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def recommended_contour(header):
+    """Author-recommended contour of the primary map from a parsed EMDB header, or ``None``."""
+    level = header.find("map/contour_list/contour/level") if header is not None else None
+    try:
+        return float(level.text) if level is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def model_resolution(model_path):
+    """Read a nominal resolution from common PDB/mmCIF metadata fields."""
+    try:
+        text = Path(model_path).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    patterns = (
+        r"(?im)^REMARK\s+2\s+RESOLUTION\.\s*([0-9.]+)\s+ANGSTROMS",
+        r"(?im)^\s*_em_3d_reconstruction\.resolution\s+['\"]?([0-9.]+)",
+        r"(?im)^\s*_refine\.ls_d_res_high\s+['\"]?([0-9.]+)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text)
+        if match:
+            try:
+                value = float(match.group(1))
+            except ValueError:  # mmCIF null "." (e.g. _refine.ls_d_res_high of EM entries)
+                continue
+            if value > 0:
+                return value
+    return None
+
+
+def resolution_for(model_path, header, fallback=None) -> tuple[float, str]:
+    """The resolution to score at: from the model, else the EMDB header, else ``fallback``.
+
+    Args:
+        model_path: The model.
+        header: Parsed EMDB header (``emdb_header``), or ``None``.
+        fallback: The step's ``resolution`` option, or ``None``.
+
+    Returns:
+        ``(resolution, source)``.
+
+    Raises:
+        RuntimeError: If none of them gives a resolution.
+    """
+    resolution = model_resolution(model_path)
+    if resolution is not None:
+        return resolution, "model metadata"
+    resolution = header_resolution(header)
+    if resolution is not None:
+        return resolution, "EMDB header"
+    if fallback is not None:
+        return float(fallback), "configured fallback"
+    raise RuntimeError("No resolution in the model or EMDB header; pass resolution= to the step")
+
+
+def contour_for(map_path, header) -> tuple[float, str]:
+    """The contour level: the EMDB-recommended one, else 1.5 sigma above the background peak.
+
+    Returns:
+        ``(contour, source)``.
+    """
+    contour = recommended_contour(header)
+    if contour is not None:
+        return contour, "EMDB recommended"
+    return round(sigma_contour(map_path), 3), "1.5 sigma above background peak"
 
 
 # ---------------------------------------------------------------------------

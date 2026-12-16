@@ -10,7 +10,7 @@ pipeliner --run_job job.star
 ```
 
 These are the original pipeline's commands, from CCP-EM 1.5's model validation task, run from CCP-EM's graphical interface (outputs in `validation/ccpem-validation`); there was no script. The step runs the same task in CCP-EM 2, the pipeliner job `pipeliner.atomic_model_validation`. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads `global_report.txt` (wherever the job wrote it), in the CCP-EM 1.5 or the pipeliner format: FSCavg, CCC and MI within the contour, MolProbity score, clashscore, Ramachandran and CaBLAM outliers.
 
 **Metrics:** `ccpem_em_map_fit.fsc_avg`, `ccpem_em_map_fit.ccc_mask`, `ccpem_em_map_fit.mi_mask`, `ccpem_em_map_fit.molprobity_score`, `ccpem_em_map_fit.clashscore`, `ccpem_em_map_fit.rama_outliers_percent`, `ccpem_em_map_fit.cablam_outliers_percent`.

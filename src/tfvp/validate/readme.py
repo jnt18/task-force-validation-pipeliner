@@ -1,7 +1,7 @@
 """Write an entry's README.md from the persisted validation summaries.
 
 All validation figures come from ``validation/validation_summary.json``,
-which each step fills through ``ValidationStep.summarize``; tool output is
+which holds each step's result; tool output is
 never parsed here. The only other sources are the model mmCIF (for the
 description), the entry's file layout, and external links, each of which is
 checked before it is written.
@@ -23,11 +23,46 @@ from typing import Callable, Mapping
 
 import requests
 
-from tfvp.validate.base import succeeded
+from tfvp.validate.base import is_em, succeeded
 
 logger = logging.getLogger(__name__)
 
 README_NAME = "README.md"
+
+
+class ReadmeEntry:
+    """What the README needs to know about an entry: its ID, folder, method and files.
+
+    Args:
+        entry_id: The entry's ID.
+        path: The entry folder.
+        method: Its experimental method(s).
+        files: ``{kind: path}`` of its primary files (see ``tfvp.download.filetypes.find_files``);
+            found in the folder if not given.
+    """
+
+    def __init__(self, entry_id: str, path, method: str | None = None, files: Mapping | None = None):
+        from tfvp.download.filetypes import find_files
+
+        self.pdb_id = entry_id
+        self.path = Path(path)
+        self.method = method
+        found = find_files(self.path, entry_id)
+        #: Kinds of the files in the folder (also those the README does not show).
+        self.all_files = set(found)
+        self.files = dict(files) if files is not None else {kind: paths[0] for kind, paths in found.items()}
+        self.molprobity_dir = self.path / "validation" / "molprobity"
+
+    @property
+    def is_em(self) -> bool:
+        return is_em(self.method)
+
+    def rel(self, path) -> str:
+        """A path relative to the entry folder (POSIX), or ``str(path)`` if it lies outside."""
+        try:
+            return Path(path).resolve().relative_to(self.path.resolve()).as_posix()
+        except ValueError:
+            return str(path)
 WATER_IDS = {"HOH", "DOD", "WAT"}
 
 STEP_LABELS = {
@@ -104,7 +139,7 @@ def render_readme(entry, summary, step_classes, links: LinkChecker,
     """Build the README.md text for one entry.
 
     Args:
-        entry: The entry.
+        entry: The entry (``ReadmeEntry``).
         summary: Its ``validation_summary.json`` content.
         step_classes: ``{name: ValidationStep class}`` of the steps to report on.
         links: Link checker used before writing any external link.
@@ -261,9 +296,7 @@ def _validation_links(entry, done) -> list[str]:
 def _maps(entry, links) -> str:
     if not entry.is_em:
         return ""
-    from tfvp.validate.data.haruspex import find_map
-
-    primary = find_map(entry.path)
+    primary = entry.files.get("em_map")
     if primary is None:
         return ""
     text = "Primary map {} available.".format(primary.name)
@@ -487,6 +520,24 @@ def _licensed(entry, done) -> str:
     return "\n".join(lines)
 
 
+def _has_inputs(entry, step_class) -> bool:
+    """Whether an entry has every file a step requires (its ``<kind>_path(s)`` parameters without default)."""
+    from tfvp.validate.runner import file_kind, not_applicable
+
+    try:
+        step = step_class()
+        parameters = step.parameters()
+    except Exception:  # noqa: BLE001 - a custom step needing options: assume it applies
+        return True
+    if not_applicable(step, entry.method):
+        return False
+    for name, parameter in parameters.items():
+        kind = file_kind(name)
+        if kind and parameter.default is parameter.empty and kind[0] not in entry.all_files:
+            return False
+    return True
+
+
 def _not_performed(entry, summary, step_classes) -> str:
     """List steps without results: not run yet, missing input, or failed."""
     lines = []
@@ -496,14 +547,11 @@ def _not_performed(entry, summary, step_classes) -> str:
         if status is not None and succeeded(status):
             continue
         if status is None:
-            # Never attempted: ask the step whether it would apply at all.
-            try:
-                reason = step_class().check_input(entry)
-            except Exception:  # noqa: BLE001 - unreadable model, or a custom step needing options
-                reason = None
-            if reason and reason.startswith("not_applicable"):
+            # Never attempted: listed only if the entry has the files the step needs
+            # (a step for maps is not missing from a crystal structure's README)
+            if not _has_inputs(entry, step_class):
                 continue
-            status = reason or "not_run"
+            status = "not_run"
         if status.startswith("not_applicable"):
             continue
         lines.append("- **{}**: {}".format(STEP_LABELS.get(name, name), _reason(status)))

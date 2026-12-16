@@ -14,7 +14,7 @@ attributes
 layout
 presets
 rcsb
-fetch
+download
 store
 settings
 install

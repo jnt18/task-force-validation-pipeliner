@@ -5,11 +5,11 @@
 ## What it runs
 
 ```text
-phenix.clashscore {model} > clashscore.txt
+phenix.clashscore {cif_path} > clashscore.txt
 ```
 
 These are the original pipeline's commands, from `run_molprobity.sh`, which ran `phenix.clashscore <id>.pdb > clashscore.txt`. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads the line `clashscore = 1.89` and the listed clashes.
 
 **Metrics:** `phenix_clashscore.clashscore`.
@@ -46,7 +46,7 @@ Give the step its own command (or a list of commands) in the tool:
 
 ```python
 tools = {"phenix": tfvp.Tool("/Applications/phenix-1.21.2-5419", commands={
-    "phenix_clashscore": "phenix.clashscore {model} keep_hydrogens=False > clashscore.txt",
+    "phenix_clashscore": "phenix.clashscore {cif_path} keep_hydrogens=False > clashscore.txt",
 })}
 ```
 

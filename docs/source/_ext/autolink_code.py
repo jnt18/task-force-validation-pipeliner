@@ -27,7 +27,7 @@ Code that names no API object links to the closest related thing:
   or one of whose metrics it is (``rama_outliers_percent``);
 - a page for its kind of text (``FALLBACKS``): rcsb-api's documentation for
   query syntax, attribute search and its classes (``TextQuery``), RCSB's
-  field list for field paths, the licensed commands for ``{model}``, ...;
+  field list for field paths, the licensed commands for ``{cif_path}``, ...;
 - otherwise, the nearest linked code in the same section, or the object the
   page explains.
 
@@ -53,7 +53,7 @@ DOCS = Path(__file__).resolve().parents[1]
 ARGUMENT = re.compile(r"^([a-z_]+)(=.*)?$", re.S)
 CODE = re.compile(r"^([A-Za-z_][\w.]*)(\(.*\))?(\[.*\])?$", re.S)
 PYTHON = {"True", "False", "None"}
-# Base classes: a method named without its class (``compute``, ``check_input``) means theirs.
+# Base classes: a method named without its class (``compute``, ``run``) means theirs.
 BASES = ("tfvp.validate.base.ValidationStep.", "tfvp.validate.base.Metric.", "tfvp.attributes.Attribute.")
 
 RCSBAPI = "https://rcsbapi.readthedocs.io/en/latest/"
