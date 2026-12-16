@@ -109,9 +109,15 @@ The rules both stages keep:
   gets what it needs up front (the files to fetch, the `EntryData`) and
   returns results; the database records them in order.
 
-The difference is the unit of work: steps depend on each other's results
-(ordered in levels), files come in groups (the `.mtz` is made from the
-`-sf.cif`); downloads wait on the network (async), steps on the CPU
+The work of one entry has the same shape in both: small units, some
+waiting for others. An `.mtz` waits for its `-sf.cif` (a group), a step
+for the steps whose results it takes (`levels`, decided up front from the
+step classes alone), and comparison steps and `finish(db)` come last. What
+runs in parallel is the opposite today: downloads fetch the groups of one
+entry at the same time but go through the entries in order (at most
+`prefetch` ahead), while validation runs several entries at once
+(`workers`) and the steps of each one after another. The real difference
+is what they wait on: the network (async, one event loop) and the CPU
 (processes).
 
 ## Validation steps
