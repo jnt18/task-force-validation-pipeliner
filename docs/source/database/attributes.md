@@ -120,50 +120,6 @@ shows a field's values for an entry before you add it.
 ## Your own attribute classes
 
 Any object with a `compute(records)` method that returns `{id: value}` is
-an attribute. Attributes are computed in the order they are defined, and
-each record carries the values of the attributes before it, so a rule can
-build on what is stored:
-
-```python
-# my_attributes.py
-class Antibody:
-    def compute(self, records):
-        return {r["id"]: "antibody" if "Fab" in (r["description"] or "") else "other" for r in records}
-```
-
-```python
-from my_attributes import Antibody
-
-attributes = {"description": RcsbAttribute("rcsb_polymer_entity.pdbx_description"),
-              "kind": Antibody()}
-```
-
-- **Records.** `compute` gets one dict per entity, `{"id", "entry_id",
-  <earlier attributes>}`, with its entry's entry-level values; for an
-  entry-level attribute one per entry, `{"id", <earlier attributes>}`, with
-  the list of its entities' values. It is called only for those without a
-  value yet.
-- **Level and shape.** Set `level = "entry"` for an entry-level attribute
-  (default `"entity"`) and `many = True` if it returns a list per entity or
-  entry.
-- **Data from elsewhere.** Give `compute` a second argument, `context`:
-  `context.cache` keeps fetched data in the database (`get(namespace,
-  keys)`, `set(namespace, values)`), and `context.rcsb` is the database's
-  RCSB client (`context.rcsb.attributes("entity", ids, {"name": path})`, or
-  `context.rcsb.polymers(ids)` for polymer types and sequences).
-- **Checking.** An optional `check(context)` method runs when the attribute
-  is added and raises `ValueError` if it cannot work.
-- **Reopening.** The database records the class's import path and the
-  arguments from its `settings()` method (a dict), and `Database.open`
-  recreates it, as long as the module can be imported. A class defined in a
-  notebook cell cannot be; pass it again when opening,
-  `tfvp.Database.open("influenza.sqlite", attributes={"kind": Antibody()})`.
-
-## When values are computed
-
-Once per entity or entry: for new ones, for those of revised entries, and
-for all of them when an attribute is added or changed, or one before it
-changed (it may use it). A query only stores the entities it matches, so an
-attribute only sees those: a taxonomy query never stores an antibody bound
-to a viral protein, so `Antibody` above only matters for queries that match
-whole complexes.
+an attribute. [Search: your own attributes](../configuration/search.md)
+explains what `compute` gets, how `search` runs it, when values are
+computed again and where they are used.
