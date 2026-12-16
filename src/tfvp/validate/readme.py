@@ -1,7 +1,7 @@
 """Write an entry's README.md from the persisted validation summaries.
 
 All validation figures come from ``validation/validation_summary.json``,
-which each step fills through ``ValidationStep.summarize``; tool output is
+which holds each step's result; tool output is
 never parsed here. The only other sources are the model mmCIF (for the
 description), the entry's file layout, and external links, each of which is
 checked before it is written.
@@ -23,11 +23,45 @@ from typing import Callable, Mapping
 
 import requests
 
-from tfvp.validate.base import succeeded
+from tfvp.validate.base import is_em, succeeded
 
 logger = logging.getLogger(__name__)
 
 README_NAME = "README.md"
+
+
+class ReadmeEntry:
+    """What the README needs to know about an entry: its ID, folder, method and files.
+
+    Args:
+        entry_id: The entry's ID.
+        path: The entry folder.
+        method: Its experimental method(s).
+        files: ``{kind: path}`` of its primary files (see ``tfvp.filetypes.find_files``);
+            found in the folder if not given.
+    """
+
+    def __init__(self, entry_id: str, path, method: str | None = None, files: Mapping | None = None):
+        from tfvp.filetypes import find_files
+
+        self.pdb_id = entry_id
+        self.path = Path(path)
+        self.method = method
+        if files is None:
+            files = {kind: paths[0] for kind, paths in find_files(self.path, entry_id).items()}
+        self.files = dict(files)
+        self.molprobity_dir = self.path / "validation" / "molprobity"
+
+    @property
+    def is_em(self) -> bool:
+        return is_em(self.method)
+
+    def rel(self, path) -> str:
+        """A path relative to the entry folder (POSIX), or ``str(path)`` if it lies outside."""
+        try:
+            return Path(path).resolve().relative_to(self.path.resolve()).as_posix()
+        except ValueError:
+            return str(path)
 WATER_IDS = {"HOH", "DOD", "WAT"}
 
 STEP_LABELS = {
@@ -104,7 +138,7 @@ def render_readme(entry, summary, step_classes, links: LinkChecker,
     """Build the README.md text for one entry.
 
     Args:
-        entry: The entry.
+        entry: The entry (``ReadmeEntry``).
         summary: Its ``validation_summary.json`` content.
         step_classes: ``{name: ValidationStep class}`` of the steps to report on.
         links: Link checker used before writing any external link.
@@ -261,9 +295,7 @@ def _validation_links(entry, done) -> list[str]:
 def _maps(entry, links) -> str:
     if not entry.is_em:
         return ""
-    from tfvp.validate.data.haruspex import find_map
-
-    primary = find_map(entry.path)
+    primary = entry.files.get("em_map")
     if primary is None:
         return ""
     text = "Primary map {} available.".format(primary.name)
