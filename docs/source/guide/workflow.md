@@ -16,11 +16,11 @@ A database is filled in three stages, each a method with a page of its own:
 | [`db.validate(steps)`](validate.md) | Runs the validation steps on the files and writes each entry's README | `validation`, `metric` |
 
 **`db.update(steps)`** runs all three, and is how a database is normally
-kept up to date. It is also the fastest way to run them: downloads run in
-a background thread a couple of entries ahead of validation, so an entry
-is validated as soon as its files are there; and only the file types the
-steps read are downloaded (each step's `file_types`; see
-`tfvp.steps.describe()`).
+kept up to date. It is also the fastest way to run them: every download
+and every step is a task that starts as soon as what it waits for is done,
+so a step starts when the files it reads are there, while other entries
+download; and only the file types the steps read are downloaded (each
+step's `file_types`; see `tfvp.steps.describe()`).
 
 Each stage also works on its own: [search](search.md) to get RCSB's data
 on the entries as a table, [download](download.md) to fetch the files of
@@ -102,7 +102,7 @@ steps read. Two are its own:
 | Argument | Default | Meaning |
 |---|---|---|
 | `keep_files` | `True` | `False`: delete the input files this run downloaded once the entry is validated |
-| `prefetch` | `2` | Entries downloaded ahead of validation |
+| `prefetch` | `2` | Entries in progress besides those being validated (`workers`): how far downloads run ahead |
 
 ## Keeping only the numbers
 

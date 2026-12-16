@@ -1,6 +1,16 @@
 # One task pool for downloads and validation
 
-Status: proposal, not implemented. It follows from
+Status: implemented (`tfvp/scheduler.py`, `tfvp/database/tasks.py`),
+without the measurements of step 1: the gain follows from the code (the
+main thread ran Docker steps while the workers waited, and entries
+finished in order). Decided while implementing: steps sharing a folder
+run in the process holding the entry's cache when it is free
+(`AffinityPool`); outcomes are recorded per entry, as before; a container
+takes one step at a time; the window is `workers + prefetch`. On 5rvt and
+7bv2 with the open-source steps and `workers=2`, a run took 215 s against
+291 s before, with the same results.
+
+Original status: proposal, not implemented. It follows from
 [steps_and_files.md](steps_and_files.md), which made steps and file types
 take explicit inputs and gave both stages the same layers (see
 `docs/source/api/internals.md`, "How tfvp runs a stage"), and is updated

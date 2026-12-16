@@ -108,10 +108,12 @@ class RunMixin:
                 ``write_protein_folders``).
             force: Re-run the steps even if they are up to date.
             retry_failed: Re-run steps that ended with an error.
-            workers: Entries validated at the same time, each in its own
-                process (see ``tfvp.validate.workers``). Steps comparing
-                entries and Docker-based steps still run one entry at a time.
-                In a script, guard the code with ``if __name__ == "__main__":``.
+            workers: Steps run at the same time, each in a worker process
+                (see ``tfvp.validate.workers``): steps of several entries,
+                and steps of one entry that do not depend on each other.
+                Docker-based steps run beside them (one per container),
+                steps comparing entries in the main process. In a script,
+                guard the code with ``if __name__ == "__main__":``.
 
         Returns:
             Counts: entries validated, with errors, already up to date and
@@ -141,9 +143,9 @@ class RunMixin:
         """Search, download and validate: the fastest way to run all three.
 
         Does what ``search``, ``download`` and ``validate`` do one after the
-        other, faster: validation starts as soon as an entry's files are
-        there, while the next entries download (at most ``prefetch`` ahead,
-        in a background thread), and only the file types the ``steps`` read
+        other, faster: a step starts as soon as the files it reads are
+        there, while other entries download (at most ``workers + prefetch``
+        entries in progress), and only the file types the ``steps`` read
         are downloaded. Every entry that still needs files or a step is
         processed, not only those found in this date range, so an
         interrupted run is finished by the next, and adding a step is
@@ -165,8 +167,8 @@ class RunMixin:
                 files are on disk at a time; they are downloaded again if a
                 later step needs them.
             connections: Concurrent downloads.
-            prefetch: Entries downloaded ahead of the one being validated
-                (at least ``workers``).
+            prefetch: Entries in progress besides ``workers``: how far
+                downloads run ahead of validation.
 
         Returns:
             Counts from each stage.
@@ -188,7 +190,7 @@ class RunMixin:
         counts, _ = self._search(start, end, queries)
         validated = self._download_and_validate(counts, entries, file_types, classes, step_options, download=True,
                                                 validate=bool(classes), keep_files=keep_files, readme=readme,
-                                                connections=connections, prefetch=max(prefetch, workers),
+                                                connections=connections, prefetch=prefetch,
                                                 force=force, retry_failed=retry_failed, workers=workers)
         if readme and validated:
             counts["protein_folders"] = self._write_protein_folders(validated)
