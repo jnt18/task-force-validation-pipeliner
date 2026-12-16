@@ -47,9 +47,10 @@ class ReadmeEntry:
         self.pdb_id = entry_id
         self.path = Path(path)
         self.method = method
-        if files is None:
-            files = {kind: paths[0] for kind, paths in find_files(self.path, entry_id).items()}
-        self.files = dict(files)
+        found = find_files(self.path, entry_id)
+        #: Kinds of the files in the folder (also those the README does not show).
+        self.all_files = set(found)
+        self.files = dict(files) if files is not None else {kind: paths[0] for kind, paths in found.items()}
         self.molprobity_dir = self.path / "validation" / "molprobity"
 
     @property
@@ -519,6 +520,21 @@ def _licensed(entry, done) -> str:
     return "\n".join(lines)
 
 
+def _has_inputs(entry, step_class) -> bool:
+    """Whether an entry has every file a step requires (its ``<kind>_path(s)`` parameters without default)."""
+    from tfvp.validate.runner import file_kind
+
+    try:
+        parameters = step_class().parameters()
+    except Exception:  # noqa: BLE001 - a custom step needing options: assume it applies
+        return True
+    for name, parameter in parameters.items():
+        kind = file_kind(name)
+        if kind and parameter.default is parameter.empty and kind[0] not in entry.all_files:
+            return False
+    return True
+
+
 def _not_performed(entry, summary, step_classes) -> str:
     """List steps without results: not run yet, missing input, or failed."""
     lines = []
@@ -528,14 +544,11 @@ def _not_performed(entry, summary, step_classes) -> str:
         if status is not None and succeeded(status):
             continue
         if status is None:
-            # Never attempted: ask the step whether it would apply at all.
-            try:
-                reason = step_class().check_input(entry)
-            except Exception:  # noqa: BLE001 - unreadable model, or a custom step needing options
-                reason = None
-            if reason and reason.startswith("not_applicable"):
+            # Never attempted: listed only if the entry has the files the step needs
+            # (a step for maps is not missing from a crystal structure's README)
+            if not _has_inputs(entry, step_class):
                 continue
-            status = reason or "not_run"
+            status = "not_run"
         if status.startswith("not_applicable"):
             continue
         lines.append("- **{}**: {}".format(STEP_LABELS.get(name, name), _reason(status)))
