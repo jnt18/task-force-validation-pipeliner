@@ -290,7 +290,10 @@ class Mtz(FileType):
 
     def download(self, id: str, method: str | None = None, has_experimental_data=None, fetch=None,
                  folder=".") -> list[Path]:
-        source = StructureFactors().download(id, method, has_experimental_data, fetch=_fetch(fetch, folder))
+        fetch = _fetch(fetch, folder)
+        as_sf_cif = getattr(fetch, "as_type", None)  # the -sf.cif is recorded as an sf_cif file
+        source = StructureFactors().download(id, method, has_experimental_data,
+                                             fetch=as_sf_cif(StructureFactors.name) if as_sf_cif else fetch)
         if not source:
             return []
         mtz_path = source[0].with_name(f"{id}.mtz")

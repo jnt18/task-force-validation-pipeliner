@@ -30,7 +30,7 @@ class FilesMixin:
 
     @staticmethod
     def _row(entry: dict) -> dict:
-        """The row file types plan from: the entry's columns and its attribute values."""
+        """The row file types read from: the entry's columns and its attribute values."""
         return {**(entry.get("values") or {}), **entry}
 
     def _since(self, entry: dict) -> float:

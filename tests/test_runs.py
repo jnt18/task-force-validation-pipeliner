@@ -569,6 +569,8 @@ def test_the_database_records_each_file_type_and_fetches_a_shared_file_once(setu
     assert db.download(file_types=["cif", "sf_cif", "mtz", "em_map"]) == \
         {"files": {"ok": 3, "unavailable": 0, "error": 0}}  # cif, -sf.cif, mtz
     assert sum(c.endswith("1abc-sf.cif.gz") for c in downloader.calls) == 1
+    assert {name: r["kind"] for name, r in db.store.files("1abc").items()} == \
+        {"1abc.cif": "cif", "1abc-sf.cif": "sf_cif", "1abc.mtz": "mtz"}
     statuses = {name: (r["status"], r["files"]) for name, r in db.store.downloads("1abc").items()}
     assert statuses == {"cif": ("ok", ["1abc.cif"]), "sf_cif": ("ok", ["1abc-sf.cif"]),
                         "mtz": ("ok", ["1abc.mtz"]), "em_map": ("not_applicable", [])}

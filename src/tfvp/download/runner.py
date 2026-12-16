@@ -31,6 +31,7 @@ entry, its row fetched from RCSB, without a database (the counterpart of
 from __future__ import annotations
 
 import asyncio
+import copy
 import inspect
 import logging
 import threading
@@ -125,6 +126,12 @@ class Fetch:
         self.results: list[dict] = []
 
     _lock = threading.Lock()  # guards every Fetch's claims; held only to look up or add a claim
+
+    def as_type(self, file_type: str) -> Fetch:
+        """The same ``Fetch``, recording files under another file type (``Mtz`` fetches an ``sf_cif`` file)."""
+        clone = copy.copy(self)  # shares the folder, claims and results
+        clone.file_type = file_type
+        return clone
 
     def __call__(self, url: str, file_name: str | None = None, gunzip: bool | None = None) -> Path | None:
         """Download ``url`` into the folder.
