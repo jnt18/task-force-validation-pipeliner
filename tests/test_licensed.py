@@ -26,6 +26,7 @@ Failures guarded against:
 """
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -126,6 +127,179 @@ def test_original_phenix_outputs_are_parsed():
     assert xtriage["i_over_sigma"] == 10.4
 
 
+def _entry(folder: Path, entry_id: str, files: dict[str, str], method: str = "X-RAY DIFFRACTION"):
+    """An entry folder with empty files ``{kind: name}``, as the runner sees it (no database)."""
+    from tfvp.validate.runner import EntryData
+
+    entry_dir = folder / entry_id
+    entry_dir.mkdir(parents=True)
+    for name in files.values():
+        (entry_dir / name).write_text("")
+    return EntryData(entry_id, entry_dir, method, {kind: [entry_dir / name] for kind, name in files.items()})
+
+
+def _model(path: Path, residues: list[str]) -> None:
+    """A one-chain mmCIF model with one atom per residue name."""
+    import gemmi
+
+    structure, model, chain = gemmi.Structure(), gemmi.Model(1), gemmi.Chain("A")
+    for number, name in enumerate(residues, 1):
+        residue, atom = gemmi.Residue(), gemmi.Atom()
+        residue.name, residue.seqid = name, gemmi.SeqId(number, " ")
+        atom.name, atom.element, atom.pos = "C1", gemmi.Element("C"), gemmi.Position(number, 0, 0)
+        residue.add_atom(atom)
+        chain.add_residue(residue)
+    model.add_chain(chain)
+    structure.add_model(model)
+    structure.setup_entities()
+    structure.make_mmcif_document().write_file(str(path))
+
+
+def test_licensed_step_inputs_are_the_placeholders_of_its_commands():
+    """A licensed step reads the files its commands name: ``{cif_path}`` makes ``cif_path`` a required parameter.
+
+    Protects against a step downloading or waiting for files its commands do
+    not use, and against old commands silently running with nothing filled
+    in. Example: ``phenix_molprobity`` reads ``cif``, ``phenix_reduce``
+    ``pdb``; a custom ``phenix.molprobity {pdb_path} {mtz_path}`` reads
+    ``pdb`` and ``mtz``; CCP-EM's map is optional (an X-ray entry is not
+    applicable rather than missing a map); ``{model}`` is refused with its
+    new names."""
+    from tfvp.validate.licensed.ccp4 import Ccp4PrivateerStep
+    from tfvp.validate.licensed.ccpem import CcpemEmMapFitStep
+    from tfvp.validate.licensed.phenix import PhenixMolprobityStep, PhenixReduceStep
+    from tfvp.validate.runner import file_kinds
+
+    tool = Tool("/nowhere", "1.0")
+    assert file_kinds(PhenixMolprobityStep(tool=tool)) == ["cif"] and file_kinds(PhenixReduceStep(tool=tool)) == ["pdb"]
+    assert file_kinds(Ccp4PrivateerStep(tool=tool)) == ["cif", "mtz"]
+    custom = PhenixMolprobityStep(tool=Tool("/nowhere", "1.0", {"phenix_molprobity": "phenix.molprobity {pdb_path} {mtz_path}"}))
+    parameters = custom.parameters()
+    assert list(parameters) == ["entry_id", "method", "entry_dir", "out_dir", "pdb_path", "mtz_path"]
+    assert parameters["mtz_path"].default is parameters["mtz_path"].empty and parameters["method"].default is None
+    ccpem = CcpemEmMapFitStep(tool=tool).parameters()
+    assert ccpem["cif_path"].default is ccpem["cif_path"].empty and ccpem["em_map_path"].default is None
+    assert "resolution" not in ccpem and "contour" not in ccpem  # filled by the step itself
+    old = PhenixMolprobityStep(tool=Tool("/nowhere", "1.0", {"phenix_molprobity": "phenix.molprobity {model}"}))
+    with pytest.raises(ValueError, match=r"uses \{model\}, which is now \{cif_path\} or \{pdb_path\}"):
+        old.parameters()
+
+
+def test_phenix_steps_run_on_an_entrys_files_without_a_database(tmp_path):
+    """The Phenix steps run on an entry's files through the runner alone, and say which input is missing.
+
+    Protects against licensed steps that only work inside a database, and
+    against results without their provenance. Example: on 5rvt
+    ``phenix_molprobity`` gives clashscore 1.89 from
+    ``validation/licensed/phenix/molprobity/molprobity.out``, run as
+    ``phenix.molprobity <5rvt.cif>``; the charts run after ``phenix_reduce``;
+    an entry without ``.pdb`` and ``.mtz`` is ``no_input: needs pdb_path`` for
+    ``phenix_reduce``; ``phenix_xtriage`` does not apply to cryo-EM; without
+    the tool the step is an error."""
+    from tfvp.validate.licensed.phenix import PHENIX_STEPS
+    from tfvp.validate.runner import run_entry, run_step
+
+    phenix = fake_phenix(tmp_path / "phenix")
+    steps = {name: cls(tool=Tool(str(phenix), "1.19.2-4158")) for name, cls in PHENIX_STEPS.items()}
+    data = _entry(tmp_path, "5rvt", {"cif": "5rvt.cif", "pdb": "5rvt.pdb", "mtz": "5rvt.mtz"})
+    outcomes = {name: (status, result) for name, status, result in run_entry(steps, data)}
+    assert {name: status for name, (status, _) in outcomes.items()} == dict.fromkeys(PHENIX_STEPS, "done")
+    molprobity = outcomes["phenix_molprobity"][1]
+    assert molprobity["clashscore"] == 1.89 and molprobity["directory"] == "validation/licensed/phenix/molprobity"
+    assert molprobity["report"] == "validation/licensed/phenix/molprobity/molprobity.out"
+    assert molprobity["provenance"] == {
+        "program": "Phenix", "version": "1.19.2-4158", "commands": ["phenix.molprobity {cif_path}"],
+        "run": [f"phenix.molprobity {(data.entry_dir / '5rvt.cif').resolve()}"]}
+    assert outcomes["phenix_xtriage"][1]["log"] == "validation/licensed/phenix/Xtriage_output.log"
+    assert outcomes["phenix_charts"][1]["charts"] == ["validation/licensed/phenix/molprobity/5rvt.H-multichart.pdf",
+                                                      "validation/licensed/phenix/molprobity/5rvt.H-rama.pdf"]
+    assert f"phenix.reduce -NOFLIP {(data.entry_dir / '5rvt.pdb').resolve()}" in (phenix / "calls.log").read_text()
+
+    large = _entry(tmp_path, "7big", {"cif": "7big.cif"})
+    statuses = {name: status for name, status, _ in run_entry(steps, large)}
+    assert statuses["phenix_reduce"] == "no_input: needs pdb_path" and statuses["phenix_xtriage"] == "no_input: needs mtz_path"
+    assert statuses["phenix_charts"].startswith("no_input: run phenix_reduce first") and statuses["phenix_molprobity"] == "done"
+    em = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "mtz": "6vsb.mtz"}, method="ELECTRON MICROSCOPY")
+    assert run_step(steps["phenix_xtriage"], em)[0].startswith("not_applicable: only for x-ray diffraction")
+    assert run_step(PHENIX_STEPS["phenix_clashscore"](), data)[0].startswith("error: phenix_clashscore needs the Phenix tool")
+
+
+def test_original_phenix_output_is_recovered_from_the_original_layout(tmp_path):
+    """Phenix output in the task force's original ``validation/`` folders is found and read, with its folder as provenance.
+
+    Protects against original results being ignored, or open-source output in
+    the same places being taken for Phenix's. Example: 5rvt's
+    ``validation/molprobity/molprobity.out`` gives ``phenix_molprobity``
+    clashscore 1.89, recovered from ``validation/molprobity``; once the entry
+    has a ``validation_summary.json`` (written by tfvp) it is not read."""
+    from tfvp.validate.licensed.phenix import PhenixMolprobityStep, PhenixReduceStep
+
+    entry_dir = tmp_path / "5rvt"
+    original = entry_dir / "validation" / "molprobity"
+    original.mkdir(parents=True)
+    shutil.copy(ORIGINAL / "molprobity.out", original)
+    step = PhenixMolprobityStep()
+    assert step.existing_output(entry_dir, "5rvt") == original
+    assert PhenixReduceStep().existing_output(entry_dir, "5rvt") is None
+    result = step.recover(original, entry_dir, "5rvt")
+    assert result["clashscore"] == 1.89 and result["report"] == "validation/molprobity/molprobity.out"
+    assert result["provenance"] == {"recovered": "validation/molprobity"}
+    (entry_dir / "validation" / "validation_summary.json").write_text("{}")
+    assert step.existing_output(entry_dir, "5rvt") is None
+
+
+def test_ccpem_job_names_the_entrys_model_map_and_header_values(tmp_path):
+    """``ccpem_em_map_fit`` writes its job from the entry's model, map and EMDB header, without a database.
+
+    Protects against CCP-EM run on the wrong files or settings. Example: for
+    6vsb with ``emd-21375.xml`` giving 3.5 Å and contour 0.1, ``job.star``
+    names ``6vsb.cif``, ``emd_21375.map``, resolution 3.5 and contour 0.1
+    and FSCavg is 0.4248; an X-ray entry is not applicable, a cryo-EM entry
+    without a map has no input."""
+    from tfvp.validate.licensed.ccpem import CcpemEmMapFitStep
+    from tfvp.validate.runner import run_step
+
+    step = CcpemEmMapFitStep(tool=Tool(str(fake_programs(tmp_path / "ccpem", PIPELINER)), "1.6.1"))
+    data = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "em_map": "emd_21375.map", "em_header": "emd-21375.xml"},
+                  method="ELECTRON MICROSCOPY")
+    (data.entry_dir / "emd-21375.xml").write_text(
+        "<emd><map><contour_list><contour><level>0.1</level></contour></contour_list></map>"
+        "<final_reconstruction><resolution>3.5</resolution></final_reconstruction></emd>")
+    status, result = run_step(step, data)
+    assert status == "done" and result["fsc_avg"] == 0.4248
+    assert result["report"] == "validation/licensed/ccpem/AtomicModelValidation/job001/global_report.txt"
+    job = (data.entry_dir / "validation/licensed/ccpem/job.star").read_text()
+    assert f"input_model {(data.entry_dir / '6vsb.cif').resolve()}" in job
+    assert f"input_map {(data.entry_dir / 'emd_21375.map').resolve()}" in job
+    assert "resolution 3.5" in job and "contourlevel 0.1" in job
+    assert run_step(step, _entry(tmp_path, "5rvt", {"cif": "5rvt.cif"}))[0] == (
+        "not_applicable: only for electron microscopy entries")
+    no_map = _entry(tmp_path, "7emx", {"cif": "7emx.cif"}, method="ELECTRON MICROSCOPY")
+    assert run_step(step, no_map)[0] == "no_input: no .mrc/.map/.ccp4 file found"
+
+
+def test_privateer_needs_reflections_and_sugars(tmp_path):
+    """``ccp4_privateer`` runs on a model with sugars and an MTZ, without a database.
+
+    Protects against Privateer results for entries it cannot validate.
+    Example: 1abc (a NAG, an MTZ) has 3 sugar issues, 1 wrong configuration;
+    2abc without sugars is not applicable; 3abc without an MTZ is
+    ``no_input: needs mtz_path``."""
+    from tfvp.validate.licensed.ccp4 import Ccp4PrivateerStep
+    from tfvp.validate.runner import run_step
+
+    step = Ccp4PrivateerStep(tool=Tool(str(fake_programs(tmp_path / "ccp4", PRIVATEER)), "9.0"))
+    glycan = _entry(tmp_path, "1abc", {"cif": "1abc.cif", "mtz": "1abc.mtz"})
+    _model(glycan.files["cif"][0], ["ASN", "NAG"])
+    status, result = run_step(step, glycan)
+    assert status == "done" and (result["issues"], result["wrong_configuration"]) == (3, 1)
+    assert result["log"] == "validation/licensed/ccp4/privateer/privateer.log"
+    plain = _entry(tmp_path, "2abc", {"cif": "2abc.cif", "mtz": "2abc.mtz"})
+    _model(plain.files["cif"][0], ["ASN"])
+    assert run_step(step, plain)[0] == "not_applicable: no sugars in the model"
+    assert run_step(step, _entry(tmp_path, "3abc", {"cif": "3abc.cif"}))[0] == "no_input: needs mtz_path"
+
+
 def test_phenix_steps_run_the_tool_and_record_what_made_their_numbers(phenix_db):
     """The Phenix steps run the database's Phenix, write under ``licensed/phenix`` and record program, version and commands.
 
@@ -144,7 +318,7 @@ def test_phenix_steps_run_the_tool_and_record_what_made_their_numbers(phenix_db)
     assert (folder / "molprobity/5rvt.H.pdb").is_file() and (folder / "molprobity/5rvt.H-rama.pdf").is_file()
     molprobity = results["phenix_molprobity"]["result"]
     assert molprobity["clashscore"] == 1.89 and molprobity["provenance"]["version"] == "1.19.2-4158"
-    assert molprobity["provenance"]["run"] == [f"phenix.molprobity {(root / 'q/5rvt/5rvt.pdb').resolve()}"]
+    assert molprobity["provenance"]["run"] == [f"phenix.molprobity {(root / 'q/5rvt/5rvt.cif').resolve()}"]
     metrics = db.metrics(["phenix_molprobity.clashscore", "phenix_cablam.outliers_percent", "phenix_xtriage.d_min"])
     assert row(metrics)[1:] == (1.89, 0.6, pytest.approx(1.26001))
     assert db.validate(**STEPS_RUN)["validated"] == 0  # done, nothing to redo
@@ -180,12 +354,12 @@ def test_custom_commands_run_and_changing_them_redoes_the_step(phenix_db):
     """A step's own command replaces the default; changing it is a structural change that redoes the step.
 
     Protects against results of another command line being kept, and against
-    custom commands being ignored. Example: ``phenix.clashscore {model}
+    custom commands being ignored. Example: ``phenix.clashscore {cif_path}
     keep_hydrogens=True > clashscore.txt`` is run as given; changing it needs
     ``accept_changes=True`` and reruns only ``phenix_clashscore``."""
     db, root, phenix = phenix_db
     db.validate(**STEPS_RUN)
-    custom = "phenix.clashscore {model} keep_hydrogens=True > clashscore.txt"
+    custom = "phenix.clashscore {cif_path} keep_hydrogens=True > clashscore.txt"
     with pytest.raises(SettingsChanged, match="commands of tool 'phenix' changed"):
         Database.open(db.database_path, tools={"phenix": Tool(str(phenix), commands={"phenix_clashscore": custom})})
     db = Database.open(db.database_path, tools={"phenix": Tool(str(phenix), commands={"phenix_clashscore": custom})},
@@ -247,7 +421,7 @@ def test_readme_labels_licensed_results_with_program_and_commands(phenix_db):
 
     Protects against Phenix numbers being read as the open-source ones of the
     Data Summary. Example: "Phenix 1.19.2-4158" with ``phenix_molprobity``'s
-    "MolProbity score 0.95" and the command ``phenix.molprobity 5rvt.pdb``."""
+    "MolProbity score 0.95" and the command ``phenix.molprobity 5rvt.cif``."""
     from tfvp.database.readme import Readme
     from tfvp.validate.registry import STEPS as OPEN_SOURCE
 
@@ -257,7 +431,7 @@ def test_readme_labels_licensed_results_with_program_and_commands(phenix_db):
     text = (root / "q/5rvt/README.md").read_text()
     section = text[text.index("## Results from licensed software"):]
     assert "**Phenix 1.19.2-4158**" in section and "MolProbity score 0.95" in section
-    assert "`phenix.molprobity 5rvt.pdb`" in section and "Liebschner et al. (2019)" in text
+    assert "`phenix.molprobity 5rvt.cif`" in section and "Liebschner et al. (2019)" in text
     assert os.sep + "q" + os.sep not in section  # entry files by name, not full paths
 
 
@@ -280,7 +454,7 @@ def test_check_tools_runs_each_step_once_without_storing_anything(phenix_db):
     assert report["ok"].all() and set(report["step"]) == {"", *PHENIX}
     rows = _by_check(report)
     assert rows[("", "version")]["program"] == "Phenix 1.19.2-4158"
-    assert rows[("phenix_clashscore", "run")]["details"] == "5rvt: clashes=5, clashscore=1.89"
+    assert rows[("phenix_clashscore", "run")]["details"] == "5rvt: clashscore=1.89, clashes=5"
     assert rows[("phenix_charts", "run")]["details"] == "5rvt: outputs written"
     assert db.store.validations("5rvt") == {} and not (root / "q/5rvt/validation/licensed").exists()
     assert not (root / ".tfvp-check").exists()
@@ -298,7 +472,7 @@ def test_check_tools_names_what_is_wrong(phenix_db, tmp_path):
     ``run=False`` executes nothing but the version command."""
     db, root, phenix = phenix_db
     broken = fake_phenix(tmp_path / "broken", version="1.21.2", fail=("phenix.molprobity",))
-    db.tools["phenix"] = Tool(str(broken), "1.19.2-4158", {"phenix_clashscore": "phenix.clashscor {model}"})
+    db.tools["phenix"] = Tool(str(broken), "1.19.2-4158", {"phenix_clashscore": "phenix.clashscor {cif_path}"})
     rows = _by_check(db.check_tools(PHENIX))
     assert rows[("", "version")]["ok"] is False and "defined with 1.19.2-4158" in rows[("", "version")]["details"]
     assert rows[("phenix_clashscore", "requirements")]["details"] == f"phenix.clashscor not found in {broken} (Phenix)"
@@ -398,10 +572,10 @@ def test_ccpem_step_writes_a_job_and_reads_its_report(setup, tmp_path, monkeypat
     ``emd_1234.map`` at 3.5 Å, ``job.star`` names the model, the map,
     resolution 3.5 and contour 0.1; ``ccpem_em_map_fit.fsc_avg`` is 0.4248;
     an X-ray entry is not applicable."""
-    from tfvp.validate.fit.em_map_fit import EMMapFitStep
+    from tfvp.validate.licensed import ccpem as ccpem_module
 
-    monkeypatch.setattr(EMMapFitStep, "_resolution", staticmethod(lambda model: 3.5))
-    monkeypatch.setattr(EMMapFitStep, "_recommended_contour", classmethod(lambda cls, path, map_path: 0.1))
+    monkeypatch.setattr(ccpem_module, "resolution_for", lambda model, header, fallback=None: (3.5, "model metadata"))
+    monkeypatch.setattr(ccpem_module, "contour_for", lambda map_path, header: (0.1, "EMDB recommended"))
     make, rcsb, _, root = setup
     rcsb.add("6vsb", "2026-01-10", method="ELECTRON MICROSCOPY")
     rcsb.add("5rvt", "2026-01-10")
