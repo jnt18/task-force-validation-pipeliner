@@ -22,7 +22,6 @@ from pathlib import Path
 
 from tqdm.auto import tqdm
 
-
 #: Folders inside an entry folder that are not entries themselves.
 INSIDE_ENTRIES = {"validation", "old", "licensed"}
 ENTRY_ID = re.compile(r"[a-z0-9][a-z0-9._+-]*")
@@ -53,222 +52,220 @@ class Scan:
     skipped: list[tuple[str, str]] = field(default_factory=list)  # (folder, reason)
 
 
-class ExistingDataMixin:
-    """Reading entry folders already in the data root (see ``tfvp.Database``, ``read_existing``)."""
+def read_existing(db, ask: bool) -> dict | None:
+    """Scan the data root, describe what can be read, ask (if ``ask``) and read it.
 
-    def _read_existing(self, ask: bool) -> dict | None:
-        """Scan the data root, describe what can be read, ask (if ``ask``) and read it.
+    Returns:
+        The counts read, or ``None`` if there was nothing to read or the answer was no.
 
-        Returns:
-            The counts read, or ``None`` if there was nothing to read or the answer was no.
-
-        Raises:
-            RuntimeError: If ``ask`` and no answer can be read (no interactive input).
-        """
-        scan = self._scan_data_root()
-        if not scan.found:
-            if scan.skipped:
-                print(_skipped_text(scan))
-            return None
-        print(self._describe(scan))
-        if ask:
-            try:
-                answer = input("Read them into the database? [y/N] ")
-            except (EOFError, OSError):
-                raise RuntimeError("The data root already holds entry folders (listed above) and there is no "
-                                   "interactive input to ask whether to read them; pass read_existing=True to read "
-                                   "them or read_existing=False to leave them") from None
-            if answer.strip().lower() not in ("y", "yes"):
-                print("Not read. To read them later, open the database with read_existing=True.")
-                return None
-        return self._read_found(scan)
-
-    # -- scanning -----------------------------------------------------------------------------------
-
-    def _scan_data_root(self) -> Scan:
-        """Entry folders (holding a model file) with files or results the database does not have."""
-        from tfvp.validate.base import SUMMARY_NAME
-
-        root = self._data_root
-        scan = Scan(root)
-        pattern = _layout_pattern(self.layout_template)
-        known = {e["id"]: e["path"] for e in self.store.entries(include_superseded=True)}
-        steps = _step_objects()
-        seen: dict[str, str] = {}
-        for directory, subdirs, names in os.walk(root):
-            subdirs[:] = sorted(d for d in subdirs if not d.startswith("."))
-            models = sorted(n for n in names if _kind(n) in ("cif", "pdb"))
-            if not models:
-                continue
-            subdirs[:] = []  # an entry folder: its subfolders are its own (validation/, old/)
-            folder = Path(directory).relative_to(root).as_posix()
-            if folder == ".":
-                scan.skipped.append((".", "model files directly in the data root; put each entry in its own folder"))
-                continue
-            entry_id, values, matched = None, {}, False
-            stems = sorted({_stem(n).lower() for n in models})
-            match = pattern.fullmatch(folder) if pattern else None
-            if match and match.groupdict().get("entry"):
-                entry_id, matched = match["entry"].lower(), True
-                values = {k: v for k, v in match.groupdict().items() if k != "entry" and v is not None}
-            elif len(stems) == 1 or Path(folder).name.lower() in stems:
-                entry_id = Path(folder).name.lower() if Path(folder).name.lower() in stems else stems[0]
-            if entry_id is None or (len(stems) > 1 and entry_id not in stems):
-                scan.skipped.append((folder, f"models of several entries ({', '.join(stems[:3])}); "
-                                             f"put each entry in its own folder"))
-                continue
-            if not ENTRY_ID.fullmatch(entry_id):
-                scan.skipped.append((folder, f"{entry_id!r} cannot be an entry ID (letters, digits, '._+-')"))
-                continue
-            if entry_id in seen:
-                scan.skipped.append((folder, f"{entry_id} is also in {seen[entry_id]}"))
-                continue
-            seen[entry_id] = folder
-            if entry_id in known and known[entry_id] != folder:
-                scan.skipped.append((folder, f"{entry_id} is in the database already, in {known[entry_id]}"))
-                continue
-            found = Found(entry_id, folder, values, matched, known=entry_id in known)
-            recorded_files = set(self.store.files(entry_id)) if found.known else set()
-            found.files = {n: _kind(n) for n in sorted(names) if _kind(n) and n not in recorded_files}
-            recorded = set(self.store.validations(entry_id)) if found.known else set()
-            summary_path = Path(directory) / "validation" / SUMMARY_NAME
-            summary = _read_json(summary_path) if summary_path.is_file() else {}
-            for step, record in summary.items():
-                if step not in recorded and isinstance(record, dict) and "status" in record:
-                    found.results[step] = "summary"
-            for step in steps:
-                if (step.name not in recorded and step.name not in found.results
-                        and step.existing_output(Path(directory), entry_id)):
-                    found.results[step.name] = "output"
-            if not found.known or found.files or found.results:
-                scan.found.append(found)
-        return scan
-
-    def _describe(self, scan: Scan) -> str:
-        """What reading the scan would add, for the user to confirm."""
-        new = [f for f in scan.found if not f.known]
-        lines = [f"The data root {scan.root} holds what this database does not have yet:"]
-        if new:
-            matched = sum(f.matches_layout for f in new)
-            lines.append(f"  {len(new)} entry folders: {matched} follow the layout {self.layout_template!r}"
-                         + (f", {len(new) - matched} do not" if matched < len(new) else ""))
-            queries = Counter(f.values.get("query") for f in new if f.values.get("query"))
-            if queries:
-                named = {q: n for q, n in queries.items() if _query_names(q, self.queries)}
-                labels = {q: n for q, n in queries.items() if q not in named}
-                if named:
-                    lines.append("  queries from the folders: " + _counts(named))
-                if labels:
-                    lines.append("  folder names that are no query of this database, kept as labels: "
-                                 + _counts(labels))
-            pdb_like = sum(bool(PDB_ID.fullmatch(f.id)) for f in new)
-            lines.append(f"  {pdb_like} look like PDB IDs and are looked up at RCSB; the others"
-                         + (" and any RCSB does not know" if pdb_like else "")
-                         + " are read as local files (metadata from the model file)")
-        known = [f for f in scan.found if f.known]
-        if known:
-            lines.append(f"  {len(known)} entries of the database with files or results it has not recorded")
-        files = Counter(kind for f in scan.found for kind in f.files.values())
-        if files:
-            lines.append("  files: " + _counts(files))
-        summary = Counter(step for f in scan.found for step, how in f.results.items() if how == "summary")
-        outputs = Counter(step for f in scan.found for step, how in f.results.items() if how == "output")
-        if summary:
-            lines.append("  results in validation_summary.json: " + _counts(summary))
-        if outputs:
-            lines.append("  results read from program output files: " + _counts(outputs))
+    Raises:
+        RuntimeError: If ``ask`` and no answer can be read (no interactive input).
+    """
+    scan = scan_data_root(db)
+    if not scan.found:
         if scan.skipped:
-            lines.append(_skipped_text(scan))
-        lines.append("Nothing in the data root is changed; entry folders read in keep their place.")
-        return "\n".join(lines)
+            print(_skipped_text(scan))
+        return None
+    print(describe(db, scan))
+    if ask:
+        try:
+            answer = input("Read them into the database? [y/N] ")
+        except (EOFError, OSError):
+            raise RuntimeError("The data root already holds entry folders (listed above) and there is no "
+                               "interactive input to ask whether to read them; pass read_existing=True to read "
+                               "them or read_existing=False to leave them") from None
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Not read. To read them later, open the database with read_existing=True.")
+            return None
+    return read_found(db, scan)
 
-    # -- reading -------------------------------------------------------------------------------------
 
-    def _read_found(self, scan: Scan) -> dict:
-        """Add the scanned entries, files and results to the database."""
-        new = [f for f in scan.found if not f.known]
-        lookup = sorted(f.id for f in new if PDB_ID.fullmatch(f.id))
-        rows, _ = self.rcsb.entries(lookup) if lookup else ([], {})  # before anything is written
-        at_rcsb = {row["id"]: row for row in rows}
-        counts = {"entries": 0, "local": 0, "files": 0, "results": 0}
-        for found in tqdm(scan.found, desc="Reading the data root", unit="entry"):
-            directory = scan.root / found.folder
-            header = _model_header(directory, found.files) if not found.known else None
-            if not found.known:
-                self._add_found_entry(found, at_rcsb.get(found.id), header)
-                counts["entries"] += 1
-                counts["local"] += found.id not in at_rcsb
-            entry = self.store.entries([found.id], include_superseded=True)[0]
-            revision = _files_revision(entry, header, directory, found)
-            for name, kind in found.files.items():
-                self.store.set_file(found.id, name, kind, status="ok", revision=revision,
-                                    size=(directory / name).stat().st_size)
-                counts["files"] += 1
-            counts["results"] += self._add_found_results(found, entry, directory, revision)
-        self.fetch_attributes()
-        return counts
+def scan_data_root(db) -> Scan:
+    """Entry folders (holding a model file) with files or results the database does not have."""
+    from tfvp.validate.base import SUMMARY_NAME
 
-    def _add_found_entry(self, found: Found, row: dict | None, header: dict) -> None:
-        """Store a new entry: RCSB's metadata if RCSB has it, else the model file's; its entities and queries."""
-        if row is not None:
-            self.store.upsert_entries([row])
-            self.store.set_metrics(found.id, "deposited", row["deposited"])
-            entity_ids = row["entity_ids"]
-        else:
-            self.store.upsert_entries([{"id": found.id, "emdb_ids": [], "has_experimental_data": None,
-                                        **{k: header.get(k) for k in ("title", "method", "release_date",
-                                                                      "revision_date", "version")}}])
-            entity_ids = [f"{found.id}_{n}" for n in header.get("entities") or []]
-        self.store.set_origin(found.id, "rcsb" if row is not None else "local")
-        self.store.set_path(found.id, found.folder)
-        queries = []
-        if text := found.values.get("query"):
-            queries = _query_names(text, self.queries)
-            if not queries:
-                self.store.add_label(text)
-                queries = [text]
-        self.store.add_entities([{"id": e, "entry_id": found.id} for e in entity_ids], queries)
-        if row is None:  # local: attributes from the folder names where the layout has them, the rest unknown
-            for name, attribute in self.attributes.items():
-                level, value = attribute.level, found.values.get(name)
-                ids = entity_ids if level == "entity" else [found.id]
-                if value is not None:
-                    self.store.set_attributes(name, level, {i: [value] if attribute.many else value for i in ids})
-                else:
-                    self.store.mark_attributes_done(level, ids, [name])
+    root = db._data_root
+    scan = Scan(root)
+    pattern = _layout_pattern(db.layout_template)
+    known = {e["id"]: e["path"] for e in db.store.entries(include_superseded=True)}
+    steps = _step_objects()
+    seen: dict[str, str] = {}
+    for directory, subdirs, names in os.walk(root):
+        subdirs[:] = sorted(d for d in subdirs if not d.startswith("."))
+        models = sorted(n for n in names if _kind(n) in ("cif", "pdb"))
+        if not models:
+            continue
+        subdirs[:] = []  # an entry folder: its subfolders are its own (validation/, old/)
+        folder = Path(directory).relative_to(root).as_posix()
+        if folder == ".":
+            scan.skipped.append((".", "model files directly in the data root; put each entry in its own folder"))
+            continue
+        entry_id, values, matched = None, {}, False
+        stems = sorted({_stem(n).lower() for n in models})
+        match = pattern.fullmatch(folder) if pattern else None
+        if match and match.groupdict().get("entry"):
+            entry_id, matched = match["entry"].lower(), True
+            values = {k: v for k, v in match.groupdict().items() if k != "entry" and v is not None}
+        elif len(stems) == 1 or Path(folder).name.lower() in stems:
+            entry_id = Path(folder).name.lower() if Path(folder).name.lower() in stems else stems[0]
+        if entry_id is None or (len(stems) > 1 and entry_id not in stems):
+            scan.skipped.append((folder, f"models of several entries ({', '.join(stems[:3])}); "
+                                         f"put each entry in its own folder"))
+            continue
+        if not ENTRY_ID.fullmatch(entry_id):
+            scan.skipped.append((folder, f"{entry_id!r} cannot be an entry ID (letters, digits, '._+-')"))
+            continue
+        if entry_id in seen:
+            scan.skipped.append((folder, f"{entry_id} is also in {seen[entry_id]}"))
+            continue
+        seen[entry_id] = folder
+        if entry_id in known and known[entry_id] != folder:
+            scan.skipped.append((folder, f"{entry_id} is in the database already, in {known[entry_id]}"))
+            continue
+        found = Found(entry_id, folder, values, matched, known=entry_id in known)
+        recorded_files = set(db.store.files(entry_id)) if found.known else set()
+        found.files = {n: _kind(n) for n in sorted(names) if _kind(n) and n not in recorded_files}
+        recorded = set(db.store.validations(entry_id)) if found.known else set()
+        summary_path = Path(directory) / "validation" / SUMMARY_NAME
+        summary = _read_json(summary_path) if summary_path.is_file() else {}
+        for step, record in summary.items():
+            if step not in recorded and isinstance(record, dict) and "status" in record:
+                found.results[step] = "summary"
+        for step in steps:
+            if (step.name not in recorded and step.name not in found.results
+                    and step.existing_output(Path(directory), entry_id)):
+                found.results[step.name] = "output"
+        if not found.known or found.files or found.results:
+            scan.found.append(found)
+    return scan
 
-    def _add_found_results(self, found: Found, entry: dict, directory: Path, revision: str | None) -> int:
-        """Record the results found for an entry as made for the files' ``revision`` (``None``: unknown, stale)."""
-        from tfvp.validate.base import SUMMARY_NAME, relative, succeeded
-        from tfvp.validate.registry import LICENSED, STEPS
 
-        classes = {**STEPS, **LICENSED}
-        summary = _read_json(directory / "validation" / SUMMARY_NAME) if "summary" in found.results.values() else {}
-        steps = {step.name: step for step in _step_objects()}
-        added = 0
-        for name, how in found.results.items():
-            cls = classes.get(name)
-            if how == "summary":
-                record = summary[name]
-                status, version = record["status"], record.get("version") or 1
-                result = record.get("data") if succeeded(status) else None
+def describe(db, scan: Scan) -> str:
+    """What reading the scan would add, for the user to confirm."""
+    new = [f for f in scan.found if not f.known]
+    lines = [f"The data root {scan.root} holds what this database does not have yet:"]
+    if new:
+        matched = sum(f.matches_layout for f in new)
+        lines.append(f"  {len(new)} entry folders: {matched} follow the layout {db.layout_template!r}"
+                     + (f", {len(new) - matched} do not" if matched < len(new) else ""))
+        queries = Counter(f.values.get("query") for f in new if f.values.get("query"))
+        if queries:
+            named = {q: n for q, n in queries.items() if _query_names(q, db.queries)}
+            labels = {q: n for q, n in queries.items() if q not in named}
+            if named:
+                lines.append("  queries from the folders: " + _counts(named))
+            if labels:
+                lines.append("  folder names that are no query of this database, kept as labels: "
+                             + _counts(labels))
+        pdb_like = sum(bool(PDB_ID.fullmatch(f.id)) for f in new)
+        lines.append(f"  {pdb_like} look like PDB IDs and are looked up at RCSB; the others"
+                     + (" and any RCSB does not know" if pdb_like else "")
+                     + " are read as local files (metadata from the model file)")
+    known = [f for f in scan.found if f.known]
+    if known:
+        lines.append(f"  {len(known)} entries of the database with files or results it has not recorded")
+    files = Counter(kind for f in scan.found for kind in f.files.values())
+    if files:
+        lines.append("  files: " + _counts(files))
+    summary = Counter(step for f in scan.found for step, how in f.results.items() if how == "summary")
+    outputs = Counter(step for f in scan.found for step, how in f.results.items() if how == "output")
+    if summary:
+        lines.append("  results in validation_summary.json: " + _counts(summary))
+    if outputs:
+        lines.append("  results read from program output files: " + _counts(outputs))
+    if scan.skipped:
+        lines.append(_skipped_text(scan))
+    lines.append("Nothing in the data root is changed; entry folders read in keep their place.")
+    return "\n".join(lines)
+
+
+def read_found(db, scan: Scan) -> dict:
+    """Add the scanned entries, files and results to the database."""
+    new = [f for f in scan.found if not f.known]
+    lookup = sorted(f.id for f in new if PDB_ID.fullmatch(f.id))
+    rows, _ = db.rcsb.entries(lookup) if lookup else ([], {})  # before anything is written
+    at_rcsb = {row["id"]: row for row in rows}
+    counts = {"entries": 0, "local": 0, "files": 0, "results": 0}
+    for found in tqdm(scan.found, desc="Reading the data root", unit="entry"):
+        directory = scan.root / found.folder
+        header = _model_header(directory, found.files) if not found.known else None
+        if not found.known:
+            add_found_entry(db, found, at_rcsb.get(found.id), header)
+            counts["entries"] += 1
+            counts["local"] += found.id not in at_rcsb
+        entry = db.store.entries([found.id], include_superseded=True)[0]
+        revision = _files_revision(entry, header, directory, found)
+        for name, kind in found.files.items():
+            db.store.set_file(found.id, name, kind, status="ok", revision=revision,
+                                size=(directory / name).stat().st_size)
+            counts["files"] += 1
+        counts["results"] += add_found_results(db, found, entry, directory, revision)
+    db.fetch_attributes()
+    return counts
+
+
+def add_found_entry(db, found: Found, row: dict | None, header: dict) -> None:
+    """Store a new entry: RCSB's metadata if RCSB has it, else the model file's; its entities and queries."""
+    if row is not None:
+        db.store.upsert_entries([row])
+        db.store.set_metrics(found.id, "deposited", row["deposited"])
+        entity_ids = row["entity_ids"]
+    else:
+        db.store.upsert_entries([{"id": found.id, "emdb_ids": [], "has_experimental_data": None,
+                                    **{k: header.get(k) for k in ("title", "method", "release_date",
+                                                                  "revision_date", "version")}}])
+        entity_ids = [f"{found.id}_{n}" for n in header.get("entities") or []]
+    db.store.set_origin(found.id, "rcsb" if row is not None else "local")
+    db.store.set_path(found.id, found.folder)
+    queries = []
+    if text := found.values.get("query"):
+        queries = _query_names(text, db.queries)
+        if not queries:
+            db.store.add_label(text)
+            queries = [text]
+    db.store.add_entities([{"id": e, "entry_id": found.id} for e in entity_ids], queries)
+    if row is None:  # local: attributes from the folder names where the layout has them, the rest unknown
+        for name, attribute in db.attributes.items():
+            level, value = attribute.level, found.values.get(name)
+            ids = entity_ids if level == "entity" else [found.id]
+            if value is not None:
+                db.store.set_attributes(name, level, {i: [value] if attribute.many else value for i in ids})
             else:
-                try:
-                    step = steps[name]
-                    result = relative(step.recover(step.existing_output(directory, found.id), directory, found.id),
-                                      directory)
-                except Exception as exc:  # noqa: BLE001 - an unreadable output is reported, not fatal
-                    status, result = f"error: reading the existing output failed: {exc}", None
-                else:
-                    status = "done"
-                version = cls.version
-            self.store.set_validation(found.id, name, step_version=version,
-                                      entry_version=revision,
-                                      status=status, result=result)
-            if cls is not None and result is not None:
-                self.store.set_metrics(found.id, name, {m: spec.value(m, result) for m, spec in cls.metrics.items()})
-            added += 1
-        return added
+                db.store.mark_attributes_done(level, ids, [name])
+
+
+def add_found_results(db, found: Found, entry: dict, directory: Path, revision: str | None) -> int:
+    """Record the results found for an entry as made for the files' ``revision`` (``None``: unknown, stale)."""
+    from tfvp.validate.base import SUMMARY_NAME, relative, succeeded
+    from tfvp.validate.registry import LICENSED, STEPS
+
+    classes = {**STEPS, **LICENSED}
+    summary = _read_json(directory / "validation" / SUMMARY_NAME) if "summary" in found.results.values() else {}
+    steps = {step.name: step for step in _step_objects()}
+    added = 0
+    for name, how in found.results.items():
+        cls = classes.get(name)
+        if how == "summary":
+            record = summary[name]
+            status, version = record["status"], record.get("version") or 1
+            result = record.get("data") if succeeded(status) else None
+        else:
+            try:
+                step = steps[name]
+                result = relative(step.recover(step.existing_output(directory, found.id), directory, found.id),
+                                  directory)
+            except Exception as exc:  # noqa: BLE001 - an unreadable output is reported, not fatal
+                status, result = f"error: reading the existing output failed: {exc}", None
+            else:
+                status = "done"
+            version = cls.version
+        db.store.set_validation(found.id, name, step_version=version,
+                                  entry_version=revision,
+                                  status=status, result=result)
+        if cls is not None and result is not None:
+            db.store.set_metrics(found.id, name, {m: spec.value(m, result) for m, spec in cls.metrics.items()})
+        added += 1
+    return added
 
 
 def _files_revision(entry: dict, header: dict | None, directory: Path, found: Found) -> str | None:
@@ -411,4 +408,3 @@ def _skipped_text(scan: Scan) -> str:
     return f"  not read: {len(scan.skipped)} folders, e.g. {shown}{more}"
 
 
-__all__ = ["ExistingDataMixin"]

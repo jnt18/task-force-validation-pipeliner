@@ -22,6 +22,7 @@ import re
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
+from tfvp.database import search
 from tfvp.database.layout import fields
 
 FASTA_NAME = "sequence_info.fasta"
@@ -63,86 +64,58 @@ def folder_template(layout: str, by: str) -> str:
     raise ValueError(f"No folder of the layout {layout!r} is named after {by!r} (e.g. 'pdb/{{{by}}}/{{entry}}')")
 
 
-class ProteinFoldersMixin:
-    """``write_protein_folders``."""
-
-    def protein_folders(self, by: str = "protein") -> dict[str, list[dict]]:
-        """The folders named after an attribute, with their entries.
-
-        Args:
-            by: The attribute the folders are named after.
-
-        Returns:
-            ``{folder relative to the data root: [entries]}``.
-        """
-        template = folder_template(self.layout_template, by)
-        grouped: dict[str, list[dict]] = defaultdict(list)
-        for entry in self._entries():
-            if entry["path"]:
-                grouped[PurePosixPath(template.format(**fields(entry))).as_posix()].append(entry)
-        return dict(sorted(grouped.items()))
-
-    def write_protein_folders(self, by: str = "protein", folders="all") -> list[Path]:
-        """Describe each protein's folder: ``README.md``, ``sequence_info.fasta`` and ``glycosylation.csv``.
-
-        The folders are those the layout names after ``by`` (with
-        ``"pdb/{protein}/{query}/{entry}"``: ``pdb/<protein>``); only
-        folders that exist in the data root are written. Reference sequences
-        come from the attribute (``FastaMatch`` or ``UniProtMatch``), the
-        glycans modelled in each structure from the ``sequence`` step.
-        ``validate`` and ``update`` write the folders of the entries they
-        validated, ``write_readmes`` all of them.
-
-        Args:
-            by: The attribute the folders are named after.
-            folders: Folders (relative to the data root) to write, or ``"all"``.
-
-        Returns:
-            The README files written.
-
-        Raises:
-            ValueError: If the layout has no folder named after ``by``.
-        """
-        from tfvp.database.context import StepContext
-
-        context = StepContext(self)
-        grouped = self.protein_folders(by)
-        values = {folder: {v for e in entries for v in e["attributes"].get(by, [])}
-                  for folder, entries in grouped.items()}
-        written = []
-        for folder, entries in grouped.items():
-            if folders != "all" and folder not in folders:
-                continue
-            directory = self.data_root / folder
-            if not directory.is_dir():
-                continue
-            references = _references(context, entries, by)
-            glycosylation = _glycosylation(self, entries, references)
-            related = sorted(other for other, names in values.items() if other != folder and names & values[folder])
-            (directory / FASTA_NAME).write_text(_fasta(references), encoding="utf-8")
-            (directory / GLYCOSYLATION_NAME).write_text(_csv(glycosylation), encoding="utf-8")
-            netnglyc = self._netnglyc(directory) if references else None
-            readme = directory / README_NAME
-            readme.write_text(_readme(self, folder, entries, references, glycosylation, related, netnglyc),
-                              encoding="utf-8")
-            written.append(readme)
-        return written
+def protein_folders(db, by: str = "protein") -> dict[str, list[dict]]:
+    """``Database.protein_folders``."""
+    template = folder_template(db.layout_template, by)
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for entry in search.entry_records(db):
+        if entry["path"]:
+            grouped[PurePosixPath(template.format(**fields(entry))).as_posix()].append(entry)
+    return dict(sorted(grouped.items()))
 
 
-    def _netnglyc(self, directory: Path) -> dict | None:
-        """NetNGlyc's predictions for a protein folder, if the database has NetNGlyc (``{"error"}`` if it failed)."""
-        import logging
+def write_protein_folders(db, by: str = "protein", folders="all") -> list[Path]:
+    """``Database.write_protein_folders``."""
+    from tfvp.database.context import StepContext
 
-        from tfvp.validate.licensed.netnglyc import predict
+    context = StepContext(db)
+    grouped = db.protein_folders(by)
+    values = {folder: {v for e in entries for v in e["attributes"].get(by, [])}
+              for folder, entries in grouped.items()}
+    written = []
+    for folder, entries in grouped.items():
+        if folders != "all" and folder not in folders:
+            continue
+        directory = db.data_root / folder
+        if not directory.is_dir():
+            continue
+        references = _references(context, entries, by)
+        glycosylation = _glycosylation(db, entries, references)
+        related = sorted(other for other, names in values.items() if other != folder and names & values[folder])
+        (directory / FASTA_NAME).write_text(_fasta(references), encoding="utf-8")
+        (directory / GLYCOSYLATION_NAME).write_text(_csv(glycosylation), encoding="utf-8")
+        netnglyc = netnglyc_predictions(db, directory) if references else None
+        readme = directory / README_NAME
+        readme.write_text(_readme(db, folder, entries, references, glycosylation, related, netnglyc),
+                          encoding="utf-8")
+        written.append(readme)
+    return written
 
-        tool = self.tools.get("netnglyc")
-        if tool is None:
-            return None
-        try:
-            return predict(tool, directory / FASTA_NAME, directory / "licensed" / "netnglyc")
-        except Exception as exc:  # noqa: BLE001 - the folder is still described, with the error
-            logging.getLogger(__name__).warning("NetNGlyc failed for %s: %s", directory, exc)
-            return {"error": str(exc)}
+
+def netnglyc_predictions(db, directory: Path) -> dict | None:
+    """NetNGlyc's predictions for a protein folder, if the database has NetNGlyc (``{"error"}`` if it failed)."""
+    import logging
+
+    from tfvp.validate.licensed.netnglyc import predict
+
+    tool = db.tools.get("netnglyc")
+    if tool is None:
+        return None
+    try:
+        return predict(tool, directory / FASTA_NAME, directory / "licensed" / "netnglyc")
+    except Exception as exc:  # noqa: BLE001 - the folder is still described, with the error
+        logging.getLogger(__name__).warning("NetNGlyc failed for %s: %s", directory, exc)
+        return {"error": str(exc)}
 
 
 def _references(context, entries: list[dict], by: str) -> list[dict]:

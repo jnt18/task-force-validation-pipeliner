@@ -30,6 +30,7 @@ import json
 import pytest
 from fakes import FILES, VALIDATE, FakeValidator, Flaky, NeedsPdb, NeedsTool
 
+from tfvp.database import search
 from tfvp.database.frames import records
 from tfvp.validate.base import Validator, status_text
 
@@ -468,7 +469,7 @@ def test_workers_validate_entries_in_other_processes(setup):
     assert counts["validated"] == 3 and counts["errors"] == 0
     pids = {e: db.store.validations(e)["which_process"]["result"]["pid"] for e in ("1abc", "2def", "3ghi")}
     assert os.getpid() not in pids.values()
-    for entry in db._entries():
+    for entry in search.entry_records(db):
         assert load_summary(root / entry["path"])["which_process"]["status"] == "done"
 
 

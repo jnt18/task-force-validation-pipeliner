@@ -702,7 +702,7 @@ class Readme:
 
         Args:
             db: The database.
-            entry: The entry, as ``db._entries`` returns it.
+            entry: The entry, as ``tfvp.database.search.entry_records`` returns it.
 
         Returns:
             The README path, or None if the entry has no folder.

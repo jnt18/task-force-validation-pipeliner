@@ -34,6 +34,7 @@ import pytest
 from fakes import FILES, PLAIN, row
 
 from tfvp import Database, SettingsChanged, Tool
+from tfvp.database import search
 from tfvp.database.frames import records
 from tfvp.steps import CCP4, CCPEM, PHENIX
 from tfvp.validate.base import status_text
@@ -433,7 +434,7 @@ def test_readme_labels_licensed_results_with_program_and_commands(phenix_db):
 
     db, root, _ = phenix_db
     db.validate(**STEPS_RUN)
-    Readme({**OPEN_SOURCE, **LICENSED}, check_links=False).write(db, db._entries(["5rvt"])[0])
+    Readme({**OPEN_SOURCE, **LICENSED}, check_links=False).write(db, search.entry_records(db, ["5rvt"])[0])
     text = (root / "q/5rvt/README.md").read_text()
     section = text[text.index("## Results from licensed software"):]
     assert "**Phenix 1.19.2-4158**" in section and "MolProbity score 0.95" in section
@@ -616,7 +617,7 @@ def test_privateer_runs_on_entries_with_data_and_sugars(setup, tmp_path):
     with pytest.raises(ValueError, match="Could not read the CCP4 version"):
         Database.open(db.database_path, tools={"ccp4": str(ccp4)})
     db = Database.open(db.database_path, tools={"ccp4": Tool(str(ccp4), version="9.0")})
-    for entry in db._entries():
+    for entry in search.entry_records(db):
         (root / entry["path"] / f"{entry['id']}.mtz").write_text("")
     db.validate(steps=CCP4, readme=False)
     result = db.store.validations("1abc")["ccp4_privateer"]["result"]
