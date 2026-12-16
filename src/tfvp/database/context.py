@@ -1,9 +1,10 @@
-"""What validation steps can read from the database (``Entry.context``).
+"""The database as comparison steps see it (their ``db`` parameter).
 
 Most steps only need the entry's own files. Steps that compare an entry with
-other entries, or with reference sequences, read the rest from a
-``StepContext``, which ``tfvp.Database.update`` puts on every ``Entry`` as
-``entry.context`` and passes to ``ValidationStep.finish``.
+other entries, or with reference sequences (``rmsd``, ``sequence``), take a
+``db`` parameter: a ``StepContext``, which ``tfvp.Database`` passes to their
+``run`` and to every step's ``finish``. Such steps run after the other steps
+of an entry, in the main process, so the few writes here are safe.
 """
 
 from __future__ import annotations
@@ -16,7 +17,10 @@ from tfvp.rcsb import same_model
 
 
 class StepContext:
-    """Read access to a database for validation steps, plus the few writes comparisons need.
+    """The database seen by comparison steps: read access, plus the few writes comparisons need.
+
+    Comparison steps (those whose ``run`` takes ``db``) and ``finish``
+    receive one; it is what ``db`` means in a step's signature.
 
     Args:
         db: The ``tfvp.Database``.
@@ -82,7 +86,7 @@ class StepContext:
             step: Step name.
             changes: ``{key: value}`` to set in the result.
         """
-        from tfvp.validate.base import Entry, succeeded
+        from tfvp.validate.base import load_summary, succeeded, write_summary
 
         record = self.validation(entry_id, step)
         entry = self.entry(entry_id)
@@ -91,10 +95,11 @@ class StepContext:
         self._db.store.set_validation(entry_id, step, step_version=record["step_version"],
                                       entry_version=record["entry_version"], status=record["status"],
                                       result={**record["result"], **changes})
-        target = Entry(entry_id, self.data_root / entry["path"])
-        saved = target.load_summary().get(step)
+        entry_dir = self.data_root / entry["path"]
+        saved = load_summary(entry_dir).get(step)
         if saved and succeeded(saved.get("status", "")):
-            target.record(step, saved["status"], {**saved.get("data", {}), **changes}, version=saved.get("version"))
+            write_summary(entry_dir, {step: {"status": saved["status"], "data": {**saved.get("data", {}), **changes},
+                                             "version": saved.get("version")}})
 
     def entries_under(self, folder: str) -> list[dict]:
         """Entries (not superseded) whose folder lies inside a folder.
