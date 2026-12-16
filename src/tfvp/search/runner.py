@@ -200,11 +200,11 @@ def compute_attributes(attributes: Sequence, entry: str | Iterable[str], *, rcsb
         cache: A cache; default: a new ``MemoryCache``.
 
     Returns:
-        ``{attribute name: value, ..., "entities": {entity ID: {attribute
-        name: value}}}``: the entry's values, an entity-level attribute as
-        the sorted values of its entities (as file types and validators
-        read it), and each entity's values of the entity-level attributes.
-        For several IDs, ``{entry ID: that}``.
+        The entry's values, ``{attribute name: value}``, an entity-level
+        attribute as the sorted values of its entities (as file types and
+        validators read it); and under ``"entities"``, each entity's values
+        of the entity-level attributes, ``{entity ID: {attribute name:
+        value}}``. For several IDs, ``{entry ID: that}``.
 
     Raises:
         ValueError: If RCSB does not know an entry.

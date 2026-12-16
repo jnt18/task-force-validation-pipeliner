@@ -45,21 +45,31 @@ A model of your own works the same way: `cif_path=Path("my_model.cif")`.
 
 Several steps of one entry, some reading another's results (`clashscore`
 uses the model with hydrogens from `reduce`), run in order with
-`validate_entry`, which also creates each step's folder and turns a
-failure into a status instead of an exception. It takes the entry's
-folder, whose files are found by type:
+`validate_entry`, which also creates each step's folder. It takes the
+steps, the entry and its folder, whose files are found by type, and
+returns each step's result by name:
 
 ```python
 from tfvp.validate.registry import STEPS
-from tfvp.validate.runner import EntryData, validate_entry
+from tfvp.validate.runner import validate_entry
 
-data = EntryData.from_folder("5rvt", "5rvt", "X-RAY DIFFRACTION")
-validate_entry({name: STEPS[name]() for name in ["reduce", "clashscore"]}, data)
+validate_entry([STEPS["reduce"](), STEPS["clashscore"]()], "5rvt", "5rvt")
 ```
 
 ```text
-[('reduce', 'done', {'model': 'validation/molprobity/5rvt.H.pdb'}), ('clashscore', 'done', {'report': 'validation/molprobity/clashscore.txt', 'clashscore': 1.8889308651303363})]
+{'reduce': {'model': 'validation/molprobity/5rvt.H.pdb'}, 'clashscore': {'report': 'validation/molprobity/clashscore.txt', 'clashscore': 1.8889308651303363}}
 ```
+
+- **The entry.** Given an ID, `validate_entry` fetches the entry's row
+  from RCSB, as `download_entry` does, for the method and the columns
+  the steps read. For a model of your own, give the row instead:
+  `{"id": "my_model", "method": "X-RAY DIFFRACTION"}`, with the model
+  in the folder as `my_model.cif`.
+- **A step that does not apply** to the entry, or lacks an input, gives
+  `None`. A step that fails raises `RuntimeError`, after the other steps
+  ran. To see why a step gave `None`, run it with
+  `tfvp.validate.runner.validate_step`, which returns `{"status",
+  "reason", "result"}` and never raises.
 
 This takes about 15 seconds. Results are returned, not stored. To keep
 them for many entries (the `metric` table, READMEs, running only what

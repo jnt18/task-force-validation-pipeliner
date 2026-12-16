@@ -8,8 +8,9 @@ What you write        ``filetypes.FileType``: ``download``,       ``base.Validat
 Use on its own        ``file_type.download(id=..., folder=...)``  ``step.run(cif_path=...)``
 One unit of work      ``runner.download_type``                    ``runner.validate_step``
 One entry             ``runner.download_entry``                   ``runner.validate_entry``
-Many entries at once  threads sharing one                         ``workers.Workers`` (processes)
-                      ``downloader.Downloader``
+Many entries at once  the task pool (``tfvp.database.tasks``):    the task pool: worker processes
+                      threads sharing one                         (``workers.AffinityPool``),
+                      ``downloader.Downloader``                   threads or the main thread
 ===================== =========================================== ================================
 
 The database (``tfvp.database.files`` and ``tfvp.database.validation``)

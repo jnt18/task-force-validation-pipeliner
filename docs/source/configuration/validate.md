@@ -213,9 +213,10 @@ entry that needs it, each validator of each entry as a task
    reads are done (and in `update`, the downloads of the files it reads),
    and `runner.validate_step` runs it: it checks
    `applies_to`, fills the parameters (`runner.arguments`), creates
-   `out_dir`, calls `run`, and turns the outcome into a status: `done`,
-   `no_input: ...`, `not_applicable: ...` or `error: ...`. It never
-   raises, so one failing validator or entry does not stop the run.
+   `out_dir`, calls `run`, and returns `{"status", "reason", "result"}`:
+   the status `done`, `no_input`, `not_applicable` or `error`, why (for
+   all but `done`), and the result. It never raises, so one failing
+   validator or entry does not stop the run.
 5. **Recording** (database only), once the entry's last validator is done. The outcomes go into the entry's
    `validation/validation_summary.json`, where a failed rerun never
    replaces an earlier success (unless the model was revised), the

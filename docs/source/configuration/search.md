@@ -51,25 +51,29 @@ RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description").compute(id=
 ```
 
 `tfvp.search.runner.compute_attributes` computes several attributes for
-some entries straight from RCSB, each after the ones it reads, and gives
-the rows a search would store: a quick way to try attributes on real data.
-Unlike a search it computes every polymer entity of the entries, not only
-those a query matches.
+an entry straight from RCSB, each after the ones it reads: a quick way to
+try attributes on real data. It gives the entry's values, an
+entity-level attribute as the sorted values of its entities (as file
+types and validators read it), and under `entities` each entity's values.
+Unlike a search it computes every polymer entity of the entry, not only
+those a query matches. A list of IDs gives these by entry ID.
 
 ```python
 import pandas as pd
 from tfvp.search.runner import compute_attributes
 
 found = compute_attributes([RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description"), Kind()],
-                           ["6XC2"])
-pd.DataFrame(found["entities"])[["id", "description", "kind"]]
+                           "6XC2")
+print(found["kind"])
+pd.DataFrame.from_dict(found["entities"], orient="index")
 ```
 
 ```text
-       id         description      kind
-0  6xc2_1    Spike protein S1     other
-1  6xc2_2  CC12.1 light chain  antibody
-2  6xc2_3  CC12.1 heavy chain  antibody
+['antibody', 'other']
+               description      kind
+6xc2_1    Spike protein S1     other
+6xc2_2  CC12.1 light chain  antibody
+6xc2_3  CC12.1 heavy chain  antibody
 ```
 
 ## In a database
