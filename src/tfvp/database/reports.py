@@ -56,7 +56,7 @@ class ReportsMixin:
         Raises:
             ValueError: For an unknown attribute or a start after the end.
         """
-        from tfvp.frames import frame
+        from tfvp.database.frames import frame
 
         if by and by not in self.attributes:
             raise ValueError(f"Unknown attribute {by!r}; the database has {list(self.attributes)}")

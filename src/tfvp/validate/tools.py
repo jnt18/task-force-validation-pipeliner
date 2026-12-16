@@ -131,7 +131,7 @@ def as_tool(value) -> Tool:
     if isinstance(value, Mapping):
         return Tool(str(Path(value["path"]).expanduser().resolve()), value.get("version"),
                     dict(value.get("commands") or {}))
-    raise TypeError(f"A tool is a path or tfvp.tools.Tool(path, version=..., commands=...), got {value!r}")
+    raise TypeError(f"A tool is a path or tfvp.validate.tools.Tool(path, version=..., commands=...), got {value!r}")
 
 
 def detect_version(package: Package, tool: Tool, timeout: float = 60) -> str | None:

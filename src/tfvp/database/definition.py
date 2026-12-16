@@ -9,13 +9,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from tfvp import settings as settings_io
+from tfvp.database import settings as settings_io
 from tfvp.search.attributes import Attribute, Cache, UniProtMatch, column_type, rebuild
 from tfvp.download.downloader import Downloader
-from tfvp.layout import BUILT_IN_FIELDS, check_template
+from tfvp.database.layout import BUILT_IN_FIELDS, check_template
 from tfvp.search import runner as attribute_runner
 from tfvp.rcsb import RcsbClient, load_query
-from tfvp.store import FIXED_COLUMNS, Store
+from tfvp.database.store import FIXED_COLUMNS, Store
 
 if TYPE_CHECKING:
     from tfvp.database import Database
@@ -181,7 +181,7 @@ class DefinitionMixin:
                 defined in a notebook).
             layout: A new layout (default: the stored one).
             tools: Licensed programs to add or update, e.g. a new path for
-                the stored Phenix on this computer (see ``tfvp.tools``).
+                the stored Phenix on this computer (see ``tfvp.validate.tools``).
             file_types: File types to add or replace (see ``tfvp.download.filetypes``);
                 also how to pass one whose class cannot be imported again.
             accept_changes: Apply structural changes.
@@ -252,7 +252,7 @@ class DefinitionMixin:
             data root), the queries as RCSB Search API nodes (the JSON
             rcsb.org shows), each attribute in definition order as the
             object it was given as, and the licensed tools as
-            ``tfvp.tools.Tool`` objects.
+            ``tfvp.validate.tools.Tool`` objects.
         """
         return {"database_path": self.database_path and str(self.database_path),
                 "data_root": self._data_root and str(self._data_root), "queries": dict(self.queries),
@@ -434,7 +434,7 @@ def _tools(given: Mapping[str, object], stored: Mapping[str, dict]) -> dict:
         ValueError: For an unknown package, a command for a step of another
             package, or a version that cannot be determined.
     """
-    from tfvp.tools import PACKAGES, Tool, as_tool, detect_version
+    from tfvp.validate.tools import PACKAGES, Tool, as_tool, detect_version
     from tfvp.validate.registry import LICENSED
 
     tools = {name: as_tool(value) for name, value in stored.items()}
@@ -454,6 +454,6 @@ def _tools(given: Mapping[str, object], stored: Mapping[str, dict]) -> dict:
         version = tool.version or detect_version(PACKAGES[name], tool) or (stored.get(name) or {}).get("version")
         if version is None:
             raise ValueError(f"Could not read the {PACKAGES[name].label} version in {tool.path}; give it: "
-                             f"tools={{{name!r}: tfvp.tools.Tool({tool.path!r}, version='...')}}")
+                             f"tools={{{name!r}: tfvp.validate.tools.Tool({tool.path!r}, version='...')}}")
         tools[name] = Tool(tool.path, version, dict(tool.commands))
     return tools

@@ -74,7 +74,7 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
             or your own ``Attribute`` subclass (see ``tfvp.search.attributes``).
             Each is computed after the attributes its ``compute`` reads.
         layout: Folder template over the attributes and ``entry``, ``query``,
-            ``method`` and ``year`` (see ``tfvp.layout``).
+            ``method`` and ``year`` (see ``tfvp.database.layout``).
         file_types: File types to download besides (or, with the same
             name, instead of) the built-in ones, e.g.
             ``[UrlFile("alphafold", "https://alphafold.ebi.ac.uk/files/AF-{uniprot}-F1-model_v4.cif")]``.

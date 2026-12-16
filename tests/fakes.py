@@ -412,7 +412,7 @@ def rows(table) -> list[tuple]:
     """A DataFrame's rows as tuples of plain values: ``None`` for missing, ``date`` for dates."""
     import pandas as pd
 
-    from tfvp.frames import plain
+    from tfvp.database.frames import plain
 
     def cell(value):
         return value.date() if isinstance(value, pd.Timestamp) else plain(value)

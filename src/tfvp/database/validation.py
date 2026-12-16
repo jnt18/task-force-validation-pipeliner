@@ -66,7 +66,7 @@ class ValidationMixin:
 
     def _licensed_missing(self, cls) -> str | None:
         """Why a licensed step cannot run with the database's tools, if it cannot."""
-        from tfvp.tools import PACKAGES, render
+        from tfvp.validate.tools import PACKAGES, render
         from tfvp.validate.licensed.base import LicensedValidator
 
         if not (isinstance(cls, type) and issubclass(cls, LicensedValidator)):
@@ -130,7 +130,7 @@ class ValidationMixin:
         import shutil
 
         from tfvp.database.context import StepContext
-        from tfvp.tools import PACKAGES, detect_version, render
+        from tfvp.validate.tools import PACKAGES, detect_version, render
         from tfvp.validate.base import NoInput, NotApplicable, Validator, status_text
         from tfvp.validate.runner import arguments, validate_step
         from tfvp.validate.licensed.base import LicensedValidator
@@ -426,7 +426,7 @@ class _Placeholders(dict):
 
 def _check_table(rows: list[dict]):
     """``check_tools``' rows as a DataFrame, each step's checks together (versions first)."""
-    from tfvp.frames import frame
+    from tfvp.database.frames import frame
 
     order = {step: n for n, step in enumerate(dict.fromkeys(row["step"] for row in rows))}
     rows = sorted(rows, key=lambda row: order[row["step"]])

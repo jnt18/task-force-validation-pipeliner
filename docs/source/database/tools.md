@@ -1,7 +1,7 @@
 ---
 # API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
 owns:
-  - tfvp.tools.Tool
+  - tfvp.validate.tools.Tool
 ---
 
 # Licensed programs (`tools`)

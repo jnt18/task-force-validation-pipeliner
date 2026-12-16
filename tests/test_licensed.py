@@ -34,7 +34,7 @@ import pytest
 from fakes import FILES, PLAIN, row
 
 from tfvp import Database, SettingsChanged, Tool
-from tfvp.frames import records
+from tfvp.database.frames import records
 from tfvp.steps import CCP4, CCPEM, PHENIX
 from tfvp.validate.base import status_text
 from tfvp.validate.licensed.phenix import (

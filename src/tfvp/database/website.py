@@ -6,7 +6,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from tfvp.frames import plain, records
+from tfvp.database.frames import plain, records
 
 WEBSITE_COLUMNS = ("pdbid", "datapath", "github", "protein", "virus", "method", "hasRerefinement", "resolution",
                    "rmsd_median", "rwork", "rfree", "description")
@@ -59,7 +59,7 @@ class WebsiteMixin:
         Raises:
             ValueError: For a source that is none of the above, or an unknown file type.
         """
-        from tfvp.frames import frame
+        from tfvp.database.frames import frame
         from tfvp.validate.base import succeeded
 
         entries = self._entries()

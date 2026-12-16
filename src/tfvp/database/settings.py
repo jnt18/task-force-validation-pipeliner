@@ -28,7 +28,7 @@ def stored(data_root: Path | None, layout: str, attributes: dict, base: Path | N
         data_root: Folder for the downloaded data, if there is one yet.
         layout: Layout template.
         attributes: ``{name: attribute object}``.
-        tools: ``{package: tfvp.tools.Tool}`` of the licensed steps.
+        tools: ``{package: tfvp.validate.tools.Tool}`` of the licensed steps.
         base: Folder of the database file; ``data_root`` is stored relative to it
             (absolute for a database in memory, ``None``).
 

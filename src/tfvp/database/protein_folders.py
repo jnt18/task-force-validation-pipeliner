@@ -22,7 +22,7 @@ import re
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
-from tfvp.layout import fields
+from tfvp.database.layout import fields
 
 FASTA_NAME = "sequence_info.fasta"
 GLYCOSYLATION_NAME = "glycosylation.csv"

@@ -9,8 +9,8 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from tfvp.layout import entry_path
-from tfvp.store import gaps, merge_ranges
+from tfvp.database.layout import entry_path
+from tfvp.database.store import gaps, merge_ranges
 
 logger = logging.getLogger("tfvp")
 

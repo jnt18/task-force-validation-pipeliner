@@ -30,7 +30,7 @@ import json
 import pytest
 from fakes import FILES, VALIDATE, FakeValidator, Flaky, NeedsPdb, NeedsTool
 
-from tfvp.frames import records
+from tfvp.database.frames import records
 from tfvp.validate.base import Validator, status_text
 
 

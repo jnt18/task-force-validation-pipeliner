@@ -63,7 +63,7 @@ class ResultsMixin:
             ``path`` and ``superseded_by``. An entry-level attribute is its
             value; an entity-level one is the list of its entities' values.
         """
-        from tfvp.frames import frame
+        from tfvp.database.frames import frame
 
         rows = self._entries(entries, include_superseded=include_superseded)
         columns = {"id": "str", "title": "str", "method": "str", "release_date": "date", "revision_date": "date",
@@ -85,7 +85,7 @@ class ResultsMixin:
             A pandas DataFrame, one row per entity: ``id`` (e.g. ``"9z45_1"``),
             ``entry_id``, ``queries`` and one column per entity-level attribute.
         """
-        from tfvp.frames import frame
+        from tfvp.database.frames import frame
 
         shapes = {name: many for name, (level, many) in self._shapes().items() if level == "entity"}
         matched = self.store.entity_queries()
@@ -106,7 +106,7 @@ class ResultsMixin:
             ``error``, ``no_input``, ``not_applicable``, ``to_do`` and
             ``missing`` (why the step cannot run here; empty if it can).
         """
-        from tfvp.frames import frame
+        from tfvp.database.frames import frame
 
         classes = self._resolve_steps(steps)
         table = {name: {"done": 0, "error": 0, "no_input": 0, "not_applicable": 0, "to_do": 0,
@@ -150,7 +150,7 @@ class ResultsMixin:
         Raises:
             ValueError: For unknown or ambiguous metric names.
         """
-        from tfvp.frames import frame
+        from tfvp.database.frames import frame
         from tfvp.validate.registry import LICENSED, STEPS
 
         self._update_metric_definitions()

@@ -23,7 +23,7 @@ class CompareMixin:
             A pandas DataFrame with ``entry_1``, ``chain_1``, ``entry_2``,
             ``chain_2``, ``rmsd`` (Å; NaN where no chains matched) and ``aligned_atoms``.
         """
-        from tfvp.frames import frame
+        from tfvp.database.frames import frame
 
         ids = [e["id"] for e in self.store.entries_under(folder)]
         rows = [(r["entry_1"], r["chain_1"], r["entry_2"], r["chain_2"], r["rmsd"], r["aligned_atoms"])

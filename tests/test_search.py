@@ -23,7 +23,7 @@ from fakes import FILES, QUERY
 
 from tfvp import Database
 from tfvp.rcsb import leaf_values, load_query
-from tfvp.store import gaps, merge_ranges
+from tfvp.database.store import gaps, merge_ranges
 
 
 def test_load_query_accepts_rcsb_api_queries():

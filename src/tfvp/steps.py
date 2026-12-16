@@ -100,7 +100,7 @@ def describe():
     """
     import pandas as pd
 
-    from tfvp.tools import PACKAGES
+    from tfvp.validate.tools import PACKAGES
     from tfvp.validate.registry import LICENSED as LICENSED_CLASSES
     from tfvp.validate.registry import STEPS
     from tfvp.validate.runner import file_kinds

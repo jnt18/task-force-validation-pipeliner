@@ -62,7 +62,7 @@ RCSBAPI = "https://rcsbapi.readthedocs.io/en/latest/"
 FALLBACKS = [
     (r"^tfvp$", "doc:api/index"),
     (r"^(\[validate\]|tfvp\[validate\])$", "doc:guide/installation"),
-    (r"^chem_data$", "tfvp.install.install_chem_data"),
+    (r"^chem_data$", "tfvp.validate.install.install_chem_data"),
     (r"^\{(model|pdb|cif|mtz|map|id|resolution|contour|fasta)\}$", "doc:validation/licensed/index#commands"),
     (r"phenix|ccp4|ccpem|pipeliner|privateer|netnglyc", "doc:validation/licensed/index#versions"),
     # rcsb-api, which writes the queries: its own documentation
@@ -77,7 +77,7 @@ FALLBACKS = [
     (r"^(rcsb_|uniprots\.|exptl\.|struct\.|entry\.rcsb_)", "url:https://data.rcsb.org/data-attributes.html"),
     (r"\{(query|protein|entry|taxonomy)\}|<(query|protein|entry|taxonomy)>|^pdb/|^data/pdb/", "doc:database/layout"),
     (r"^\.(sqlite|db)$", "doc:database/database_path"),
-    (r"TFVP_CACHE|\.cache/tfvp", "tfvp.install.cache_dir"),
+    (r"TFVP_CACHE|\.cache/tfvp", "tfvp.validate.install.cache_dir"),
     (r"^uv (sync|run pytest)", "doc:api/tests/index"),
     (r"^validation/licensed", "doc:validation/licensed/index#where-results-go"),
     (r"^tfvp\.presets", "doc:guide/quickstart#11-presets"),

@@ -2,7 +2,7 @@
 # API objects this page explains: in-text code naming them links here (see _ext/autolink_code.py).
 owns:
   - tfvp.validate.licensed.base.LicensedValidator
-  - tfvp.tools.render#commands
+  - tfvp.validate.tools.render#commands
 ---
 
 # Licensed software

@@ -21,16 +21,16 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | Module | Contents |
 |---|---|
 | `tfvp/database/` | `Database`, one mixin per part: `definition.py` (creating, opening, `config()`, `save()`), `search.py` (search, attributes, folders), `files.py` (downloads), `validation.py` (choosing and running steps), `existing.py` (reading entry folders already in the data root), `run.py` (`search()`, `download()`, `validate()`, `update()`), `results.py` (views, `tables()`, `sql()`), `compare.py` (`rmsd()`, `rmsd_heatmap()`), `reports.py` (weekly reports), `protein_folders.py` (each protein folder's README, FASTA and glycosylation table), `website.py`, `readme.py` (each entry's README) and `context.py` (what steps read from the database) |
-| `tfvp/store.py` | `Store`, the SQLite file: schema, migrations, reading and writing records |
-| `tfvp/settings.py` | The definition as stored, and which changes are structural |
+| `tfvp/database/store.py` | `Store`, the SQLite file: schema, migrations, reading and writing records |
+| `tfvp/database/settings.py` | The definition as stored, and which changes are structural |
 | `tfvp/rcsb.py` | RCSB search and data API through rcsb-api; path checks (`resolve_path`, `find_paths`) |
 | `tfvp/search/` | The search stage, laid out like `tfvp/download/` and `tfvp/validate/`: `attributes.py` (`Attribute`, `RcsbAttribute`, `UniProtMatch`, `FastaMatch`, the database's cache) and `runner.py` (`order`, `readers`, `compute_attribute`, `compute_attributes`, `MemoryCache`) |
-| `tfvp/layout.py` | Folder templates |
+| `tfvp/database/layout.py` | Folder templates |
 | `tfvp/download/` | The download stage, laid out like `tfvp/validate/`: `filetypes.py` (`FileType`, the built-in types, structure factors to MTZ), `runner.py` (`Fetch`, `arguments`, `download_type`, `download_entry`, `SharedDownloader`) and `downloader.py` (the asynchronous HTTP `Downloader`) |
 | `tfvp/methods.py` | The experimental method names both stages test for (`EM_METHOD`, `DIFFRACTION_METHODS`) |
 | `tfvp/steps.py` | The step names, as lists by kind of check and by software, and `describe()` |
-| `tfvp/tools.py` | Licensed programs: where they are, their versions, command templates and running them |
-| `tfvp/install.py` | chem_data and the Docker images: installing and removing them |
+| `tfvp/validate/tools.py` | Licensed programs: where they are, their versions, command templates and running them |
+| `tfvp/validate/install.py` | chem_data and the Docker images: installing and removing them |
 | `tfvp/presets.py`, `tfvp/fasta/` | The task force's definitions and reference sequences |
 | `tfvp/validate/` | `base.py` (`Validator`, `Metric`), `runner.py` (`arguments`, `validate_step`, `validate_entry`, `levels`), `workers.py` (worker processes, one step per call), `registry.py` (the step classes in run order; the names to choose from are in `tfvp/steps.py`), one subpackage per kind of check with one module per step, as in the Validation section of the documentation: `data/` (`xtriage.py`, `auspex.py`, `haruspex.py`), `fit/` (`em_map_fit.py`, `pdb_redo.py`), `geometry/` (`reduce.py`, `clashscore.py`, `cablam.py`, `molprobity.py`, `charts.py` with `plots.py`, `checkmymetal.py`), `comparisons/` (`sequence.py`, `rmsd.py`) and `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`); `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
 
@@ -187,7 +187,7 @@ root mounted at the same path inside.
 
 ## Decisions
 
-- Users get pandas DataFrames (built by `tfvp.frames`, with consistent column types); inside, stages pass plain Python objects and
+- Users get pandas DataFrames (built by `tfvp.database.frames`, with consistent column types); inside, stages pass plain Python objects and
   talk to the database. SQL is the way to combine tables, and pandas users
   read the same file with `pandas.read_sql_query`.
 - Labels are attributes: a computed value is an attribute like a fetched

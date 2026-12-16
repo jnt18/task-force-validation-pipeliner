@@ -28,7 +28,7 @@ them and starts one container per Docker-based tool for the whole run.
 These steps use open-source software only. Steps that run licensed programs
 (``LICENSED``, e.g. ``phenix_molprobity``) are named after their package,
 write into ``validation/licensed/<package>/`` and run only when named; see
-``tfvp.tools``. The naming rule, checked below: a step whose name starts with
+``tfvp.validate.tools``. The naming rule, checked below: a step whose name starts with
 a licensed package's name runs that package; every other built-in step is
 open source.
 """
@@ -85,7 +85,7 @@ def check_names(open_source=STEPS, licensed=LICENSED) -> None:
     Raises:
         ValueError: Naming the step that breaks it.
     """
-    from tfvp.tools import PACKAGES
+    from tfvp.validate.tools import PACKAGES
 
     for name, cls in licensed.items():
         if cls.package not in PACKAGES or not (name == cls.package or name.startswith(cls.package + "_")):
