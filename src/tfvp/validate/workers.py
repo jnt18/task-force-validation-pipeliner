@@ -1,10 +1,16 @@
-"""Validating several entries at once, in worker processes (``validate(workers=n)``).
+"""Running steps in worker processes (``validate(workers=n)``), one step per call.
 
-Each worker process gets its own copy of the step objects when it starts
-and runs the steps of one entry at a time (``tfvp.validate.runner.validate_entry``).
-It never opens the database: the main process sends it the entry's data
-(``EntryData``) and records the outcomes it sends back. Steps that read the
-database (``db``) or share a Docker container run in the main process.
+Each worker process gets its own copy of the step objects when it starts.
+The scheduler (``tfvp.scheduler``) sends it one step of one entry at a
+time with the entry's data (``EntryData``, its files and the results of
+the steps it reads) and records the outcome it sends back; a worker never
+opens the database. Steps that read the database (``db``) or share a
+Docker container do not run here (see ``portable``).
+
+A worker keeps the ``cache`` of the last few entries it ran steps of, so a
+step reuses what an earlier step of the entry left there (``charts`` the
+cctbx results of ``cablam`` and ``molprobity``) when both ran in the same
+process; otherwise it computes them again, as every step must be able to.
 
 Processes are started with ``spawn``, so a script that uses ``workers``
 must guard its code with ``if __name__ == "__main__":``; notebooks need
@@ -15,14 +21,19 @@ cell runs in the main process.
 from __future__ import annotations
 
 import pickle
+import threading
+from collections import OrderedDict
 from collections.abc import Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
 from multiprocessing import get_context
 
 from tfvp.validate.base import Validator
-from tfvp.validate.runner import EntryData, compares, validate_entry
+from tfvp.validate.runner import EntryData, compares, validate_step
 
 _STEPS: dict[str, Validator] = {}
+_CACHES: OrderedDict[str, dict] = OrderedDict()
+#: Entries whose cache a worker keeps.
+CACHED_ENTRIES = 8
 
 
 def _start(steps: dict[str, Validator]) -> None:
@@ -30,14 +41,23 @@ def _start(steps: dict[str, Validator]) -> None:
     _STEPS = steps
 
 
-def _run(names: list[str], data: EntryData) -> tuple[list[tuple], dict[str, dict]]:
-    outcomes = validate_entry({name: _STEPS[name] for name in names}, data)
-    return outcomes, data.results
+def run_step(name: str, data: EntryData) -> tuple[str, dict | None]:
+    """Run one step on one entry in a worker process: ``validate_step`` with the entry's cache there."""
+    cache = _CACHES.pop(data.entry_id, None)
+    _CACHES[data.entry_id] = cache = {} if cache is None else cache
+    while len(_CACHES) > CACHED_ENTRIES:
+        _CACHES.popitem(last=False)
+    return validate_step(_STEPS[name], data, cache=cache)
+
+
+def service(step: Validator):
+    """The Docker container a step runs its tool in, if it uses one."""
+    return getattr(step, "service", None) or step.options.get("service")
 
 
 def portable(step: Validator) -> bool:
     """Whether a step can run in a worker process: it reads no database, shares no container and can be pickled."""
-    if compares(step) or getattr(step, "service", None) is not None or step.options.get("service") is not None:
+    if compares(step) or service(step) is not None:
         return False
     try:
         pickle.loads(pickle.dumps(step))
@@ -46,27 +66,54 @@ def portable(step: Validator) -> bool:
     return True
 
 
-class Workers:
-    """A pool of worker processes for the steps that can run there.
+class AffinityPool:
+    """Worker processes that send a step to the process holding its entry's cache when that one is free.
+
+    The steps of an entry that share a folder (``validation/molprobity/``)
+    also share cctbx results in the entry's ``cache`` (``charts`` reuses
+    those of ``cablam`` and ``molprobity``), which only reaches a step run
+    in the same process. ``submit`` prefers a free process that last ran a
+    step of the same entry and folder, else any free one; it never waits
+    for a busy one, so the preference costs nothing. The scheduler submits
+    only while a process is free (its place's capacity is ``workers``).
 
     Args:
-        steps: The run's step objects by name.
+        steps: The step objects that can run in a worker (see ``portable``).
         workers: Number of processes.
     """
 
     def __init__(self, steps: Mapping[str, Validator], workers: int):
-        self.portable = {name: step for name, step in steps.items() if portable(step)}
-        self.pool = ProcessPoolExecutor(workers, mp_context=get_context("spawn"), initializer=_start,
-                                        initargs=(self.portable,)) if self.portable else None
+        self._steps = steps
+        self._pools = [ProcessPoolExecutor(1, mp_context=get_context("spawn"), initializer=_start,
+                                           initargs=(dict(steps),)) for _ in range(workers)]
+        self._running: list[Future | None] = [None] * workers
+        self._last: list[tuple | None] = [None] * workers
+        self._lock = threading.Lock()
 
-    def submit(self, names: list[str], data: EntryData) -> Future:
-        """Run steps of an entry in a worker; the future gives ``(outcomes, results)``."""
-        if self.pool is None or not names:
-            future: Future = Future()
-            future.set_result(([], {}))
-            return future
-        return self.pool.submit(_run, names, data)
+    def submit(self, fn, name: str, data: EntryData) -> Future:
+        """Run ``fn(name, data)`` (``run_step``) in a free process, the one with the entry's cache if free."""
+        key = (data.entry_id, self._steps[name].folder)
+        with self._lock:
+            free = [i for i, f in enumerate(self._running) if f is None or f.done()]
+            if not free:
+                free = list(range(len(self._pools)))  # not expected: queue on the least recent
+            chosen = next((i for i in free if self._last[i] == key), free[0])
+            future = self._pools[chosen].submit(fn, name, data)
+            self._running[chosen], self._last[chosen] = future, key
+        return future
 
-    def close(self) -> None:
-        if self.pool is not None:
-            self.pool.shutdown(cancel_futures=True)
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        for pool in self._pools:
+            pool.shutdown(wait=wait, cancel_futures=cancel_futures)
+
+
+def process_pool(steps: Mapping[str, Validator], workers: int) -> tuple[AffinityPool | None, set[str]]:
+    """A pool of ``workers`` processes for the steps that can run there, and their names.
+
+    Returns:
+        ``(pool, names)``; no pool if no step can run in one.
+    """
+    portable_steps = {name: step for name, step in steps.items() if portable(step)}
+    if not portable_steps:
+        return None, set()
+    return AffinityPool(portable_steps, workers), set(portable_steps)

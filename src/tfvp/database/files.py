@@ -1,15 +1,11 @@
-"""Downloaded files: what an entry needs, the background download stream, and deleting inputs."""
+"""Downloaded files: what an entry needs, recording downloads, and deleting inputs."""
 
 from __future__ import annotations
 
-from collections import deque
-from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
-from itertools import islice
 from pathlib import Path
 
-from tfvp.download.runner import Fetch, SharedDownloader, download_type
 from tfvp.rcsb import same_model
 
 
@@ -137,52 +133,6 @@ class FilesMixin:
                 if not result["skipped"]:
                     new.append(result)
         return new
-
-    def _download_stream(self, work: list[tuple[dict, Sequence[str]]], connections: int,
-                         ahead: int) -> Iterator[tuple[dict, dict[str, dict]]]:
-        """Download in background threads and yield ``(entry, outcomes)`` in order, to the caller's thread.
-
-        Each (entry, file type) runs ``download_type`` in a pool of
-        ``connections`` threads; their ``fetch`` share one ``Downloader`` in
-        a background event loop, so this works whether or not the caller
-        runs an event loop (as Jupyter does). The database is only touched by
-        the caller.
-
-        Args:
-            work: ``(entry, names of the file types to download)`` (see ``_pending_files``).
-            connections: Concurrent downloads.
-            ahead: How many entries to download ahead of the one the caller is at.
-
-        Yields:
-            ``(entry, {file type: download_type outcome})``.
-        """
-        if not work:
-            return
-        with SharedDownloader(lambda: self._downloader(connections=connections)) as shared:
-            pool = ThreadPoolExecutor(max(connections, 1), thread_name_prefix="tfvp-download")
-            try:
-                started: deque = deque()
-                remaining = iter(work)
-
-                def start(entry, names):
-                    folder, row, skip, claims = (self.data_root / entry["path"], self._row(entry),
-                                                 self._skip(entry), {})
-                    return entry, {name: pool.submit(download_type, self.file_types[name], row,
-                                                     Fetch(folder, get=shared.get, skip=skip, claims=claims,
-                                                           file_type=name), folder)
-                                   for name in names}
-
-                for item in islice(remaining, max(ahead, 0) + 1):
-                    started.append(start(*item))
-                while started:
-                    entry, futures = started.popleft()
-                    outcomes = {name: future.result() for name, future in futures.items()}
-                    item = next(remaining, None)
-                    if item is not None:
-                        started.append(start(*item))
-                    yield entry, outcomes
-            finally:
-                pool.shutdown(wait=True, cancel_futures=True)
 
     def _delete_transient(self, entry: dict) -> int:
         directory = self.data_root / entry["path"]

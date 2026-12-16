@@ -458,3 +458,81 @@ class WhichProcess(Validator):
         import os
 
         return {"pid": os.getpid()}
+
+
+class _Timed(Validator):
+    """Sleeps ``seconds`` and reports when it ran, in which process and thread (for the task pool tests)."""
+    seconds = 0.4
+
+    def timed(self) -> dict:
+        import os
+        import threading
+        import time
+
+        start = time.time()
+        time.sleep(self.seconds)
+        return {"start": start, "end": time.time(), "pid": os.getpid(), "thread": threading.get_ident()}
+
+
+class SlowA(_Timed):
+    name = "slow_a"
+    seconds = 1.0  # long enough to overlap however long the worker processes take to start
+
+    def run(self, cif_path: Path) -> dict:
+        return self.timed()
+
+
+class SlowB(_Timed):
+    name = "slow_b"
+    seconds = 1.0
+
+    def run(self, cif_path: Path) -> dict:
+        return self.timed()
+
+
+class AfterBoth(_Timed):
+    """Reads the results of slow_a and slow_b, so runs after both."""
+    name = "after_both"
+    seconds = 0.0
+
+    def run(self, slow_a: dict, slow_b: dict) -> dict:
+        return self.timed()
+
+
+class InContainer(_Timed):
+    """Like auspex and haruspex: uses a container (``service``), so runs in a thread of the main process."""
+    name = "in_container"
+    seconds = 1.0
+    service = "a container"
+
+    def run(self, cif_path: Path) -> dict:
+        return self.timed()
+
+
+class SharedFolderA(_Timed):
+    """Writes validation/shared/, as the geometry steps share validation/molprobity/."""
+    name = "shared_a"
+    folder = "shared"
+
+    def run(self, out_dir: Path) -> dict:
+        return self.timed()
+
+
+class SharedFolderB(SharedFolderA):
+    name = "shared_b"
+
+
+class ComparesA(_Timed):
+    """Takes ``db``, as sequence and rmsd do: runs after the entry's other steps, in the main process."""
+    name = "compares_a"
+    seconds = 0.0
+
+    def run(self, db, slow_a: dict) -> dict:
+        return self.timed()
+
+
+class ComparesB(ComparesA):
+    name = "compares_b"
+
+    def run(self, db, cif_path: Path) -> dict:
+        return self.timed()
