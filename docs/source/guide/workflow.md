@@ -38,25 +38,31 @@ database with it:
 ```python
 import tfvp
 from tfvp.search.attributes import RcsbAttribute
-from tfvp.validate.registry import STEPS
 
 found = tfvp.run_entry("5rvt", "5rvt",
                        attributes=[RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description")],
-                       steps=[STEPS["reduce"](), STEPS["clashscore"]()])
-found["attributes"]["description"], found["file_types"], found["steps"]["clashscore"]["clashscore"]
+                       steps=["reduce", "clashscore"])
+found["steps"][["step", "status", "reason"]]
 ```
 
 ```text
-(['Non-structural protein 3'], {'cif': [PosixPath('5rvt/5rvt.cif')], 'pdb': [PosixPath('5rvt/5rvt.pdb')]}, 1.8889308651303363)
+         step status reason
+0      reduce   done   None
+1  clashscore   done   None
 ```
 
-It returns what the three stages' functions for one entry give, by the
-argument's name: `attributes` from `tfvp.search.runner.compute_attributes`,
-`file_types` from `tfvp.download.runner.download_entry` and `steps` from
-`tfvp.validate.runner.validate_entry`. Each takes a list of objects and the
-entry, and returns `{name: what it gave}`. Without `file_types`,
-`run_entry` downloads the built-in types the steps read (here the model
-as mmCIF and PDB: `reduce` takes `cif_path` and `pdb_path`).
+It returns a DataFrame per stage, by the argument's name: `attributes` (a
+row per entity, from `tfvp.search.runner.compute_attributes`; see
+[Search](search.md#attributes-without-a-database)), `file_types` (a row
+per file type, from `tfvp.download.runner.download_entry`; see
+[Download](download.md#on-its-own-files-of-particular-entries)) and
+`steps` (a row per step, from `tfvp.validate.runner.validate_entry`; see
+[Validate](validate.md#on-its-own-particular-entries-and-your-own-models)).
+The file types and steps have a status, the reason and the result.
+Built-in file types and steps can be given by name, your own as
+objects. Without `file_types`, `run_entry` downloads the built-in types
+the steps read (here the model as mmCIF and PDB: `reduce` takes
+`cif_path` and `pdb_path`).
 
 ## The stages one by one, and all at once
 

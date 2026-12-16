@@ -32,23 +32,9 @@ class ResolutionCheck(Validator):
         return {"resolution": gemmi.read_structure(str(cif_path)).resolution}
 ```
 
-## On its own
-
-A validator needs no database: because it names its inputs, it runs on
-any file. This is how to test it while writing it. A file type's
-`download` fetches an entry's files into a folder, also without a
-database (see [Download: on its own](../guide/download.md#on-its-own-files-of-particular-entries)):
-
-```python
-from tfvp.download.filetypes import Model
-
-cif_paths = Model("cif").download(id="5rvt", folder="5rvt")
-ResolutionCheck().run(cif_path=cif_paths[0])
-```
-
-```text
-{'resolution': 1.26}
-```
+To try it while writing it, call its `run` on a file, or run it on an
+entry with `validate_entry` (see [Validate: on its
+own](../guide/validate.md#on-its-own-particular-entries-and-your-own-models)).
 
 ## In a database
 
