@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from tfvp.validate.base import Entry, chem_data_missing, ValidationStep, _all_atom_input
+from tfvp.validate.base import ValidationStep, chem_data_missing, require_all_atoms
+from tfvp.validate.geometry import model_file
 
 Key = Tuple[str, Any, str]  # (chain, resseq, insertion code)
 NA, OK, WARN, OUTLIER = 0, 1, 2, 3  # strip-chart severity levels
@@ -79,60 +80,52 @@ class Track:
 
 
 class ChartsStep(ValidationStep):
-    """Create Ramachandran and per-residue MolProbity charts."""
+    """Create Ramachandran and per-residue MolProbity charts.
+
+    Parameters of ``run``: ``entry_id``, ``out_dir`` (``validation/molprobity``,
+    where ``{entry_id}_rama.pdf`` and ``{entry_id}_multichart.pdf`` go), the
+    model, ``pdb_path`` (preferred) or ``cif_path``, and ``cache``: the
+    MolProbity and CaBLAM results the ``molprobity`` and ``cablam`` steps
+    kept there are reused (so this step runs after them); those missing are
+    computed here. Not applicable to Cα- or P-only models.
+    """
 
     name = "charts"
-
-    def check_input(self, entry: Entry):
-        return _all_atom_input(entry)
+    folder = "molprobity"
+    after = ("molprobity", "cablam")
 
     @classmethod
-
     def missing_requirements(cls) -> str | None:
         return chem_data_missing()
 
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.molprobity_dir
-
-    def targets(self, entry: Entry) -> tuple[Path, Path]:
-        """Paths of the Ramachandran and multichart PDFs.
-
-        Args:
-            entry: The entry.
-
-        Returns:
-            ``(rama_pdf, multichart_pdf)``.
-        """
-        return (entry.molprobity_dir / f"{entry.pdb_id}_rama.pdf",
-                entry.molprobity_dir / f"{entry.pdb_id}_multichart.pdf")
-
-    def is_complete(self, entry: Entry) -> bool:
-        return all(target.is_file() for target in self.targets(entry))
-
-    def execute(self, entry: Entry):
+    def run(self, entry_id: str, out_dir: Path, cif_path: Path | None = None, pdb_path: Path | None = None,
+            cache: dict | None = None) -> dict:
         from iotbx.pdb import input as read_model
 
+        from tfvp.validate.geometry.cablam import run_cablam
         from tfvp.validate.geometry.molprobity import run_molprobity
         from tfvp.validate.geometry.plots import plot_multichart, plot_ramachandran
 
-        result = entry.results.get("molprobity")
-        if result is None:  # charts run on their own: compute MolProbity once
-            result = run_molprobity(entry.model_path)
-            entry.results["molprobity"] = result
-        hierarchy = read_model(file_name=str(entry.model_path)).construct_hierarchy()
-        rama_pdf, multichart_pdf = self.targets(entry)
+        model_path = model_file(cif_path, pdb_path)
+        require_all_atoms(model_path)
+        cache = {} if cache is None else cache
+        result = cache.get("molprobity")
+        if result is None:  # without the molprobity step's result: compute MolProbity once
+            result = cache["molprobity"] = run_molprobity(model_path)
+        hierarchy = read_model(file_name=str(model_path)).construct_hierarchy()
+        out_dir = Path(out_dir)
         points = rama_points(result.ramalyze)
-        written = {"rama": plot_ramachandran(points, rama_pdf, entry.pdb_id)}
+        written = {"rama": plot_ramachandran(points, out_dir / f"{entry_id}_rama.pdf", entry_id)}
+        cablam = cache.get("cablam")
+        if cablam is None:  # without the cablam step's result
+            cablam = cache["cablam"] = run_cablam(model_path)[0]
         tracks = [rama_track(points), rotamer_track(result.rotalyze), cbeta_track(result.cbetadev),
-                  clash_track(result.clashes), cablam_track(getattr(result, "cablam", None)
-                                                            or entry.results.get("cablam"))]
+                  clash_track(result.clashes), cablam_track(cablam)]
         written["multichart"] = plot_multichart(
-            residues_from_hierarchy(hierarchy), [t for t in tracks if t], multichart_pdf, entry.pdb_id
+            residues_from_hierarchy(hierarchy), [t for t in tracks if t], out_dir / f"{entry_id}_multichart.pdf",
+            entry_id,
         )
         return written
-
-    def summarize(self, entry: Entry, result) -> dict:
-        return {name: entry.rel(path) for name, path in result.items()}
 
 
 # --------------------------------------------------------------------------

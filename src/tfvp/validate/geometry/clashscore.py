@@ -13,7 +13,8 @@ import contextlib
 import io
 from pathlib import Path
 
-from tfvp.validate.base import Entry, chem_data_missing, Metric, ValidationStep, _all_atom_input
+from tfvp.validate.base import Metric, ValidationStep, chem_data_missing, require_all_atoms
+from tfvp.validate.geometry import model_file
 
 
 
@@ -315,62 +316,53 @@ def run_clashscore(
 class ClashscoreStep(ValidationStep):
     """Calculate the all-atom clashscore and save its text report.
 
+    Parameters of ``run``: ``out_dir`` (``validation/molprobity``, where
+    ``clashscore.txt`` goes) and the model, ``pdb_path`` (preferred) or
+    ``cif_path``. Not applicable to Cα- or P-only models.
+
     Options: ``keep_hydrogens`` (default False: rebuild hydrogens),
     ``do_flips`` (default False: no Asn/Gln/His flips), ``nuclear``, ``fast``.
     """
 
     name = "clashscore"
-
-    def check_input(self, entry: Entry):
-        return _all_atom_input(entry)
-
-    @classmethod
-
-    def missing_requirements(cls) -> str | None:
-        return chem_data_missing()
+    folder = "molprobity"
     metrics = {"clashscore": Metric("Clashscore", better="lower")}
 
-    def output_dir(self, entry: Entry) -> Path:
-        return entry.molprobity_dir
+    @classmethod
+    def missing_requirements(cls) -> str | None:
+        return chem_data_missing()
 
-    def target(self, entry: Entry) -> Path:
-        return entry.molprobity_dir / "clashscore.txt"
-
-    def execute(self, entry: Entry):
+    def run(self, out_dir: Path, cif_path: Path | None = None, pdb_path: Path | None = None) -> dict:
         from iotbx.data_manager import DataManager
 
+        model_path = model_file(cif_path, pdb_path)
+        require_all_atoms(model_path)
         data_manager = DataManager()
-        data_manager.process_model_file(str(entry.model_path))
-        self.unscored: list[str] = []
+        data_manager.process_model_file(str(model_path))
+        unscored: list[str] = []
         result = run_clashscore(
             data_manager,
             keep_hydrogens=self.options.get("keep_hydrogens", False),
             do_flips=self.options.get("do_flips", False),
             nuclear=self.options.get("nuclear", False),
             fast=self.options.get("fast", False),
-            unknown=self.unscored,
+            unknown=unscored,
         )
-        self.target(entry).write_text(self._format_report(result, entry.model_path) + "\n")
-        entry.results[self.name] = result
-        return result
-
-    def summarize(self, entry: Entry, result) -> dict:
-        summary = {
-            "report": entry.rel(self.target(entry)),
-            "clashscore": float(result.get_clashscore()),
-        }
-        if getattr(self, "unscored", None):
-            summary["unscored_residues"] = self.unscored
+        target = Path(out_dir) / "clashscore.txt"
+        target.write_text(self._format_report(result, unscored) + "\n")
+        summary = {"report": target, "clashscore": float(result.get_clashscore())}
+        if unscored:
+            summary["unscored_residues"] = unscored
         return summary
 
-    def _format_report(self, result, model_path):
+    def _format_report(self, result, unscored):
         """Text in the layout of the original ``phenix.clashscore`` output."""
         distances = "nuclear" if self.options.get("nuclear", False) else "electron cloud"
         lines = [f"Using {distances} x-H distances and vdW radii", "",
                  "Adding H/D atoms with Reduce2...", "", "Bad Clashes >= 0.4 Angstrom:"]
         lines.extend(clash.format_old() for clash in result.results)
         lines.append(f"clashscore = {result.get_clashscore():.2f}")
-        if getattr(self, "unscored", None):
+        if unscored:
             lines.append("Left out (no restraints in cctbx's library, so no hydrogens): "
-                         + ", ".join(self.unscored))
+                         + ", ".join(unscored))
         return "\n".join(lines)
