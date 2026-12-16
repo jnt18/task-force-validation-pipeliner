@@ -24,8 +24,7 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/store.py` | `Store`, the SQLite file: schema, migrations, reading and writing records |
 | `tfvp/settings.py` | The definition as stored, and which changes are structural |
 | `tfvp/rcsb.py` | RCSB search and data API through rcsb-api; path checks (`resolve_path`, `find_paths`) |
-| `tfvp/search/attributes.py` | `UniProtMatch`, `FastaMatch`, `RcsbAttribute`, the attribute protocol and the database's cache |
-| `tfvp/search/` | The search stage's runner, laid out like `tfvp/validate/` and `tfvp/download/`: `runner.py` (`order`, `readers`, `compute_attribute`, `compute_attributes`, `MemoryCache`) |
+| `tfvp/search/` | The search stage, laid out like `tfvp/download/` and `tfvp/validate/`: `attributes.py` (`Attribute`, `RcsbAttribute`, `UniProtMatch`, `FastaMatch`, the database's cache) and `runner.py` (`order`, `readers`, `compute_attribute`, `compute_attributes`, `MemoryCache`) |
 | `tfvp/layout.py` | Folder templates |
 | `tfvp/download/` | The download stage, laid out like `tfvp/validate/`: `filetypes.py` (`FileType`, `FileSpec`, the built-in types, structure factors to MTZ), `runner.py` (`plan_entry`, `download_group`, `download_entry`) and `downloader.py` (the asynchronous HTTP `Downloader`) |
 | `tfvp/methods.py` | The experimental method names both stages test for (`EM_METHOD`, `DIFFRACTION_METHODS`) |
@@ -83,7 +82,7 @@ three layers. Knowing one stage tells you where to look in the others.
 
 | Layer | Search attributes | Download | Validate |
 |---|---|---|---|
-| **The extension**: what a user writes, knowing nothing about databases | An attribute (`attributes.py`): `compute(**columns)` returns one value per row | `FileType` (`download/filetypes.py`): `plan(entry)` lists an entry's files as `FileSpec`; `find(folder, entry_id)` finds them | `Validator` (`validate/base.py`): `run(**inputs)` returns a dict |
+| **The extension**: what a user writes, knowing nothing about databases | `Attribute` (`search/attributes.py`): `compute(**columns)` returns one value per row | `FileType` (`download/filetypes.py`): `plan(entry)` lists an entry's files as `FileSpec`; `find(folder, entry_id)` finds them | `Validator` (`validate/base.py`): `run(**inputs)` returns a dict |
 | Its inputs | named by `compute`'s parameters: entry columns, other attributes, `rcsb`, `cache` | the entry's row | named by `run`'s parameters: files, entry columns, other steps' results |
 | Used on its own | `attribute.compute(id=[...])` | `file_type.download(entry, folder)` | `step.run(cif_path=...)` |
 | **The runner**: no database | `search/runner.py` | `download/runner.py` | `validate/runner.py` |
@@ -135,7 +134,7 @@ is what they wait on: the network (async, one event loop) and the CPU
 ## Validation steps
 
 A step (`validate/base.py`) is a description plus `run(**inputs)`, whose
-parameter names say what it reads (see [your own steps](../configuration/validate.md)).
+parameter names say what it reads (see [your own validators](../configuration/validate.md)).
 `validate/runner.py` turns an entry into those arguments (`arguments`:
 files found by the database's file types, `tfvp.download.filetypes`, the method,
 attribute values, other steps' results), decides `not_applicable`
