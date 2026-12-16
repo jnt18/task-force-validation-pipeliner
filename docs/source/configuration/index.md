@@ -1,4 +1,4 @@
-# Configuration
+# Overview
 
 The defaults search RCSB PDB, download the model and experimental data of
 each entry and run the built-in validators. Each of the three stages can
