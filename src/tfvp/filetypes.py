@@ -122,26 +122,21 @@ class FileType:
         import asyncio
         from concurrent.futures import ThreadPoolExecutor
 
-        from tfvp.fetch import fetch_group
+        from tfvp.fetch import download_entry
 
         row = dict(entry) if isinstance(entry, Mapping) else _rcsb_row(entry)
         folder = Path(folder)
-        groups: dict[str, list[FileSpec]] = {}
-        for spec in self.plan(row):
-            groups.setdefault(spec.group or spec.name, []).append(spec)
-        missing = [specs for specs in groups.values() if not all((folder / s.name).is_file() for s in specs)]
 
         async def fetch() -> list[dict]:
             async with Downloader(connections=connections) as downloader:
-                found = await asyncio.gather(*(fetch_group(downloader, folder, specs) for specs in missing))
-            return [result for group in found for result in group]
+                return await download_entry({type(self).__name__: self}, row, folder, downloader,
+                                            needed=lambda spec: not (folder / spec.name).is_file())
 
-        if missing:
-            with ThreadPoolExecutor(1) as pool:  # its own event loop: works inside Jupyter too
-                results = pool.submit(asyncio.run, fetch()).result()
-            failed = [f"{r['spec'].name}: {r['error']}" for r in results if r["status"] == "error"]
-            if failed:
-                raise RuntimeError(f"Downloading {row['id']} failed: {'; '.join(failed)}")
+        with ThreadPoolExecutor(1) as pool:  # its own event loop: works inside Jupyter too
+            results = pool.submit(asyncio.run, fetch()).result()
+        failed = [f"{r['spec'].name}: {r['error']}" for r in results if r["status"] == "error"]
+        if failed:
+            raise RuntimeError(f"Downloading {row['id']} failed: {'; '.join(failed)}")
         return self.find(folder, row["id"])
 
 

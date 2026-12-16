@@ -256,26 +256,27 @@ class RunMixin:
                 unplaced.append(entry["id"])
                 continue
             needed = self._needed_steps(entry, classes, force, retry_failed) if validate else {}
-            groups = []
+            pending: set[str] = set()
             if download and entry["origin"] != "local":  # local files are not at RCSB
                 # deleted inputs only come back (refetch_deleted) for an entry that needs a step
-                groups = self._pending_groups(entry, file_types, refetch_deleted=bool(needed))
-                if validate and groups and not needed:
+                pending = self._pending_files(entry, file_types, refetch_deleted=bool(needed))
+                if validate and pending and not needed:
                     # New files are coming (e.g. a file type was added): steps that lacked input run on
                     # them in this run, with inputs deleted by keep_files=False fetched again.
                     needed = {name: True for name, record in self.store.validations(entry["id"]).items()
                               if name in classes and record["status"].startswith(("no_input", "not_applicable"))}
                     if needed:
-                        groups = self._pending_groups(entry, file_types, refetch_deleted=True)
+                        pending = self._pending_files(entry, file_types, refetch_deleted=True)
             elif needed:
                 self._adopt_files(entry, list(self.file_types))
-            if needed or groups:
-                work.append((entry, groups, needed))
+            if needed or pending:
+                work.append((entry, pending, needed))
             else:
                 counts["up_to_date"] += 1
 
         waiting = []
-        items = (self._download_stream([(e, g) for e, g, _ in work], connections, ahead=max(prefetch, 1))
+        items = (self._download_stream([(e, file_types, p) for e, p, _ in work], connections,
+                                       ahead=max(prefetch, 1))
                  if download else ((e, []) for e, _, _ in work))
         needs = {entry["id"]: needed for entry, _, needed in work}
         pending: list[tuple] = []  # entries started, in order: (entry, what _end_entry needs)
