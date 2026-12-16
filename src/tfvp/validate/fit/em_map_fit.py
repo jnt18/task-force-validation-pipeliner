@@ -40,6 +40,7 @@ import xml.etree.ElementTree as ET
 from importlib.metadata import version
 from pathlib import Path
 
+from tfvp.fetch import EM_METHOD
 from tfvp.validate.base import (
     Metric,
     NoInput,
@@ -78,6 +79,7 @@ class EMMapFitStep(ValidationStep):
     """
 
     name = "em_map_fit"
+    applies_to = (EM_METHOD,)
     folder = "em_validation"
     metrics = {
         "resolution": Metric("Resolution used", better="lower", unit="Å"),

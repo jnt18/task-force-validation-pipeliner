@@ -24,6 +24,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from tfvp.fetch import DIFFRACTION_METHODS
 from tfvp.validate.base import (
     Metric,
     NoInput,
@@ -58,6 +59,7 @@ class PDBRedoStep(ValidationStep):
     """
 
     name = "pdb_redo"
+    applies_to = DIFFRACTION_METHODS
     folder = "pdb-redo"
     version = 2  # 2: R values before and after re-refinement
     metrics = {

@@ -152,12 +152,17 @@ def test_methods_decide_which_steps_apply(tmp_path):
     Protects against X-ray tools running on NMR entries (reported as "no input"
     instead of "not applicable") and against joint X-ray/neutron or MicroED
     entries being skipped. Example: ``"NEUTRON DIFFRACTION; X-RAY DIFFRACTION"``
-    is diffraction and not EM; ``"SOLUTION NMR"`` makes xtriage not applicable."""
+    is diffraction and not EM; ``"SOLUTION NMR"`` makes xtriage not applicable,
+    with or without an mtz."""
     from tfvp.validate.data.xtriage import XtriageStep
 
     assert is_diffraction("NEUTRON DIFFRACTION; X-RAY DIFFRACTION") and not is_em("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
     assert is_diffraction("ELECTRON CRYSTALLOGRAPHY") and not is_em("ELECTRON CRYSTALLOGRAPHY")
     assert is_em("ELECTRON MICROSCOPY") and not is_diffraction("SOLUTION NMR")
+    # applies_to decides before files are looked for: an NMR entry is not "missing" an mtz
+    empty = EntryData.from_folder("1abc", tmp_path, "SOLUTION NMR")
+    assert run_step(XtriageStep(), empty)[0] == "not_applicable: only for x-ray diffraction, neutron diffraction, " \
+        "electron crystallography, fiber diffraction, powder diffraction entries"
     (tmp_path / "x.mtz").write_text("")
     nmr = EntryData.from_folder("1abc", tmp_path, "SOLUTION NMR")
     status, _ = run_step(XtriageStep(), nmr)

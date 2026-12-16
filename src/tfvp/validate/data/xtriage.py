@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tfvp.fetch import DIFFRACTION_METHODS
 from tfvp.validate.base import (
     Metric,
     NotApplicable,
@@ -44,6 +45,7 @@ class XtriageStep(ValidationStep):
     """
 
     name = "xtriage"
+    applies_to = DIFFRACTION_METHODS
     version = 2  # 2: refinement resolution recorded next to the data's extent
     metrics = {
         "d_min": Metric("Resolution", better="lower", unit="Å"),

@@ -288,7 +288,8 @@ class ValidationStep:
     are redone), ``metrics`` (the numbers in the result worth comparing
     across entries), ``folder`` (``out_dir`` is ``validation/<folder>``,
     default the step's name), ``after`` (steps to run first, e.g. to reuse
-    their ``cache``) and ``missing_requirements`` (tools the step needs).
+    their ``cache``), ``applies_to`` (the experimental methods it is for)
+    and ``missing_requirements`` (tools the step needs).
 
     Args:
         **options: Step-specific options (see each step's docstring), in ``self.options``.
@@ -303,6 +304,9 @@ class ValidationStep:
     folder = ""
     #: Steps to run before this one on an entry (besides those whose results it takes as parameters).
     after: tuple[str, ...] = ()
+    #: Experimental methods the step applies to (``entry.method``, e.g. ``DIFFRACTION_METHODS``); empty: all.
+    #: For other entries the runner records ``not_applicable`` without looking for files.
+    applies_to: tuple[str, ...] = ()
 
     def __init__(self, **options):
         self.options = options

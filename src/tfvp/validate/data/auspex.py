@@ -28,6 +28,7 @@ import os
 import re
 from pathlib import Path
 
+from tfvp.fetch import DIFFRACTION_METHODS
 from tfvp.validate.base import (
     Metric,
     NotApplicable,
@@ -63,6 +64,7 @@ class AuspexStep(ValidationStep):
     """
 
     name = "auspex"
+    applies_to = DIFFRACTION_METHODS
     metrics = {
         "ice_ring_score_max": Metric("Highest ice-ring score", better="lower",
                                      extract=lambda r: max((s["score"] for s in r.get("ice_ring_scores") or []),

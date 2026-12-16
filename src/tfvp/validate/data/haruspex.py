@@ -18,6 +18,7 @@ import os
 import platform
 from pathlib import Path
 
+from tfvp.fetch import EM_METHOD
 from tfvp.validate.base import NotApplicable, ValidationStep, is_em
 from tfvp.validate.docker_service import image_missing, run_tool
 
@@ -60,6 +61,7 @@ class HaruspexStep(ValidationStep):
     """
 
     name = "haruspex"
+    applies_to = (EM_METHOD,)
 
     @classmethod
     def missing_requirements(cls) -> str | None:

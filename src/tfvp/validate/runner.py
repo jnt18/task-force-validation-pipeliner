@@ -22,7 +22,9 @@ a step name         That step's result for the entry (the step runs first)
                     compare the entry with others; such steps run after the others
 =================== ===================================================================
 
-A value that is missing (no file of that kind, no value) makes a required
+A step whose ``applies_to`` does not include the entry's method is
+``not_applicable`` without looking further. A value that is missing (no
+file of that kind, no value) makes a required
 parameter's step ``no_input: needs <parameter>`` without calling it; an
 optional parameter (with a default) then keeps its default.
 
@@ -156,13 +158,26 @@ def levels(steps: Mapping[str, ValidationStep]) -> list[list[str]]:
     return ordered
 
 
+def not_applicable(step: ValidationStep, method: str | None) -> str | None:
+    """Why a step does not apply to an entry with this method (its ``applies_to``), if it does not."""
+    from tfvp.validate.base import experiment_methods
+
+    if step.applies_to and not experiment_methods(method) & {m.upper() for m in step.applies_to}:
+        return f"only for {', '.join(m.lower() for m in step.applies_to)} entries"
+    return None
+
+
 def arguments(step: ValidationStep, data: EntryData, *, out_dir: Path | None = None, cache: dict | None = None,
               db=None) -> dict:
     """The values of a step's parameters for an entry.
 
     Raises:
+        NotApplicable: The step is not for the entry's method (``applies_to``).
         NoInput: A required parameter has no value (``needs <parameter>``).
     """
+    reason = not_applicable(step, data.method)
+    if reason:
+        raise NotApplicable(reason)
     fixed = {"entry_id": data.entry_id, "method": data.method, "entry_dir": data.entry_dir,
              "out_dir": out_dir if out_dir is not None else step.output_dir(data.entry_dir),
              "cache": cache if cache is not None else {}, "db": db}
@@ -200,6 +215,8 @@ def run_step(step: ValidationStep, data: EntryData, *, cache: dict | None = None
     out_dir = step.output_dir(data.entry_dir)
     try:
         values = arguments(step, data, out_dir=out_dir, cache=cache, db=db)
+    except NotApplicable as exc:
+        return f"not_applicable: {exc}", None
     except NoInput as exc:
         return f"no_input: {exc}", None
     writes = "out_dir" in values

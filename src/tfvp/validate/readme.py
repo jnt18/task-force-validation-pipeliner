@@ -522,12 +522,15 @@ def _licensed(entry, done) -> str:
 
 def _has_inputs(entry, step_class) -> bool:
     """Whether an entry has every file a step requires (its ``<kind>_path(s)`` parameters without default)."""
-    from tfvp.validate.runner import file_kind
+    from tfvp.validate.runner import file_kind, not_applicable
 
     try:
-        parameters = step_class().parameters()
+        step = step_class()
+        parameters = step.parameters()
     except Exception:  # noqa: BLE001 - a custom step needing options: assume it applies
         return True
+    if not_applicable(step, entry.method):
+        return False
     for name, parameter in parameters.items():
         kind = file_kind(name)
         if kind and parameter.default is parameter.empty and kind[0] not in entry.all_files:
