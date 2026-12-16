@@ -118,16 +118,20 @@ shows them. Any step's commands can be replaced in its tool:
 
 ```python
 tools = {"phenix": tfvp.Tool("/Applications/phenix-1.21.2-5419", commands={
-    "phenix_molprobity": "phenix.molprobity {model} {mtz}",   # with data: R values recalculated
+    "phenix_molprobity": "phenix.molprobity {cif_path} {mtz_path}",   # with data: R values recalculated
     "phenix_charts": ["rama_chart_pdf {id}.H.pdb"],            # a list for several commands
 })}
 ```
 
-- **Placeholders:** `{model}` (the `.pdb` file if there is one, else the
-  `.cif`), `{pdb}`, `{cif}`, `{mtz}`, `{map}` and `{id}`; for
+- **Placeholders:** the entry's files by [file type](../../configuration/download.md),
+  named as step parameters: `{cif_path}`, `{pdb_path}`, `{mtz_path}`,
+  `{sf_cif_path}`, `{em_map_path}`, `{em_header_path}` (and your own types'),
+  and `{id}`; for
   `ccpem_em_map_fit` also `{resolution}` and `{contour}`, for NetNGlyc
-  `{fasta}`. A placeholder without a file for an entry is an error for that
-  entry.
+  `{fasta}`. The files a step's commands name are what `update` downloads
+  for it; an entry without one gets `no_input: needs <placeholder>`. The
+  old names (`{model}`, `{pdb}`, `{cif}`, `{mtz}`, `{map}`)
+  are refused with their replacement.
 - **Running:** a command is split like a shell line but run without a shell,
   in the step's output folder. The program is looked up in the tool's
   folder (`build/bin/`, `bin/`, then the folder itself), or given as a full

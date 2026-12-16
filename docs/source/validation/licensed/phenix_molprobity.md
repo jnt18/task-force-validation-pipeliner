@@ -5,11 +5,11 @@
 ## What it runs
 
 ```text
-phenix.molprobity {model}
+phenix.molprobity {cif_path}
 ```
 
 These are the original pipeline's commands, from `run_molprobity.sh`, which ran `phenix.molprobity <id>.pdb` without reflection data. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads the Summary block of `molprobity.out`: Ramachandran outliers and favoured, rotamer outliers, Cβ deviations, clashscore, MolProbity score, R-work and R-free.
 
 **Metrics:** `phenix_molprobity.molprobity_score`, `phenix_molprobity.clashscore`, `phenix_molprobity.rama_favored_percent`, `phenix_molprobity.rama_outliers_percent`, `phenix_molprobity.rota_outliers_percent`, `phenix_molprobity.cbeta_outliers`, `phenix_molprobity.r_work`, `phenix_molprobity.r_free`.
@@ -46,11 +46,11 @@ Give the step its own command (or a list of commands) in the tool:
 
 ```python
 tools = {"phenix": tfvp.Tool("/Applications/phenix-1.21.2-5419", commands={
-    "phenix_molprobity": "phenix.molprobity {model} {mtz}",
+    "phenix_molprobity": "phenix.molprobity {cif_path} {mtz_path}",
 })}
 ```
 
-With the reflection data, so R-work and R-free are recalculated instead of read from the model's header, as the original did. Entries without an `.mtz` then end in an error naming `{mtz}`. The command must still write the file the step reads;
+With the reflection data, so R-work and R-free are recalculated instead of read from the model's header, as the original did. Entries without an `.mtz` then end in an error naming `{mtz_path}`. The command must still write the file the step reads;
 changing it is a structural change (`accept_changes=True`), and the step is
 redone for every entry. The command as run is stored with each result and
 shown in the README.

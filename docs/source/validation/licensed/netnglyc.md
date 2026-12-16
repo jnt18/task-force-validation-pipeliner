@@ -9,7 +9,7 @@ netNglyc {fasta} > netnglyc.out
 ```
 
 These are the original pipeline's commands, from the `NetNGlyc_<protein>` file of each protein folder, made with the NetNGlyc 1.0 web server. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads the table of predicted sites (position, sequon, potential, jury agreement, result), listed in the protein folder's README under "N-glycosylation predicted by NetNGlyc (licensed software)". It runs again only when the sequences, the version or the command change.
 
 **Metrics:** none (files only).

@@ -63,7 +63,7 @@ auspex             open source         requirements  false  Docker image auspex:
 auspex             open source         run           null   not run (requirements missing)
 xtriage            open source         requirements  true   installed
 xtriage            open source         run           true   5rvt: completeness=88.3, d_min=1.26, ...
-phenix_molprobity  Phenix 1.21.2-5419  requirements  true   phenix.molprobity {model}
+phenix_molprobity  Phenix 1.21.2-5419  requirements  true   phenix.molprobity {cif_path}
 phenix_molprobity  Phenix 1.21.2-5419  run           false  5rvt: error: phenix.molprobity exited with code 1: ...
 ```
 

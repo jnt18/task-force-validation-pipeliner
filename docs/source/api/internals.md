@@ -76,21 +76,33 @@ database and the next run continues.
 
 ## Validation steps
 
-`ValidationStep.run` (`validate/base.py`) owns the lifecycle shared by all
-steps: `check_input` → skip if complete → `prepare` → `execute` →
-`format_result` → `summarize` → record in `validation_summary.json`. It
-never raises: an exception becomes an `error: …` status and the step's new
-output files are removed. A failure never replaces an earlier success in
-the summary. `missing_requirements()` is checked once per run, so a missing
-tool is reported once instead of failing every entry.
+A step (`validate/base.py`) is a description plus `run(**inputs)`, whose
+parameter names say what it reads (see [your own steps](../configuration/validate.md)).
+`validate/runner.py` turns an entry into those arguments (`arguments`:
+files found by the database's file types, `tfvp.filetypes`, the method,
+attribute values, other steps' results), decides `not_applicable`
+(`applies_to`) and `no_input` (a required parameter without a value)
+before calling the step, and turns exceptions into `error: …` statuses,
+removing the step's new output files (`run_step`). `levels` orders the
+steps of an entry by their dependencies (parameters named after other
+steps, `after`), in levels whose steps are independent: the basis for
+running them concurrently later. The database writes
+`validation_summary.json` once per entry, and a failure never replaces an
+earlier success there. `missing_requirements()` is checked once per run, so
+a missing tool is reported once instead of failing every entry.
 
-Steps that need more than the entry's files read `entry.context`, a
-`StepContext` (`database/context.py`): the entry's attribute values and
-entities, entries by folder, reference sequences and the stored comparisons.
+With `workers`, `validate/workers.py` runs the entries' steps in a pool of
+processes; the main process sends each entry's `EntryData` and records the
+outcomes in order, so only it touches the database.
+
+Steps comparing entries take `db`, a `StepContext` (`database/context.py`):
+the entry's attribute values and entities, entries by folder, reference
+sequences and the stored comparisons. They run after the other steps, in
+the main process.
 Reference sequences come from the attribute that named the entities
 (`reference_sequences`); `FastaMatch` and `UniProtMatch` cache, while
 computing, which sequences matched, so the `sequence` step searches nothing.
-After the last entry `validate()` and `update()` call every step's `finish(context)`; the
+After the last entry `validate()` and `update()` call every step's `finish(db)`; the
 `rmsd` step uses it to update the other entries of the folders it compared
 in (their metrics and `rmsd.csv`) and redraw the heatmaps once per run
 rather than once per entry. Its pairs (table `rmsd_pair`) carry both

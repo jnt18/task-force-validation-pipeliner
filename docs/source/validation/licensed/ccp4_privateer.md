@@ -5,11 +5,11 @@
 ## What it runs
 
 ```text
-privateer -pdbin {model} -mtzin {mtz} > privateer.log
+privateer -pdbin {cif_path} -mtzin {mtz_path} > privateer.log
 ```
 
 These are the original pipeline's commands, from `utils/validate_pipline/run_privateer.sh`, which ran `Privateer -pdbin <id>.pdb -mtzin <id>.mtz` in `validation/privateer/` for entries with an `.mtz`. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads the counts in Privateer's summary (wrong anomer, wrong configuration, unphysical puckering amplitude, higher-energy conformations) and `issues`, their sum.
 
 **Metrics:** `ccp4_privateer.issues`, `ccp4_privateer.higher_energy_conformations`.
@@ -45,7 +45,7 @@ Give the step its own command (or a list of commands) in the tool:
 
 ```python
 tools = {"ccp4": tfvp.Tool("/Applications/ccp4-9", commands={
-    "ccp4_privateer": "privateer -pdbin {model} -mtzin {mtz} -colin-fo FP,SIGFP > privateer.log",
+    "ccp4_privateer": "privateer -pdbin {cif_path} -mtzin {mtz_path} -colin-fo FP,SIGFP > privateer.log",
 })}
 ```
 

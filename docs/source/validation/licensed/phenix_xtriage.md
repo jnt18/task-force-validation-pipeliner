@@ -5,11 +5,11 @@
 ## What it runs
 
 ```text
-phenix.xtriage {model} {mtz}
+phenix.xtriage {cif_path} {mtz_path}
 ```
 
 These are the original pipeline's commands, from `utils/validate_pipline/run_xtriage.sh`, which ran `phenix.xtriage <id>.pdb <id>.mtz` in `validation/`. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads `phenix.xtriage` writes `logfile.log`; the step renames it `Xtriage_output.log`, the original's name, and reads the resolution range, the completeness in that range and the mean I/σ(I).
 
 **Metrics:** `phenix_xtriage.d_min`, `phenix_xtriage.completeness`, `phenix_xtriage.i_over_sigma`.
@@ -46,7 +46,7 @@ Give the step its own command (or a list of commands) in the tool:
 
 ```python
 tools = {"phenix": tfvp.Tool("/Applications/phenix-1.21.2-5419", commands={
-    "phenix_xtriage": "phenix.xtriage {mtz} log=Xtriage_output.log",
+    "phenix_xtriage": "phenix.xtriage {mtz_path} log=Xtriage_output.log",
 })}
 ```
 

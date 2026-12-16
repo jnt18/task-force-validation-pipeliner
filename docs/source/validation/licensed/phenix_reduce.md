@@ -5,11 +5,11 @@
 ## What it runs
 
 ```text
-phenix.reduce -NOFLIP {model} > {id}.H.pdb
+phenix.reduce -NOFLIP {pdb_path} > {id}.H.pdb
 ```
 
 These are the original pipeline's commands, from `run_molprobity.sh`, which ran `phenix.reduce -NOFLIP <id>.pdb > <id>.H.pdb`. The step
-runs them in its output folder, with `{model}` and the other placeholders
+runs them in its output folder, with `{cif_path}` and the other placeholders
 filled in (see [Commands](index.md#commands)), and reads the model with hydrogens, `{id}.H.pdb`, which `phenix_charts` uses.
 
 **Metrics:** none (files only).
@@ -45,7 +45,7 @@ Give the step its own command (or a list of commands) in the tool:
 
 ```python
 tools = {"phenix": tfvp.Tool("/Applications/phenix-1.21.2-5419", commands={
-    "phenix_reduce": "phenix.reduce2 {model} output.filename={id}.H.pdb",
+    "phenix_reduce": "phenix.reduce2 {pdb_path} output.filename={id}.H.pdb",
 })}
 ```
 
