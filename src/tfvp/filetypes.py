@@ -39,9 +39,17 @@ the built-in types below are short examples.
 from __future__ import annotations
 
 import string
+from collections.abc import Mapping
 from pathlib import Path
 
-from tfvp.fetch import DIFFRACTION_METHODS, EM_METHOD, EMDB_FILES, RCSB_FILES, FileSpec
+from tfvp.fetch import (
+    DIFFRACTION_METHODS,
+    EM_METHOD,
+    EMDB_FILES,
+    RCSB_FILES,
+    Downloader,
+    FileSpec,
+)
 
 MAP_SUFFIXES = (".mrc", ".map", ".ccp4")
 SKIP_IN_NAME = ("half", "mask", "msk")  # prefer the full map over half maps and masks
@@ -84,6 +92,64 @@ class FileType:
     def settings(self) -> dict:
         """The arguments that recreate this file type (stored in the database's definition)."""
         return {}
+
+    def download(self, entry: str | Mapping, folder, connections: int = 4) -> list[Path]:
+        """Download this type's files of one entry into a folder, without a database.
+
+        Files already in the folder are kept, so running it again only
+        fetches what is missing.
+
+        Args:
+            entry: The entry's ID, whose row (``method``, ``emdb_ids``, ...)
+                is fetched from RCSB; or the row itself, a dict with ``id``
+                and what ``downloads`` reads (e.g. the fields of a
+                ``UrlFile`` template).
+            folder: The folder to download into; created if missing.
+            connections: Concurrent downloads.
+
+        Returns:
+            The files of this type in the folder (``find``), the primary one
+            first; empty if the type does not apply to the entry (an EM map
+            of an X-ray entry) or the server has no such file.
+
+        Raises:
+            ValueError: If RCSB does not know the entry ID.
+            RuntimeError: If a download failed (after retries).
+        """
+        import asyncio
+        from concurrent.futures import ThreadPoolExecutor
+
+        from tfvp.fetch import fetch_group
+
+        row = dict(entry) if isinstance(entry, Mapping) else _rcsb_row(entry)
+        folder = Path(folder)
+        groups: dict[str, list[FileSpec]] = {}
+        for spec in self.downloads(row):
+            groups.setdefault(spec.group or spec.name, []).append(spec)
+        missing = [specs for specs in groups.values() if not all((folder / s.name).is_file() for s in specs)]
+
+        async def fetch() -> list[dict]:
+            async with Downloader(connections=connections) as downloader:
+                found = await asyncio.gather(*(fetch_group(downloader, folder, specs) for specs in missing))
+            return [result for group in found for result in group]
+
+        if missing:
+            with ThreadPoolExecutor(1) as pool:  # its own event loop: works inside Jupyter too
+                results = pool.submit(asyncio.run, fetch()).result()
+            failed = [f"{r['spec'].name}: {r['error']}" for r in results if r["status"] == "error"]
+            if failed:
+                raise RuntimeError(f"Downloading {row['id']} failed: {'; '.join(failed)}")
+        return self.find(folder, row["id"])
+
+
+def _rcsb_row(entry_id: str) -> dict:
+    """An entry's row as the database stores it, from RCSB."""
+    from tfvp.rcsb import RcsbClient
+
+    rows, _ = RcsbClient().entries([entry_id])
+    if not rows:
+        raise ValueError(f"RCSB has no entry {entry_id!r}")
+    return rows[0]
 
 
 def _files(folder: Path) -> list[Path]:

@@ -491,3 +491,29 @@ def test_steps_take_any_column_of_the_entries_table(setup):
     row = records(db.entries())[0]
     result = db.store.validations("1abc")["reads_columns"]["result"]
     assert result == {"title": row["title"], "queries": row["queries"], "protein": row["protein"]}
+
+
+def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatch):
+    """``FileType.download`` fetches one entry's files into a folder and returns them; again, nothing is fetched.
+
+    Protects against the quick, database-free download differing from
+    ``db.download``: the MTZ made from the structure factors, an EM map not
+    asked for for an X-ray entry. Example: the mtz type downloads
+    ``1abc-sf.cif`` and makes ``1abc.mtz``; a second call downloads nothing."""
+    import tfvp.filetypes
+    from fakes import FakeDownloader
+
+    from tfvp.filetypes import EmdbMap, Model, Mtz
+
+    downloader = FakeDownloader()
+    monkeypatch.setattr(tfvp.filetypes, "Downloader", lambda connections: downloader)
+    monkeypatch.setattr("tfvp.fetch.sf_cif_to_mtz", lambda cif, mtz: mtz.write_text("mtz") or 3)
+    row = {"id": "1abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
+    folder = tmp_path / "1abc"
+    assert Model("cif").download(row, folder) == [folder / "1abc.cif"]
+    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert (folder / "1abc-sf.cif").is_file()
+    assert EmdbMap().download(row, folder) == []
+    calls = len(downloader.calls)
+    assert Mtz().download(row, folder) == [folder / "1abc.mtz"]
+    assert len(downloader.calls) == calls
