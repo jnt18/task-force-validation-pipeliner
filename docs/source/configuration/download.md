@@ -8,13 +8,13 @@ attributes and stored with it.
 
 ## On its own
 
-Each file type is an object in `tfvp.filetypes` (the built-in ones are
+Each file type is an object in `tfvp.download.filetypes` (the built-in ones are
 `Model("cif")`, `Model("pdb")`, `StructureFactors()`, `Mtz()`,
 `EmdbMap()` and `EmdbHeader()`). Its `download` fetches one entry's files
 into a folder, without a database, and returns them:
 
 ```python
-from tfvp.filetypes import Model, Mtz
+from tfvp.download.filetypes import Model, Mtz
 
 Model("cif").download("5rvt", "5rvt"), Mtz().download("5rvt", "5rvt")
 ```
@@ -41,7 +41,7 @@ search has stored; other IDs are an error that points here.
 
 ## From a URL
 
-`tfvp.filetypes.UrlFile` downloads one file per entry from a URL template.
+`tfvp.download.filetypes.UrlFile` downloads one file per entry from a URL template.
 The template's fields are the entry's columns (`{id}`, `{method}`, ...)
 and attribute values (an attribute with several values gives its first);
 an entry without a value gets no file.
@@ -49,7 +49,7 @@ an entry without a value gets no file.
 ```python
 import tfvp
 from rcsbapi.search import search_attributes as attrs
-from tfvp.filetypes import UrlFile
+from tfvp.download.filetypes import UrlFile
 
 assembly = UrlFile("https://files.rcsb.org/download/{id}-assembly1.cif.gz", name="{id}-assembly1.cif")
 db = tfvp.Database(queries={"mine": attrs.rcsb_entry_container_identifiers.entry_id.in_(["5RVT"])},
@@ -76,10 +76,10 @@ steps](validate.md)); `update` downloads it for the steps that take it.
 ## Anything else: a class
 
 When a URL template cannot say it (the file applies to some entries only,
-an entry has several), subclass `tfvp.filetypes.FileType`. It has two
+an entry has several), subclass `tfvp.download.filetypes.FileType`. It has two
 methods:
 
-- `plan(entry)`: what to download, as `tfvp.fetch.FileSpec(name,
+- `plan(entry)`: what to download, as `tfvp.download.filetypes.FileSpec(name,
   url)`; `[]` if the type does not apply. `entry` is the entry's row:
   `id`, `method`, `emdb_ids`, ... and its attribute values. A file type
   learns about the entry only from these: data such as EMDB IDs comes from
@@ -93,8 +93,8 @@ examples: every EMDB map of an entry, which the built-in `em_map` does not
 download (it takes the first), is
 
 ```python
-from tfvp.fetch import EMDB_FILES, FileSpec
-from tfvp.filetypes import FileType
+from tfvp.download.filetypes import EMDB_FILES, FileSpec
+from tfvp.download.filetypes import FileType
 
 class AllEmdbMaps(FileType):
     """Every EMDB map of a cryo-EM entry."""
@@ -120,21 +120,27 @@ Pass it as `file_types={"all_maps": AllEmdbMaps()}`; a step takes
 ## How downloads work
 
 `db.download(file_types=[...])`, and the download part of `db.update`,
-does this for every entry that still needs files:
+runs the same code as `FileType.download`, `download_entry` in
+`tfvp.download.runner`, for every entry that still needs files. The
+database adds only its bookkeeping: which files are needed and what came
+back ([How tfvp runs a stage](../api/internals.md#how-tfvp-runs-a-stage)
+compares this with validation).
 
 1. **Plan.** Each wanted file type's `plan(entry)` lists the entry's
    files as `FileSpec(name, url)`. `entry` is its row in the
    database: the columns of the `entry` table and its attribute values
    (`UrlFile` fills its template from these). A file two types name is
-   fetched once. Files already downloaded for the entry's current version
-   are skipped.
-2. **Fetch.** Files are downloaded into the entry folder, many at a time
-   (`connections`), under a temporary name that becomes the file's name
+   fetched once (`plan_entry`). The database skips files the `file` table
+   records as downloaded for the entry's current version;
+   `FileType.download` skips files already in the folder.
+2. **Fetch** (`download_group` for each group). Files are downloaded into
+   the entry folder, many at a time (`connections`, shared by all entries), under a temporary name that becomes the file's name
    only when it is complete; `.gz` data is decompressed on the way. Files
    of one group (`FileSpec(group=...)`) are fetched in order and a later
    one is skipped if an earlier one fails: the `.mtz` is made from the
    `-sf.cif` after it is downloaded.
-3. **Record.** Each file gets a row in the `file` table: its kind, status
+3. **Record** (database only). Each file gets a row in the `file` table:
+   its file type, status
    (`ok`; `unavailable` when the server has no such file, e.g. no
    structure factors for a cryo-EM entry; or `error`, retried next run),
    size and checksum.

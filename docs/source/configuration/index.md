@@ -40,11 +40,12 @@ URLs and `kind` usable as a step parameter, and adding a file type
 for. A name that could mean two things (an attribute named like a step)
 is warned about when validation starts.
 
-The code of each stage: `tfvp.database.search` (search and attributes),
-`tfvp.filetypes` and `tfvp.database.files` (file types and downloads),
-`tfvp.validate.runner` (how steps are called) and `tfvp.validate.base`
-(what a step is). [Internals](../api/internals.md) explains the rest of
-the code.
+Download and validate are built the same way: what you write (a file
+type, a step) works on its own, a runner applies it to one entry
+(`tfvp.download.runner`, `tfvp.validate.runner`), and the database only
+decides what each entry needs and records the outcome. [How tfvp runs a
+stage](../api/internals.md#how-tfvp-runs-a-stage) puts the two side by
+side; search and attributes are in `tfvp.database.search`.
 
 ```{toctree}
 :maxdepth: 1
