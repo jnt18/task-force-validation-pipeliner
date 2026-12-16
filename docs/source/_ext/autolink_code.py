@@ -6,7 +6,14 @@ then the API reference, so:
 
 1. The code is matched to an API object (``db.update(...)`` ->
    ``tfvp.Database.update``, ``molprobity`` -> its step class, ``tools`` ->
-   the ``tools`` argument of ``tfvp.Database``; see ``_resolve``).
+   the ``tools`` argument of ``tfvp.Database``; see ``_resolve``). A package
+   or folder (``tfvp.search``, ``search/``) is its API page, a file
+   (``run.py``, ``search/base.py``) its module. A member named on its own
+   (``download``) is the member of the class named before it in the same
+   paragraph or table column (``FileType``). On an API page, a name on its
+   own is the object of that name on the page: a ``Database`` method first,
+   then a base class's (``compute``, ``run``), unless it is a parameter of
+   the function being documented.
 2. If a guide page explains that object, the code links to that page. A page
    explains an object when its title is that code (the step pages, the
    Database argument pages) or when its front matter lists it::
@@ -52,6 +59,21 @@ VALIDATE = SRC / "validate"
 DOCS = Path(__file__).resolve().parents[1]
 ARGUMENT = re.compile(r"^([a-z_]+)(=.*)?$", re.S)
 CODE = re.compile(r"^([A-Za-z_][\w.]*)(\(.*\))?(\[.*\])?$", re.S)
+FILE = re.compile(r"^(?:src/)?(?:tfvp/)?((?:\w+/)*)(\w+)\.py$")  # run.py, search/base.py
+FOLDER = re.compile(r"^(?:src/)?(tfvp|(?:tfvp/)?(?:\w+/)*\w+)/$")  # search/, src/tfvp/
+# The API reference has one page per package.
+PACKAGE_PAGES = {"tfvp": "api/tfvp", "tfvp.database": "api/database", "tfvp.search": "api/search",
+                 "tfvp.download": "api/download", "tfvp.validate": "api/validate/index", "tests": "api/tests/index"}
+PACKAGE_PAGES |= {f"tfvp.validate.{path.stem}": f"api/validate/{path.stem}"
+                  for path in (DOCS / "api" / "validate").glob("*.md") if path.stem != "index"}
+PAGE_PACKAGES = {page: package for package, page in PACKAGE_PAGES.items()}
+# The tables of the SQLite file, explained on the database file's page: "the `download` table".
+TABLES = set(re.findall(r"CREATE TABLE (\w+)", (SRC / "database" / "store.py").read_text()))
+# " table", " and file tables", " rows", " columns"
+TABLE_AFTER = re.compile(r"\s*(?:(?:,|and|or)\s+[\w ]{1,20}?\s*)*(?:tables?|rows?|columns?)\b")
+# "an attribute's `compute`": the member of the base class.
+POSSESSIVE = {"attribute": "tfvp.search.base.Attribute", "file type": "tfvp.download.base.FileType",
+              "validator": "tfvp.validate.base.Validator", "step": "tfvp.validate.base.Validator"}
 PYTHON = {"True", "False", "None"}
 # Base classes: a method named without its class (``compute``, ``run``) means theirs.
 BASES = ("tfvp.validate.base.Validator.", "tfvp.validate.base.Metric.", "tfvp.search.base.Attribute.")
@@ -80,6 +102,8 @@ FALLBACKS = [
     (r"TFVP_CACHE|\.cache/tfvp", "tfvp.validate.install.cache_dir"),
     (r"^uv (sync|run pytest)", "doc:api/tests/index"),
     (r"^validation/licensed", "doc:validation/licensed/index#where-results-go"),
+    (r"^validation/$", "doc:database/layout"),  # an entry folder's results
+    (r"^README\.md$", "doc:guide/results/reading#entry-readmes"),
     (r"^tfvp\.presets", "doc:guide/quickstart#11-presets"),
     (r"^deposited\.", "doc:database/attributes"),
 ]
@@ -141,6 +165,7 @@ class AutolinkCode(SphinxPostTransform):
         if not hasattr(self.app.builder, "get_relative_uri"):
             return
         self.objects = self.env.get_domain("py").objects
+        self.modules = {"tfvp"} | {full for full, entry in self.objects.items() if entry.objtype == "module"}
         self.owners = self._owners()
         docname = self.env.docname
         in_api = docname.startswith("api/")
@@ -151,8 +176,12 @@ class AutolinkCode(SphinxPostTransform):
             following = literal.next_node(nodes.Text, descend=False, siblings=True)
             if following is not None and str(following).lstrip().startswith("extra"):
                 key = "doc:guide/installation"  # "the `validate` extra", an optional dependency
+            elif text in TABLES and TABLE_AFTER.match(self._text_after(literal)):
+                key = TABLE_PAGE  # "the `download` table", a table of the SQLite file
+            elif in_api and text in self._parameters(literal):
+                continue  # a parameter of the function documented here
             else:
-                key = self._resolve(text, docname)
+                key = self._member_of_context(text, literal, docname) or self._resolve(text, docname)
             if key is None and not in_api:
                 key = self._related(text, literal)
             if key is not None:
@@ -181,6 +210,10 @@ class AutolinkCode(SphinxPostTransform):
 
     def _resolve(self, text: str, docname: str | None = None) -> str | None:
         """The API object (or ``arg:<name>`` for a Database argument) the code names."""
+        if (found := self._package_or_file(text, docname)) is not None:
+            return found
+        if docname and docname.startswith("api/") and (found := self._on_page(text, docname)) is not None:
+            return found
         if text in STEPS:
             return STEPS[text] if STEPS[text] in self.objects else None
         if m := ARGUMENT.match(text):
@@ -218,6 +251,123 @@ class AutolinkCode(SphinxPostTransform):
             if len(group) == 1:
                 return group[0]
         return None
+
+    def _package_or_file(self, text: str, docname: str | None) -> str | None:
+        """``tfvp.search`` or ``search/`` -> its API page; ``run.py`` or ``search/base.py`` -> its module."""
+        if text in PACKAGE_PAGES and text != "tfvp":
+            return "doc:" + PACKAGE_PAGES[text]
+        if m := FOLDER.match(text):
+            package = m.group(1).replace("/", ".")
+            package = package if package.startswith("tfvp") or package == "tests" else "tfvp." + package
+            return "doc:" + PACKAGE_PAGES[package] if package in PACKAGE_PAGES else None
+        if not (m := FILE.match(text)):
+            return None
+        folders, stem = m.group(1).strip("/").replace("/", "."), m.group(2)
+        here = PAGE_PACKAGES.get(docname or "", "tfvp")
+        packages = ["tfvp." + folders] if folders else [here, "tfvp"]
+        for package in packages:
+            if stem == "__init__" and package in PACKAGE_PAGES:
+                return "doc:" + PACKAGE_PAGES[package]
+            if package + "." + stem == "tfvp.database.database":
+                return "tfvp.Database"  # database.py holds the Database class
+            if package + "." + stem in self.objects:
+                return package + "." + stem
+        return None
+
+    def _on_page(self, text: str, docname: str) -> str | None:
+        """On an API page, a name on its own is the object of that name documented on the page."""
+        m = CODE.match(text)
+        if not m or "." in m.group(1):
+            return None
+        name = m.group(1)
+        if name in STEPS or name in DATABASE_ARGUMENTS:
+            return None  # the step (rmsd) or the argument (queries), wherever it is named
+        here = [full for full, entry in self.objects.items()
+                if entry.docname == docname and full.rsplit(".", 1)[-1] == name and not entry.aliased]
+        top_level = [full for full in here if full.rsplit(".", 1)[0] in self.modules]
+        for group in (["tfvp.Database." + name] if "tfvp.Database." + name in here else [],
+                      [full for full in here if ".base." in full], top_level):
+            if len(group) == 1:  # not a member of some other class: queries is a column more often than Store.queries
+                return group[0]
+        return None
+
+    def _member_of_context(self, text: str, literal, docname: str) -> str | None:
+        """``download`` after ``FileType`` in the same paragraph or table column: ``FileType.download``.
+
+        Also "a file type's ``download``". Only the base classes and ``Database`` count: a paragraph
+        naming ``UrlFile`` and then "a file type's ``download``" means file types in general.
+        """
+        m = CODE.match(text)
+        if not m or "." in m.group(1) or m.group(1)[:1].isupper():
+            return None
+        index = literal.parent.index(literal)
+        before = literal.parent[index - 1] if index else None
+        if isinstance(before, nodes.Text) and (said := re.search(r"(attribute|file type|validator|step)['’]s\s*$",
+                                                                 str(before))):
+            member = POSSESSIVE[said.group(1)] + "." + m.group(1)
+            return member if member in self.objects else None
+        found = set()
+        for other in self._context_literals(literal):
+            named = other.astext().strip()
+            if not named.rsplit(".", 1)[-1][:1].isupper():
+                continue  # a class written as one (FileType, base.FileType), not a step named in lower case
+            key = self._resolve(named, docname)
+            entry = self.objects.get(key or "")
+            if entry is not None and entry.objtype == "class" and (".base." in key or key == "tfvp.Database") \
+                    and key + "." + m.group(1) in self.objects:
+                found.add(key + "." + m.group(1))
+        return found.pop() if len(found) == 1 else None
+
+    @staticmethod
+    def _text_after(literal, length: int = 60) -> str:
+        """The text that follows ``literal`` in its paragraph, code included."""
+        text = ""
+        siblings = literal.parent.children[literal.parent.index(literal) + 1:]
+        for node in siblings:
+            text += node.astext()
+            if len(text) >= length:
+                break
+        return text
+
+    @staticmethod
+    def _context_literals(literal) -> list:
+        """The code before ``literal`` in its paragraph, and in the cells above it in its table column."""
+        before = []
+        paragraph = literal.parent
+        while paragraph is not None and not isinstance(paragraph, (nodes.paragraph, nodes.entry)):
+            paragraph = paragraph.parent
+        if paragraph is None:
+            return before
+        for other in paragraph.findall(nodes.literal):
+            if other is literal:
+                break
+            before.append(other)
+        entry = paragraph.parent if isinstance(paragraph.parent, nodes.entry) else paragraph
+        if isinstance(entry, nodes.entry) and isinstance(entry.parent, nodes.row):
+            column = entry.parent.index(entry)
+            rows = [row for row in entry.parent.parent.parent.findall(nodes.row)]
+            for row in rows[:rows.index(entry.parent)]:
+                if column < len(row.children):
+                    before.extend(row.children[column].findall(nodes.literal))
+        return before
+
+    @staticmethod
+    def _parameters(literal) -> set[str]:
+        """The parameter names of the function or class whose documentation holds ``literal``."""
+        parent = literal.parent
+        while parent is not None and not isinstance(parent, addnodes.desc_content):
+            parent = parent.parent
+        if parent is None:
+            return set()
+        names = set()
+        for signature in parent.parent.findall(addnodes.desc_signature):
+            if signature.parent is not parent.parent:
+                continue
+            for parameter in signature.findall(addnodes.desc_parameter):
+                for name in parameter.findall(addnodes.desc_sig_name):
+                    names.add(name.astext())
+                    break
+        return names
 
     def _attribute_path(self, name: str, docname: str | None) -> str | None:
         """``self.store`` -> ``tfvp.Database.store``: a variable named after its class.
@@ -333,7 +483,8 @@ class AutolinkCode(SphinxPostTransform):
         index = literals.index(literal)
         best = None
         for other_index, other in enumerate(literals):
-            if id(other) in resolved and self._section(other) is section and resolved[id(other)][1] != "api/index":
+            if (id(other) in resolved and self._section(other) is section
+                    and resolved[id(other)][1] not in ("api/index", TABLE_PAGE[4:])):
                 distance = abs(other_index - index)
                 if best is None or distance < best[0]:
                     best = (distance, resolved[id(other)])
@@ -362,6 +513,7 @@ class AutolinkCode(SphinxPostTransform):
         return False
 
 
+TABLE_PAGE = "doc:database/database_path"
 REPORT = {"nearest": set(), "unlinked": set()}  # code linked by the last fallbacks, to review
 
 
