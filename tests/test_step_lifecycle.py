@@ -82,8 +82,8 @@ def test_a_step_runs_on_its_own_files(tmp_path):
     Protects against steps that only work inside ``update``. Example: a step
     counting a model's lines runs on a file path and an output folder, and
     through the runner on an entry folder, with the same result;
-    ``validate_entry`` gives ``{step name: result}`` and raises for a step
-    that failed after running the others."""
+    ``validate_entry`` gives a row per step with its status, reason and
+    result, and a failed step does not stop the others."""
     class Lines(Validator):
         name = "lines"
 
@@ -98,7 +98,8 @@ def test_a_step_runs_on_its_own_files(tmp_path):
     outcome = validate_step(Lines(), EntryData.from_folder("1abc", tmp_path))
     status, result = status_text(outcome), outcome["result"]
     assert status == "done" and result == {"lines": 2, "report": "validation/lines/count.txt"}
-    assert validate_entry([Lines()], {"id": "1abc"}, tmp_path) == {"lines": result}
+    found = validate_entry([Lines()], {"id": "1abc"}, tmp_path)
+    assert found.to_dict("records") == [{"step": "lines", "status": "done", "reason": None, "result": result}]
 
     class Broken(Validator):
         name = "broken"
@@ -107,9 +108,9 @@ def test_a_step_runs_on_its_own_files(tmp_path):
             raise RuntimeError("crashed")
 
     (tmp_path / "validation" / "lines" / "count.txt").unlink()
-    with pytest.raises(RuntimeError, match="Validating 1abc failed: broken: crashed"):
-        validate_entry([Broken(), Lines()], {"id": "1abc"}, tmp_path)
-    assert (tmp_path / "validation" / "lines" / "count.txt").is_file()  # the others still ran
+    found = validate_entry([Broken(), Lines()], {"id": "1abc"}, tmp_path)
+    assert list(found["status"]) == ["error", "done"] and found["reason"][0] == "crashed"
+    assert (tmp_path / "validation" / "lines" / "count.txt").is_file()
 
 
 def test_missing_input_is_no_input_and_failures_leave_no_files(tmp_path):

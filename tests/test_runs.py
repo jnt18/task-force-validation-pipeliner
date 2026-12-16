@@ -548,8 +548,11 @@ def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatc
     assert len(downloader.calls) == calls
 
     row = {"id": "2abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
-    found = download_entry([StructureFactors(), Mtz(), EmdbMap()], row, tmp_path / "2abc")
-    assert found == {"sf_cif": [tmp_path / "2abc/2abc-sf.cif"], "mtz": [tmp_path / "2abc/2abc.mtz"], "em_map": []}
+    found = download_entry([StructureFactors(), "mtz", EmdbMap()], row, tmp_path / "2abc")
+    assert found.to_dict("records") == [
+        {"file_type": "sf_cif", "status": "ok", "reason": None, "result": [tmp_path / "2abc/2abc-sf.cif"]},
+        {"file_type": "mtz", "status": "ok", "reason": None, "result": [tmp_path / "2abc/2abc.mtz"]},
+        {"file_type": "em_map", "status": "not_applicable", "reason": None, "result": []}]
     assert sum(c.endswith("2abc-sf.cif.gz") for c in downloader.calls) == 1
 
 
@@ -578,11 +581,16 @@ def test_run_entry_computes_downloads_and_validates_one_entry(tmp_path, monkeypa
             return {"model": cif_path.name, "kind": kind}
 
     found = tfvp.run_entry("1ABC", tmp_path / "1abc", attributes=[*DESCRIPTION, Antibody()], steps=[Reads()])
-    assert found == {
-        "attributes": {"description": ["Fab light chain"], "kind": ["antibody"],
-                       "entities": {"1abc_1": {"description": "Fab light chain", "kind": "antibody"}}},
-        "file_types": {"cif": [tmp_path / "1abc/1abc.cif"]},
-        "steps": {"reads": {"model": "1abc.cif", "kind": ["antibody"]}}}
+    assert found["attributes"].to_dict("records") == [
+        {"id": "1abc_1", "entry_id": "1abc", "description": "Fab light chain", "kind": "antibody"}]
+    assert found["file_types"].to_dict("records") == [
+        {"file_type": "cif", "status": "ok", "reason": None, "result": [tmp_path / "1abc/1abc.cif"]}]
+    assert found["steps"].to_dict("records") == [
+        {"step": "reads", "status": "done", "reason": None, "result": {"model": "1abc.cif", "kind": ["antibody"]}}]
+    by_name = tfvp.run_entry("1abc", tmp_path / "1abc", file_types=["cif"], steps=["clashscore"])
+    assert list(by_name["file_types"]["file_type"]) == ["cif"] and list(by_name["steps"]["step"]) == ["clashscore"]
+    with pytest.raises(ValueError, match="Unknown step"):
+        tfvp.run_entry("1abc", tmp_path / "1abc", steps=["nonsense"])
 
     class Unknown(Validator):
         name = "unknown"

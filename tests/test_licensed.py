@@ -203,8 +203,9 @@ def test_phenix_steps_run_on_an_entrys_files_without_a_database(tmp_path):
     phenix = fake_phenix(tmp_path / "phenix")
     steps = {name: cls(tool=Tool(str(phenix), "1.19.2-4158")) for name, cls in PHENIX_STEPS.items()}
     data = _entry(tmp_path, "5rvt", {"cif": "5rvt.cif", "pdb": "5rvt.pdb", "mtz": "5rvt.mtz"})
-    results = validate_entry(steps.values(), {"id": "5rvt", "method": "X-RAY DIFFRACTION"}, data.entry_dir)
-    assert set(results) == set(PHENIX_STEPS) and None not in results.values()
+    found = validate_entry(list(steps.values()), {"id": "5rvt", "method": "X-RAY DIFFRACTION"}, data.entry_dir)
+    assert list(found["step"]) == list(PHENIX_STEPS) and set(found["status"]) == {"done"}
+    results = dict(zip(found["step"], found["result"]))
     molprobity = results["phenix_molprobity"]
     assert molprobity["clashscore"] == 1.89 and molprobity["directory"] == "validation/licensed/phenix/molprobity"
     assert molprobity["report"] == "validation/licensed/phenix/molprobity/molprobity.out"
@@ -217,12 +218,11 @@ def test_phenix_steps_run_on_an_entrys_files_without_a_database(tmp_path):
     assert f"phenix.reduce -NOFLIP {(data.entry_dir / '5rvt.pdb').resolve()}" in (phenix / "calls.log").read_text()
 
     large = _entry(tmp_path, "7big", {"cif": "7big.cif"})
-    results = validate_entry(steps.values(), {"id": "7big", "method": "X-RAY DIFFRACTION"}, large.entry_dir)
-    assert results["phenix_reduce"] is results["phenix_xtriage"] is results["phenix_charts"] is None
-    assert results["phenix_molprobity"] is not None
-    assert status_text(validate_step(steps["phenix_reduce"], large)) == "no_input: needs pdb_path"
-    assert status_text(validate_step(steps["phenix_xtriage"], large)) == "no_input: needs mtz_path"
-    assert status_text(validate_step(steps["phenix_charts"], large)).startswith("no_input: run phenix_reduce first")
+    found = validate_entry(list(steps.values()), {"id": "7big", "method": "X-RAY DIFFRACTION"}, large.entry_dir)
+    statuses = {step: status_text({"status": status, "reason": reason})
+                for step, status, reason in zip(found["step"], found["status"], found["reason"])}
+    assert statuses["phenix_reduce"] == "no_input: needs pdb_path" and statuses["phenix_xtriage"] == "no_input: needs mtz_path"
+    assert statuses["phenix_charts"].startswith("no_input: run phenix_reduce first") and statuses["phenix_molprobity"] == "done"
     em = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "mtz": "6vsb.mtz"}, method="ELECTRON MICROSCOPY")
     assert status_text(validate_step(steps["phenix_xtriage"], em)).startswith("not_applicable: only for x-ray diffraction")
     assert status_text(validate_step(PHENIX_STEPS["phenix_clashscore"](), data)).startswith("error: phenix_clashscore needs the Phenix tool")

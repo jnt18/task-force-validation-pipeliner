@@ -261,30 +261,36 @@ def download_type(file_type: FileType, row: Mapping, fetch: Fetch, folder: Path)
     return {"status": status, "reason": None, "result": [p.name for p in paths], "fetched": fetched}
 
 
-def download_entry(file_types: Sequence[FileType], entry: str | Mapping, folder) -> dict[str, list[Path]]:
+def download_entry(file_types: Sequence[FileType | str], entry: str | Mapping, folder):
     """Download several file types of one entry into a folder, without a database.
 
-    The counterpart of ``validate_entry`` and ``compute_attributes``. The
+    The counterpart of ``compute_attributes`` and ``validate_entry``. The
     file types run at the same time; a file two of them ask for (the
     ``-sf.cif`` of ``sf_cif`` and ``mtz``) is fetched once, and files
     already in the folder are kept.
 
     Args:
-        file_types: The file types.
+        file_types: The file types: built-in ones by name (``"cif"``) or
+            objects.
         entry: The entry's ID, whose row (``method``, ``emdb_ids``, ...) is
             fetched from RCSB; or the row itself, with ``id`` and what the
             types read.
         folder: The folder to download into.
 
     Returns:
-        ``{file type name: files}``, empty for a type that does not apply.
+        A DataFrame with a row per file type: ``file_type``, ``status``
+        (``ok``, ``not_applicable``, ``unavailable`` or ``error``),
+        ``reason`` and ``result`` (its files).
 
     Raises:
-        ValueError: If RCSB does not know the entry ID.
-        RuntimeError: If a download failed (after retries).
+        ValueError: If RCSB does not know the entry ID, or a name is not a
+            built-in file type.
     """
+    import pandas as pd
+
     from tfvp.rcsb import entry_row
 
+    file_types = file_type_objects(file_types)
     row = dict(entry) if isinstance(entry, Mapping) else entry_row(entry)
     folder = Path(folder)
     claims: dict = {}
@@ -292,7 +298,20 @@ def download_entry(file_types: Sequence[FileType], entry: str | Mapping, folder)
         futures = {t.name: pool.submit(download_type, t, row, Fetch(folder, claims=claims, file_type=t.name),
                                        folder) for t in file_types}
         outcomes = {name: future.result() for name, future in futures.items()}
-    failed = [f"{name}: {o['reason']}" for name, o in outcomes.items() if o["status"] == "error"]
-    if failed:
-        raise RuntimeError(f"Downloading {row['id']} failed: {'; '.join(failed)}")
-    return {name: [folder / f for f in outcome["result"]] for name, outcome in outcomes.items()}
+    return pd.DataFrame([{"file_type": name, "status": o["status"], "reason": o["reason"],
+                          "result": [folder / f for f in o["result"]]} for name, o in outcomes.items()],
+                        columns=["file_type", "status", "reason", "result"])
+
+
+def file_type_objects(file_types: Sequence[FileType | str]) -> list[FileType]:
+    """File types given by name (the built-in ones) or as objects, as objects.
+
+    Raises:
+        ValueError: If a name is not a built-in file type.
+    """
+    from tfvp.download.filetypes import BUILT_IN
+
+    unknown = [t for t in file_types if isinstance(t, str) and t not in BUILT_IN]
+    if unknown:
+        raise ValueError(f"Unknown file type(s) {unknown}; the built-in ones are {list(BUILT_IN)}")
+    return [BUILT_IN[t] if isinstance(t, str) else t for t in file_types]

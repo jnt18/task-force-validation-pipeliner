@@ -185,7 +185,7 @@ def compute_attribute(attribute, rows: Sequence[Mapping], *, rcsb=None, cache=No
     return result
 
 
-def compute_attributes(attributes: Sequence, entry: str | Iterable[str], *, rcsb=None, cache=None) -> dict:
+def compute_attributes(attributes: Sequence, entry: str | Iterable[str], *, rcsb=None, cache=None):
     """Compute attributes for an entry straight from RCSB, without a database.
 
     The counterpart of ``download_entry`` and ``validate_entry``: what a
@@ -200,28 +200,27 @@ def compute_attributes(attributes: Sequence, entry: str | Iterable[str], *, rcsb
         cache: A cache; default: a new ``MemoryCache``.
 
     Returns:
-        The entry's values, ``{attribute name: value}``, an entity-level
-        attribute as the sorted values of its entities (as file types and
-        validators read it); and under ``"entities"``, each entity's values
-        of the entity-level attributes, ``{entity ID: {attribute name:
-        value}}``. For several IDs, ``{entry ID: that}``.
+        A DataFrame with a row per polymer entity, as ``db.entities()``
+        gives: ``id``, ``entry_id`` and a column per attribute (an
+        entry-level one with its entry's value).
 
     Raises:
         ValueError: If RCSB does not know an entry.
     """
-    ids = [entry] if isinstance(entry, str) else list(entry)
-    entry_rows, entity_rows = _attribute_rows(attributes, ids, rcsb=rcsb, cache=cache)
-    names = [a.name for a in attributes]
-    entity_names = [a.name for a in attributes if a.level == "entity"]
-    found = {}
-    for entry_id, row in entry_rows.items():
-        found[entry_id] = {name: row[name] for name in names}
-        found[entry_id]["entities"] = {e["id"]: {name: e[name] for name in entity_names}
-                                       for e in entity_rows if e["entry_id"] == entry_id}
-    return found[ids[0].lower()] if isinstance(entry, str) else found
+    _, entity_rows = attribute_rows(attributes, [entry] if isinstance(entry, str) else list(entry),
+                                     rcsb=rcsb, cache=cache)
+    return entities_frame(attributes, entity_rows)
 
 
-def _attribute_rows(attributes: Sequence, entries: Iterable[str], *, rcsb=None,
+def entities_frame(attributes: Sequence, entity_rows: Sequence[Mapping]):
+    """Entity rows as the DataFrame ``compute_attributes`` gives."""
+    import pandas as pd
+
+    columns = ["id", "entry_id", *(a.name for a in attributes)]
+    return pd.DataFrame([{c: row[c] for c in columns} for row in entity_rows], columns=columns)
+
+
+def attribute_rows(attributes: Sequence, entries: Iterable[str], *, rcsb=None,
                    cache=None) -> tuple[dict[str, dict], list[dict]]:
     """The rows a search would store for some entries, with the attributes' values.
 

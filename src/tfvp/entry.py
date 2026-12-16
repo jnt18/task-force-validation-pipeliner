@@ -1,15 +1,14 @@
 """One entry, start to end, without a database: ``run_entry``.
 
-The three stages each have a function for one entry, taking the objects
-of that stage and returning ``{name: what it gave}``:
+Each stage has a function for one entry. It takes that stage's objects
+(built-in ones also by name) and the entry, and returns a DataFrame:
 
-=================== ================================= =========================================
-Stage               Function                          Gives
-=================== ================================= =========================================
-Attributes          ``search.runner.compute_attributes`` ``{attribute name: value}``
-Files               ``download.runner.download_entry``   ``{file type name: [paths]}``
-Validation          ``validate.runner.validate_entry``   ``{step name: result}``
-=================== ================================= =========================================
+- ``search.runner.compute_attributes``: a row per entity, a column per
+  attribute.
+- ``download.runner.download_entry``: a row per file type, with
+  ``status``, ``reason`` and ``result`` (its files).
+- ``validate.runner.validate_entry``: a row per step, with ``status``,
+  ``reason`` and ``result``.
 
 ``run_entry`` runs the three in order, each reading what the one before
 gave, to try a setup on one entry before building a database with it.
@@ -33,36 +32,41 @@ def run_entry(entry: str, folder, *, attributes: Sequence = (), file_types: Sequ
         entry: The entry's ID.
         folder: The entry folder to download into and validate.
         attributes: The attributes to compute.
-        file_types: The file types to download; default: the built-in
-            types the steps read (``cif`` for a step taking ``cif_path``).
-        steps: The steps to run.
+        file_types: The file types to download, by name (``"cif"``) or as
+            objects; default: the built-in types the steps read (``cif``
+            for a step taking ``cif_path``).
+        steps: The steps to run, by name (``"clashscore"``) or as objects.
 
     Returns:
-        ``{"attributes": ..., "file_types": ..., "steps": ...}``: what
-        ``compute_attributes``, ``download_entry`` and ``validate_entry``
-        give.
+        ``{"attributes": ..., "file_types": ..., "steps": ...}``: the
+        DataFrames ``compute_attributes``, ``download_entry`` and
+        ``validate_entry`` give.
 
     Raises:
-        ValueError: If RCSB does not know the entry, or a step reads a file
-            type that is not built in and not in ``file_types``.
-        RuntimeError: If a download or a step failed.
+        ValueError: If RCSB does not know the entry, a name is unknown, or
+            a step reads a file type that is not built in and not in
+            ``file_types``.
     """
     from tfvp.download.filetypes import BUILT_IN
-    from tfvp.download.runner import download_entry
+    from tfvp.download.runner import download_entry, file_type_objects
     from tfvp.rcsb import entry_row
-    from tfvp.search.runner import compute_attributes
-    from tfvp.validate.runner import file_kinds, validate_entry
+    from tfvp.search.runner import attribute_rows, entities_frame
+    from tfvp.validate.runner import file_kinds, step_objects, validate_entry
 
+    steps = step_objects(steps)
     if file_types is None:
         kinds = list(dict.fromkeys(kind for step in steps for kind in file_kinds(step)))
         unknown = [kind for kind in kinds if kind not in BUILT_IN]
         if unknown:
             raise ValueError(f"No built-in file type {', '.join(map(repr, unknown))}; pass yours in file_types")
-        file_types = [BUILT_IN[kind] for kind in kinds]
+        file_types = kinds
+    file_types = file_type_objects(file_types)
     folder = Path(folder)
     row = entry_row(entry)
-    found = compute_attributes(attributes, row["id"]) if attributes else {}
-    row.update({a.name: found[a.name] for a in attributes})
-    return {"attributes": found,
+    entity_rows = []
+    if attributes:
+        entry_rows, entity_rows = attribute_rows(attributes, [row["id"]])
+        row.update({a.name: entry_rows[row["id"]][a.name] for a in attributes})
+    return {"attributes": entities_frame(attributes, entity_rows),
             "file_types": download_entry(file_types, row, folder),
             "steps": validate_entry(steps, row, folder, file_types=file_types)}

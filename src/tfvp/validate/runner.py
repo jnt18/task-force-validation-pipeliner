@@ -293,16 +293,17 @@ def _outcome(status: str, reason) -> dict:
     return {"status": status, "reason": str(reason) or None, "result": None}
 
 
-def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, file_types=()) -> dict:
+def validate_entry(steps: Sequence[Validator | str], entry: str | Mapping, folder, *, file_types=()):
     """Run steps on an entry folder, without a database.
 
     The counterpart of ``compute_attributes`` and ``download_entry``. Steps
     run in dependency order (see ``levels``): a step whose results another
-    takes runs first, and if it did not succeed the other one does not run
-    either. Each step's folder is created as needed.
+    takes runs first, and if it did not succeed the other one is
+    ``no_input``. Each step's folder is created as needed.
 
     Args:
-        steps: The steps, each with its ``name``.
+        steps: The steps: built-in ones by name (``"clashscore"``) or
+            objects.
         entry: The entry's ID, whose row (``method``, ...) is fetched from
             RCSB; or the row itself, with ``id`` and what the steps read
             (``{"id": "mymodel", "method": "X-RAY DIFFRACTION"}`` for a
@@ -313,22 +314,24 @@ def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, 
             built-in ones.
 
     Returns:
-        ``{step name: result}``; ``None`` for a step that did not apply or
-        lacked an input.
+        A DataFrame with a row per step, in the order given: ``step``,
+        ``status`` (``done``, ``no_input``, ``not_applicable`` or
+        ``error``), ``reason`` and ``result`` (see ``validate_step``).
 
     Raises:
-        ValueError: If RCSB does not know the entry ID.
-        RuntimeError: If a step failed (after all steps ran).
+        ValueError: If RCSB does not know the entry ID, or a name is not a
+            built-in step.
     """
+    import pandas as pd
+
+    from tfvp.download.filetypes import BUILT_IN
     from tfvp.rcsb import entry_row
 
+    steps = {step.name: step for step in step_objects(steps)}
     row = dict(entry) if isinstance(entry, Mapping) else entry_row(entry)
     columns = {k: v for k, v in row.items() if k not in ("id", "method")}
-    from tfvp.download.filetypes import BUILT_IN
-
     types = {**BUILT_IN, **{file_type.name: file_type for file_type in file_types or ()}}
     data = EntryData.from_folder(row["id"], folder, row.get("method"), types, columns)
-    steps = {step.name: step for step in steps}
     cache: dict = {}
     outcomes = {}
     for level in levels(steps):
@@ -336,7 +339,19 @@ def validate_entry(steps: Sequence[Validator], entry: str | Mapping, folder, *, 
             outcomes[name] = validate_step(steps[name], data, cache=cache)
             if outcomes[name]["status"] == "done":
                 data.results[name] = outcomes[name]["result"]
-    failed = [f"{name}: {o['reason']}" for name, o in outcomes.items() if o["status"] == "error"]
-    if failed:
-        raise RuntimeError(f"Validating {row['id']} failed: {'; '.join(failed)}")
-    return {name: outcome["result"] for name, outcome in outcomes.items()}
+    return pd.DataFrame([{"step": name, **outcomes[name]} for name in steps],
+                        columns=["step", "status", "reason", "result"])
+
+
+def step_objects(steps: Sequence[Validator | str]) -> list[Validator]:
+    """Steps given by name (the built-in open-source ones) or as objects, as objects.
+
+    Raises:
+        ValueError: If a name is not a built-in step.
+    """
+    from tfvp.validate.registry import STEPS
+
+    unknown = [s for s in steps if isinstance(s, str) and s not in STEPS]
+    if unknown:
+        raise ValueError(f"Unknown step(s) {unknown}; the built-in ones are {list(STEPS)}")
+    return [STEPS[s]() if isinstance(s, str) else s for s in steps]

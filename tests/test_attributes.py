@@ -310,10 +310,9 @@ def test_attributes_run_on_their_own_and_in_dependency_order():
     rcsb.add("1abc", "2026-01-10", description="Fab light chain")
     attributes = [Antibody(), *DESCRIPTION]
     assert order({a.name: a for a in attributes}) == ["description", "kind"]
-    assert compute_attributes(attributes, "1ABC", rcsb=rcsb) == {
-        "kind": ["antibody"], "description": ["Fab light chain"],
-        "entities": {"1abc_1": {"kind": "antibody", "description": "Fab light chain"}}}
-    assert list(compute_attributes(attributes, ["1ABC"], rcsb=rcsb)) == ["1abc"]
+    found = compute_attributes(attributes, "1ABC", rcsb=rcsb)
+    assert found.to_dict("records") == [{"id": "1abc_1", "entry_id": "1abc", "kind": "antibody",
+                                         "description": "Fab light chain"}]
     with pytest.raises(ValueError, match="RCSB has no entries 9zzz"):
         compute_attributes(attributes, "9zzz", rcsb=rcsb)
 
