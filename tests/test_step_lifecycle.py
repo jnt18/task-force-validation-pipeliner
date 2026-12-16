@@ -137,12 +137,13 @@ def test_structure_factor_cif_is_not_taken_as_model(tmp_path):
     """``-sf.cif`` structure-factor files are not mistaken for models; extensions are case-insensitive.
 
     Protects against steps reading reflection data as coordinates. Example: of
-    ``1abc-sf.cif``, ``1abc.cif`` and ``1abc.MTZ`` the model is ``1abc.cif``, the
-    data ``1abc.MTZ`` and the structure factors ``1abc-sf.cif``."""
-    for name in ("1abc-sf.cif", "1abc.cif", "1abc.MTZ"):
+    ``1abc-sf.cif``, ``1abc.cif``, ``1abc-assembly1.cif`` and ``1abc.MTZ`` the
+    model is ``1abc.cif``, the data ``1abc.MTZ`` and the structure factors
+    ``1abc-sf.cif``."""
+    for name in ("1abc-sf.cif", "1abc.cif", "1abc.MTZ", "1abc-assembly1.cif"):
         (tmp_path / name).write_text("")
     found = find_files(tmp_path, "1abc")
-    assert [p.name for p in found["cif"]] == ["1abc.cif"] and [p.name for p in found["mtz"]] == ["1abc.MTZ"]
+    assert [p.name for p in found["cif"]] == ["1abc.cif", "1abc-assembly1.cif"] and [p.name for p in found["mtz"]] == ["1abc.MTZ"]
     assert [p.name for p in found["sf_cif"]] == ["1abc-sf.cif"] and "pdb" not in found
 
 

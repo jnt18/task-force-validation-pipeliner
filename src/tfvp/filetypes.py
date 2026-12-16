@@ -162,8 +162,10 @@ class Model(FileType):
         return [FileSpec(name, self.extension, f"{RCSB_FILES}/{name}.gz", group=self.extension)]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
-        return [p for p in _files(folder) if p.suffix.lower() == f".{self.extension}"
-                and not p.name.lower().endswith("-sf.cif")]
+        found = [p for p in _files(folder) if p.suffix.lower() == f".{self.extension}"
+                 and not p.name.lower().endswith("-sf.cif")]
+        # {id}.cif first: other .cif files (an assembly, a file type of your own) are not the model
+        return sorted(found, key=lambda p: p.stem.lower() != entry_id.lower())
 
 
 class StructureFactors(FileType):
