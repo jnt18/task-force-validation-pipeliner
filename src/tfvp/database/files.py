@@ -18,7 +18,7 @@ class FilesMixin:
     """The download stage (``download``, and ``update``)."""
 
     def _plan_files(self, entry: dict, file_types: Sequence[str]) -> list[FileSpec]:
-        """What to download for an entry: the ``downloads`` of each wanted file type (see ``tfvp.filetypes``).
+        """What to download for an entry: the ``plan`` of each wanted file type (see ``tfvp.filetypes``).
 
         File types see the entry's columns and its attribute values
         (``entry["values"]``); a file two types name is fetched once.
@@ -33,7 +33,7 @@ class FilesMixin:
         row = {**(entry.get("values") or {}), **entry}
         specs: dict[str, FileSpec] = {}
         for kind in file_types:
-            for spec in self.file_types[kind].downloads(row):
+            for spec in self.file_types[kind].plan(row):
                 specs.setdefault(spec.name, replace(spec, file_type=spec.file_type or kind))
         return list(specs.values())
 

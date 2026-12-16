@@ -79,7 +79,7 @@ When a URL template cannot say it (the file applies to some entries only,
 an entry has several), subclass `tfvp.filetypes.FileType`. It has two
 methods:
 
-- `downloads(entry)`: what to download, as `tfvp.fetch.FileSpec(name,
+- `plan(entry)`: what to download, as `tfvp.fetch.FileSpec(name,
   url)`; `[]` if the type does not apply. `entry` is the entry's row:
   `id`, `method`, `emdb_ids`, ... and its attribute values. A file type
   learns about the entry only from these: data such as EMDB IDs comes from
@@ -100,14 +100,14 @@ class AllEmdbMaps(FileType):
     """Every EMDB map of a cryo-EM entry."""
     many = True
 
-    def downloads(self, entry):
+    def plan(self, entry):
         return [FileSpec(f"emd_{emd[4:]}.map", f"{EMDB_FILES}/{emd}/map/emd_{emd[4:]}.map.gz")
                 for emd in entry.get("emdb_ids") or []]
 
     def find(self, folder, entry_id):
         return sorted(folder.glob("emd_*.map"))
 
-[spec.name for spec in AllEmdbMaps().downloads({"id": "10gh", "emdb_ids": ["EMD-45172", "EMD-75151"]})]
+[spec.name for spec in AllEmdbMaps().plan({"id": "10gh", "emdb_ids": ["EMD-45172", "EMD-75151"]})]
 ```
 
 ```text
@@ -122,7 +122,7 @@ Pass it as `file_types={"all_maps": AllEmdbMaps()}`; a step takes
 `db.download(file_types=[...])`, and the download part of `db.update`,
 does this for every entry that still needs files:
 
-1. **Plan.** Each wanted file type's `downloads(entry)` lists the entry's
+1. **Plan.** Each wanted file type's `plan(entry)` lists the entry's
    files as `FileSpec(name, url)`. `entry` is its row in the
    database: the columns of the `entry` table and its attribute values
    (`UrlFile` fills its template from these). A file two types name is

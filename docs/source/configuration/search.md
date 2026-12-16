@@ -105,7 +105,7 @@ the values reach the other stages by name:
 
 - **Folders.** `{kind}` in the [layout](../database/layout.md), as above.
 - **Downloads.** `{kind}` in the URL template of [your own
-  files](download.md), and the entry row a file type's `downloads` gets.
+  files](download.md), and the entry row a file type's `plan` gets.
 - **Validation.** A step whose `run` has a parameter named `kind` gets the
   entry's value ([your own steps](validate.md)). This works for every
   column of `db.entries()`: `title`, `queries`, `emdb_ids`, ...

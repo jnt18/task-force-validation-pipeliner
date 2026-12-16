@@ -171,7 +171,7 @@ def test_structure_factors_are_fetched_for_every_diffraction_method():
 
     def names(method):
         entry = {"id": "1abc", "method": method, "emdb_ids": [], "has_experimental_data": 1}
-        return [s.name for kind in ("cif", "mtz") for s in BUILT_IN[kind].downloads(entry)]
+        return [s.name for kind in ("cif", "mtz") for s in BUILT_IN[kind].plan(entry)]
 
     assert "1abc-sf.cif" in names("ELECTRON CRYSTALLOGRAPHY")  # MicroED
     assert "1abc-sf.cif" in names("NEUTRON DIFFRACTION; X-RAY DIFFRACTION")

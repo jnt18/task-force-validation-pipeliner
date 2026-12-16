@@ -5,7 +5,7 @@ table, the name ``db.download(file_types=[...])`` takes, and the parameter
 through which a validation step receives the file (``<kind>_path``, or
 ``<kind>_paths`` for every file of that kind). It does two things:
 
-- ``downloads(entry)``: what to download for an entry, as ``FileSpec``
+- ``plan(entry)``: what to download for an entry, as ``FileSpec``
   (URL and file name); ``[]`` if the type does not apply to it;
 - ``find(folder, entry_id)``: the files of that kind in an entry folder,
   the primary one first.
@@ -59,7 +59,7 @@ SKIP_IN_NAME = ("half", "mask", "msk")  # prefer the full map over half maps and
 
 
 class FileType:
-    """Base class of file types; subclasses implement ``downloads`` and ``find``.
+    """Base class of file types; subclasses implement ``plan`` and ``find``.
 
     Attributes:
         many: Whether an entry can have several files of this type; steps then
@@ -68,7 +68,7 @@ class FileType:
 
     many = False
 
-    def downloads(self, entry: dict) -> list[FileSpec]:
+    def plan(self, entry: dict) -> list[FileSpec]:
         """What to download for an entry; ``[]`` if this type does not apply to it.
 
         Args:
@@ -105,7 +105,7 @@ class FileType:
         Args:
             entry: The entry's ID, whose row (``method``, ``emdb_ids``, ...)
                 is fetched from RCSB; or the row itself, a dict with ``id``
-                and what ``downloads`` reads (e.g. the fields of a
+                and what ``plan`` reads (e.g. the fields of a
                 ``UrlFile`` template).
             folder: The folder to download into; created if missing.
             connections: Concurrent downloads.
@@ -127,7 +127,7 @@ class FileType:
         row = dict(entry) if isinstance(entry, Mapping) else _rcsb_row(entry)
         folder = Path(folder)
         groups: dict[str, list[FileSpec]] = {}
-        for spec in self.downloads(row):
+        for spec in self.plan(row):
             groups.setdefault(spec.group or spec.name, []).append(spec)
         missing = [specs for specs in groups.values() if not all((folder / s.name).is_file() for s in specs)]
 
@@ -200,7 +200,7 @@ class UrlFile(FileType):
             values[field] = value
         return template.format(**values)
 
-    def downloads(self, entry: dict) -> list[FileSpec]:
+    def plan(self, entry: dict) -> list[FileSpec]:
         url, name = self._fill(self.url, entry), self._fill(self.name, entry)
         if url is None or name is None:
             return []
@@ -226,7 +226,7 @@ class Model(FileType):
     def __init__(self, extension: str):
         self.extension = extension
 
-    def downloads(self, entry: dict) -> list[FileSpec]:
+    def plan(self, entry: dict) -> list[FileSpec]:
         name = f"{entry['id']}.{self.extension}"
         return [FileSpec(name, f"{RCSB_FILES}/{name}.gz")]
 
@@ -240,7 +240,7 @@ class Model(FileType):
 class StructureFactors(FileType):
     """``{id}-sf.cif``: deposited structure factors, for diffraction entries that have them."""
 
-    def downloads(self, entry: dict) -> list[FileSpec]:
+    def plan(self, entry: dict) -> list[FileSpec]:
         if not any(m in _methods(entry) for m in DIFFRACTION_METHODS) or entry.get("has_experimental_data") == 0:
             return []
         name = f"{entry['id']}-sf.cif"
@@ -253,8 +253,8 @@ class StructureFactors(FileType):
 class Mtz(FileType):
     """``{id}.mtz``, converted from the structure factors (which are downloaded for it)."""
 
-    def downloads(self, entry: dict) -> list[FileSpec]:
-        sources = StructureFactors().downloads(entry)
+    def plan(self, entry: dict) -> list[FileSpec]:
+        sources = StructureFactors().plan(entry)
         if not sources:
             return []
         return [*sources, FileSpec(f"{entry['id']}.mtz", None, file_type="mtz", group="mtz")]
@@ -277,7 +277,7 @@ class EmdbMap(FileType):
     maps and masks.
     """
 
-    def downloads(self, entry: dict) -> list[FileSpec]:
+    def plan(self, entry: dict) -> list[FileSpec]:
         emd = _first_emdb(entry)
         if emd is None:
             return []
@@ -293,7 +293,7 @@ class EmdbMap(FileType):
 class EmdbHeader(FileType):
     """The EMDB header (``emd-{n}.xml``) of the entry's map: resolution, recommended contour level."""
 
-    def downloads(self, entry: dict) -> list[FileSpec]:
+    def plan(self, entry: dict) -> list[FileSpec]:
         emd = _first_emdb(entry)
         if emd is None:
             return []
