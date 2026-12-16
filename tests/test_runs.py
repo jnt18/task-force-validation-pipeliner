@@ -661,7 +661,7 @@ def test_own_file_types_are_named_by_their_name_attribute(setup):
     with pytest.raises(ValueError, match="must be a Python identifier"):
         make(file_types=[UrlFile("my-assembly", "https://example.org/{id}.cif")])
 
-    from tfvp.download.filetypes import FileType
+    from tfvp.download.base import FileType
 
     class Typo(FileType):
         name = "typo"

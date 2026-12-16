@@ -72,7 +72,7 @@ NOT_ASSIGNED = "not_assigned"
 class Attribute:
     """Base class of attributes; subclasses implement ``compute``.
 
-    The counterpart of ``tfvp.download.filetypes.FileType`` and
+    The counterpart of ``tfvp.download.base.FileType`` and
     ``tfvp.validate.base.Validator``.
 
     Attributes:

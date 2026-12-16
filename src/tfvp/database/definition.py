@@ -77,7 +77,8 @@ class DefinitionMixin:
                  file_types: Sequence[object] = (),
                  accept_changes: bool = False, read_existing: bool | None = None,
                  rcsb: Callable[[], RcsbClient] = RcsbClient, downloader: Callable[..., Downloader] = Downloader):
-        from tfvp.download.filetypes import BUILT_IN, FileType
+        from tfvp.download.base import FileType
+        from tfvp.download.filetypes import BUILT_IN
 
         self.database_path = Path(database_path).resolve() if database_path else None
         self.layout_template = layout
@@ -86,7 +87,7 @@ class DefinitionMixin:
         own: dict[str, FileType] = {}
         for value in file_types:
             if not isinstance(value, FileType):
-                raise TypeError(f"File types must be tfvp.download.filetypes.FileType objects, e.g. "
+                raise TypeError(f"File types must be tfvp.download.base.FileType objects, e.g. "
                                 f"UrlFile(name, url); got {value!r}")
             if not value.name.isidentifier():
                 raise ValueError(f"File type name {value.name!r} of {value!r} must be a Python identifier "

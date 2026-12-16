@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING
 from tfvp.download.downloader import NotAvailable
 
 if TYPE_CHECKING:
-    from tfvp.download.filetypes import FileType
+    from tfvp.download.base import FileType
 
 logger = logging.getLogger("tfvp.download")
 

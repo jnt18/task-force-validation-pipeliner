@@ -1,24 +1,4 @@
-"""File types: where an entry's files come from, and where they are in its folder.
-
-A file type has a ``name``, as a validator does: the name
-``db.download(file_types=[...])`` takes, the ``file_type`` of its rows in
-the ``download`` and ``file`` tables, and the parameter through which a
-validator receives the file (``<name>_path``, or ``<name>_paths`` for every
-file of that type). It does two things:
-
-- ``download(...)``: fetch an entry's files and return them, ``[]`` if the
-  type does not apply to the entry. Its parameters name what it reads, as
-  an attribute's ``compute`` and a validator's ``run`` do: columns of the
-  entry (``id``, ``method``, ``emdb_ids``, ...) and its attribute values,
-  and the services ``fetch`` (downloads one URL into the entry folder) and
-  ``folder`` (the entry folder);
-- ``find(folder, entry_id)``: the files of that type in an entry folder,
-  the primary one first (files put there by hand count too).
-
-``download`` is what the database runs, and also how to use a file type on
-its own: ``Model("cif").download(id="5rvt", folder="5rvt")``.
-``tfvp.download.runner.download_entry`` downloads several types for an
-entry, its columns fetched from RCSB.
+"""The built-in file types, and finding an entry's files.
 
 Built in (the defaults):
 
@@ -39,7 +19,7 @@ Your own, from any URL::
 
 and a validator that takes ``alphafold_path: Path`` gets the file. For
 anything a URL template cannot say (conditions, several files), subclass
-``FileType``; the built-in types below are short examples.
+``tfvp.download.base.FileType``; the built-in types below are short examples.
 """
 
 from __future__ import annotations
@@ -47,68 +27,13 @@ from __future__ import annotations
 import string
 from pathlib import Path
 
+from tfvp.download.base import FileType, default_fetch
 from tfvp.methods import DIFFRACTION_METHODS, EM_METHOD
 
 RCSB_FILES = "https://files.rcsb.org/download"
 EMDB_FILES = "https://ftp.ebi.ac.uk/pub/databases/emdb/structures"
 MAP_SUFFIXES = (".mrc", ".map", ".ccp4")
 SKIP_IN_NAME = ("half", "mask", "msk")  # prefer the full map over half maps and masks
-
-
-class FileType:
-    """Base class of file types; subclasses implement ``download`` and ``find``.
-
-    The counterpart of ``tfvp.search.base.Attribute`` and
-    ``tfvp.validate.base.Validator``.
-
-    Attributes:
-        name: The file type's name (``"cif"``, ``"mtz"``): what
-            ``db.download(file_types=[...])`` takes and validators read as
-            ``<name>_path``. A Python identifier.
-        many: Whether an entry can have several files of this type; validators
-            then read them with ``<name>_paths`` (a list).
-    """
-
-    name = ""
-    many = False
-
-    def download(self, **columns) -> list[Path]:
-        """Fetch an entry's files of this type; ``[]`` if the type does not apply to it.
-
-        The parameters name what the type reads (see ``tfvp.download.runner``):
-        the entry's columns and attribute values, ``fetch`` and ``folder``.
-        ``fetch(url, file_name)`` downloads a URL into the entry folder and
-        returns the path, or ``None`` if the server has no such file.
-
-        Returns:
-            The files, the primary one first.
-        """
-        raise NotImplementedError
-
-    def find(self, folder: Path, entry_id: str) -> list[Path]:
-        """The files of this type in an entry folder, the primary one first.
-
-        Args:
-            folder: The entry folder.
-            entry_id: The entry's ID.
-
-        Returns:
-            The paths (empty if there are none).
-        """
-        return []
-
-    def settings(self) -> dict:
-        """The arguments that recreate this file type (stored in the database's definition)."""
-        return {}
-
-
-def _fetch(fetch, folder):
-    """The ``fetch`` a file type was given, or one into ``folder`` when it runs without a database."""
-    if fetch is not None:
-        return fetch
-    from tfvp.download.runner import Fetch
-
-    return Fetch(folder)
 
 
 def _files(folder: Path) -> list[Path]:
@@ -174,7 +99,7 @@ class UrlFile(FileType):
         url, file_name = self._fill(self.url, columns), self._fill(self.file_name, columns)
         if url is None or file_name is None:
             return []
-        return _found(_fetch(fetch, folder)(url, file_name, gunzip=self.gunzip))
+        return _found(default_fetch(fetch, folder)(url, file_name, gunzip=self.gunzip))
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         # the name template may use attributes; match the parts we know
@@ -205,7 +130,7 @@ class Model(FileType):
 
     def download(self, id: str, fetch=None, folder=".") -> list[Path]:
         name = f"{id}.{self.extension}"
-        return _found(_fetch(fetch, folder)(f"{RCSB_FILES}/{name}.gz", name))
+        return _found(default_fetch(fetch, folder)(f"{RCSB_FILES}/{name}.gz", name))
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         found = [p for p in _files(folder) if p.suffix.lower() == f".{self.extension}"
@@ -228,7 +153,7 @@ class StructureFactors(FileType):
         if not _has_structure_factors(method, has_experimental_data):
             return []
         name = f"{id}-sf.cif"
-        return _found(_fetch(fetch, folder)(f"{RCSB_FILES}/{name}.gz", name))
+        return _found(default_fetch(fetch, folder)(f"{RCSB_FILES}/{name}.gz", name))
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         return [p for p in _files(folder) if p.name.lower().endswith("-sf.cif")]
@@ -290,7 +215,7 @@ class Mtz(FileType):
 
     def download(self, id: str, method: str | None = None, has_experimental_data=None, fetch=None,
                  folder=".") -> list[Path]:
-        fetch = _fetch(fetch, folder)
+        fetch = default_fetch(fetch, folder)
         as_sf_cif = getattr(fetch, "as_type", None)  # the -sf.cif is recorded as an sf_cif file
         source = StructureFactors().download(id, method, has_experimental_data,
                                              fetch=as_sf_cif(StructureFactors.name) if as_sf_cif else fetch)
@@ -326,7 +251,7 @@ class EmdbMap(FileType):
         if emd is None:
             return []
         number = emd.split("-")[-1]
-        return _found(_fetch(fetch, folder)(f"{EMDB_FILES}/{emd}/map/emd_{number}.map.gz", f"emd_{number}.map"))
+        return _found(default_fetch(fetch, folder)(f"{EMDB_FILES}/{emd}/map/emd_{number}.map.gz", f"emd_{number}.map"))
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         maps = [p for p in _files(folder) if p.name.lower().endswith(MAP_SUFFIXES)]
@@ -344,7 +269,7 @@ class EmdbHeader(FileType):
         if emd is None:
             return []
         number = emd.split("-")[-1]
-        return _found(_fetch(fetch, folder)(f"{EMDB_FILES}/{emd}/header/emd-{number}.xml",
+        return _found(default_fetch(fetch, folder)(f"{EMDB_FILES}/{emd}/header/emd-{number}.xml",
                                             f"emd-{number}.xml", gunzip=False))
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:

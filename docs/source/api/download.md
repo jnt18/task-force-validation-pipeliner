@@ -7,6 +7,9 @@ and [How tfvp runs a stage](internals.md#how-tfvp-runs-a-stage).
 ```{eval-rst}
 .. automodule:: tfvp.download
 
+.. automodule:: tfvp.download.base
+   :members:
+
 .. automodule:: tfvp.download.filetypes
    :members:
 
