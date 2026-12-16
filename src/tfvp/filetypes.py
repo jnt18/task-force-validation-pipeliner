@@ -135,7 +135,7 @@ class UrlFile(FileType):
         url, name = self._fill(self.url, entry), self._fill(self.name, entry)
         if url is None or name is None:
             return []
-        return [FileSpec(name, "", url, gunzip=self.gunzip, group=name)]
+        return [FileSpec(name, url, gunzip=self.gunzip)]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         # the name template may use attributes; match the parts we know
@@ -159,7 +159,7 @@ class Model(FileType):
 
     def downloads(self, entry: dict) -> list[FileSpec]:
         name = f"{entry['id']}.{self.extension}"
-        return [FileSpec(name, self.extension, f"{RCSB_FILES}/{name}.gz", group=self.extension)]
+        return [FileSpec(name, f"{RCSB_FILES}/{name}.gz")]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         found = [p for p in _files(folder) if p.suffix.lower() == f".{self.extension}"
@@ -175,7 +175,7 @@ class StructureFactors(FileType):
         if not any(m in _methods(entry) for m in DIFFRACTION_METHODS) or entry.get("has_experimental_data") == 0:
             return []
         name = f"{entry['id']}-sf.cif"
-        return [FileSpec(name, "sf_cif", f"{RCSB_FILES}/{name}.gz", group="mtz")]
+        return [FileSpec(name, f"{RCSB_FILES}/{name}.gz", file_type="sf_cif", group="mtz")]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         return [p for p in _files(folder) if p.name.lower().endswith("-sf.cif")]
@@ -188,7 +188,7 @@ class Mtz(FileType):
         sources = StructureFactors().downloads(entry)
         if not sources:
             return []
-        return [*sources, FileSpec(f"{entry['id']}.mtz", "mtz", None, group="mtz")]
+        return [*sources, FileSpec(f"{entry['id']}.mtz", None, file_type="mtz", group="mtz")]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         return [p for p in _files(folder) if p.suffix.lower() == ".mtz"]
@@ -213,7 +213,7 @@ class EmdbMap(FileType):
         if emd is None:
             return []
         number = emd.split("-")[-1]
-        return [FileSpec(f"emd_{number}.map", "em_map", f"{EMDB_FILES}/{emd}/map/emd_{number}.map.gz", group=emd)]
+        return [FileSpec(f"emd_{number}.map", f"{EMDB_FILES}/{emd}/map/emd_{number}.map.gz")]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         maps = [p for p in _files(folder) if p.name.lower().endswith(MAP_SUFFIXES)]
@@ -229,8 +229,7 @@ class EmdbHeader(FileType):
         if emd is None:
             return []
         number = emd.split("-")[-1]
-        return [FileSpec(f"emd-{number}.xml", "em_header", f"{EMDB_FILES}/{emd}/header/emd-{number}.xml",
-                         gunzip=False, group=emd)]
+        return [FileSpec(f"emd-{number}.xml", f"{EMDB_FILES}/{emd}/header/emd-{number}.xml", gunzip=False)]
 
     def find(self, folder: Path, entry_id: str) -> list[Path]:
         return [p for p in _files(folder) if p.name.lower().startswith("emd") and p.suffix.lower() == ".xml"]

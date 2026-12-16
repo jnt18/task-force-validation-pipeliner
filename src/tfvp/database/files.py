@@ -34,7 +34,7 @@ class FilesMixin:
         specs: dict[str, FileSpec] = {}
         for kind in file_types:
             for spec in self.file_types[kind].downloads(row):
-                specs.setdefault(spec.name, replace(spec, kind=spec.kind or kind))
+                specs.setdefault(spec.name, replace(spec, file_type=spec.file_type or kind))
         return list(specs.values())
 
     def _adopt_files(self, entry: dict, file_types: Sequence[str]) -> int:
@@ -59,7 +59,7 @@ class FilesMixin:
         records = self.store.files(entry["id"])
         groups: dict[str, list[FileSpec]] = {}
         for spec in self._plan_files(entry, file_types):
-            groups.setdefault(spec.group, []).append(spec)
+            groups.setdefault(spec.group or spec.name, []).append(spec)
         adopted = 0
         for specs in groups.values():
             if any(s.name in records for s in specs):
@@ -67,7 +67,7 @@ class FilesMixin:
             paths = [directory / s.name for s in specs]
             if all(p.is_file() and p.stat().st_mtime >= since for p in paths):
                 for spec, path in zip(specs, paths):
-                    self.store.set_file(entry["id"], spec.name, spec.kind, status="ok", revision=entry["version"],
+                    self.store.set_file(entry["id"], spec.name, spec.file_type, status="ok", revision=entry["version"],
                                         url=spec.url, size=path.stat().st_size)
                 adopted += 1
         return adopted
@@ -78,7 +78,7 @@ class FilesMixin:
         directory = self.data_root / entry["path"]
         groups: dict[str, list[FileSpec]] = {}
         for spec in self._plan_files(entry, file_types):
-            groups.setdefault(spec.group, []).append(spec)
+            groups.setdefault(spec.group or spec.name, []).append(spec)
 
         def needed(spec):
             record = records.get(spec.name)
@@ -101,7 +101,7 @@ class FilesMixin:
     def _record_fetch(self, entry: dict, results: list[dict], transient: bool) -> None:
         for result in results:
             spec = result["spec"]
-            self.store.set_file(entry["id"], spec.name, spec.kind, status=result["status"],
+            self.store.set_file(entry["id"], spec.name, spec.file_type, status=result["status"],
                                 revision=entry["version"], url=spec.url, size=result["size"],
                                 transient=transient, error=result["error"])
 

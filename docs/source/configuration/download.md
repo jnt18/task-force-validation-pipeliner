@@ -47,7 +47,7 @@ an entry has several), subclass `tfvp.filetypes.FileType`. It has two
 methods:
 
 - `downloads(entry)`: what to download, as `tfvp.fetch.FileSpec(name,
-  kind, url)`; `[]` if the type does not apply. `entry` is the entry's row:
+  url)`; `[]` if the type does not apply. `entry` is the entry's row:
   `id`, `method`, `emdb_ids`, ... and its attribute values. A file type
   learns about the entry only from these: data such as EMDB IDs comes from
   the search.
@@ -68,7 +68,7 @@ class AllEmdbMaps(FileType):
     many = True
 
     def downloads(self, entry):
-        return [FileSpec(f"emd_{emd[4:]}.map", "all_maps", f"{EMDB_FILES}/{emd}/map/emd_{emd[4:]}.map.gz")
+        return [FileSpec(f"emd_{emd[4:]}.map", f"{EMDB_FILES}/{emd}/map/emd_{emd[4:]}.map.gz")
                 for emd in entry.get("emdb_ids") or []]
 
     def find(self, folder, entry_id):
@@ -90,7 +90,7 @@ Pass it as `file_types={"all_maps": AllEmdbMaps()}`; a step takes
 does this for every entry that still needs files:
 
 1. **Plan.** Each wanted file type's `downloads(entry)` lists the entry's
-   files as `FileSpec(name, kind, url)`. `entry` is its row in the
+   files as `FileSpec(name, url)`. `entry` is its row in the
    database: the columns of the `entry` table and its attribute values
    (`UrlFile` fills its template from these). A file two types name is
    fetched once. Files already downloaded for the entry's current version

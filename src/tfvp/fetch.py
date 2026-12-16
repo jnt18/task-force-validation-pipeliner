@@ -34,15 +34,18 @@ class FileSpec:
 
     Attributes:
         name: File name inside the entry folder.
-        kind: The file type, e.g. ``cif``, ``mtz`` or one of the database's own.
         url: Download URL; ``None`` for files made from another one (``mtz``).
+        file_type: The name of the file type it is recorded under in the ``file``
+            table, e.g. ``"sf_cif"``; empty (the default): that of the file type
+            that lists it.
         gunzip: Whether the URL serves gzip data to decompress.
-        group: Files of one group are fetched together (``-sf.cif`` and ``.mtz``).
+        group: Files of one group are fetched together, in order (``-sf.cif``
+            and the ``.mtz`` made from it); default: each file on its own.
     """
 
     name: str
-    kind: str
     url: str | None
+    file_type: str = ""
     gunzip: bool = True
     group: str = ""
 
