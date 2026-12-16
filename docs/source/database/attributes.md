@@ -119,7 +119,8 @@ shows a field's values for an entry before you add it.
 
 ## Your own attribute classes
 
-Any object with a `compute(records)` method that returns `{id: value}` is
-an attribute. [Search: your own attributes](../configuration/search.md)
+Any object with a `compute` method is an attribute: its parameters name
+what it reads (other attributes, columns of the entries table), each as a
+list with one value per entity, and it returns one value per entity. [Search: your own attributes](../configuration/search.md)
 explains what `compute` gets, how `search` runs it, when values are
 computed again and where they are used.
