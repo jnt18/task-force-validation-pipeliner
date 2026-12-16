@@ -33,9 +33,9 @@ from tfvp.search.attributes import RcsbAttribute
 query = ((attrs.rcsb_entity_source_organism.scientific_name == "Severe acute respiratory syndrome coronavirus 2")
          & (attrs.rcsb_entry_info.resolution_combined <= 0.9))
 db = tfvp.Database(queries={"sub_angstrom": query}, layout="{entry}",
-                   attributes={"description": RcsbAttribute("rcsb_polymer_entity.pdbx_description"),
-                               "uniprot": RcsbAttribute("rcsb_polymer_entity_container_identifiers.uniprot_ids"),
-                               "doi": RcsbAttribute("rcsb_primary_citation.pdbx_database_id_DOI")})
+                   attributes=[RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description"),
+                               RcsbAttribute("uniprot", "rcsb_polymer_entity_container_identifiers.uniprot_ids"),
+                               RcsbAttribute("doi", "rcsb_primary_citation.pdbx_database_id_DOI")])
 found = db.search(start="beginning")
 len(found)
 ```

@@ -61,7 +61,7 @@ import tfvp
 from rcsbapi.search import search_attributes as attrs
 
 db = tfvp.Database(queries={"mine": attrs.rcsb_entry_container_identifiers.entry_id.in_(["5RVT"])},
-                   data_root="structures", layout="{entry}", attributes={})
+                   data_root="structures", layout="{entry}", attributes=[])
 db.search(start="beginning")
 db.download(file_types=["cif"])
 db.validate(steps=[ResolutionCheck])

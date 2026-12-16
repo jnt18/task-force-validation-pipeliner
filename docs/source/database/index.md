@@ -28,7 +28,7 @@ it means and what to put there:
 | `database_path` | `None` (in memory) | [The database file](database_path.md): where everything is stored, and how |
 | `queries` | `{}` | [Queries](queries.md): which structures belong in the database |
 | `data_root` | `None` | [Data root](data_root.md): where the files and validation results go |
-| `attributes` | `{"protein": UniProtMatch()}` | [Attributes](attributes.md): what is stored about each entity or entry |
+| `attributes` | `[UniProtMatch()]` (named `protein`) | [Attributes](attributes.md): what is stored about each entity or entry |
 | `layout` | `"{query}/{protein}/{entry}"` | [Layout](layout.md): the folder of each entry |
 | `tools` | `{}` | [Licensed programs](tools.md): where Phenix and other licensed programs are installed, for the licensed steps |
 | `read_existing` | `None` (ask) | [Existing data](read_existing.md): reading entry folders already in the data root |

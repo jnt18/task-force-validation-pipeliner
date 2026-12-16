@@ -11,9 +11,9 @@ defaults, and the three classes are built the same way:
 | Base class | `tfvp.search.attributes.Attribute` | `tfvp.download.filetypes.FileType` | `tfvp.validate.base.Validator` |
 | You write | `compute(...)`: one value per row | `plan(entry)`: the files to download; `find(folder, entry_id)`: the files there | `run(...)`: a dict of findings |
 | Its inputs | named by `compute`'s parameters | the entry's row | named by `run`'s parameters |
-| Its name | its key in `attributes={...}` | `name` | `name` |
+| Its name | `name` | `name` | `name` |
 | On its own | `Kind().compute(description=[...])` | `UrlFile(...).download("5rvt", "5rvt")` | `ResolutionCheck().run(cif_path=...)` |
-| In a database | `Database(attributes={...})`, kept in the definition | `Database(file_types=[...])`, kept in the definition | `db.validate(steps=[...])`, chosen per run |
+| In a database | `Database(attributes=[...])`, kept in the definition | `Database(file_types=[...])`, kept in the definition | `db.validate(steps=[...])`, chosen per run |
 | Several values | `many = True` | `many = True` | |
 | Cannot work here | `missing_requirements()` | | `missing_requirements()` |
 | Recreated from | `settings()` | `settings()` | |

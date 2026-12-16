@@ -4,15 +4,16 @@
 the database's **attributes**: columns of the `entity` and `entry` tables.
 Most come from RCSB (`tfvp.search.attributes.RcsbAttribute`, see
 [Attributes](../database/attributes.md)). An attribute of your own
-subclasses `tfvp.search.attributes.Attribute` and has a `compute` method
-whose parameters name what it reads, here `description`, another
-attribute:
+subclasses `tfvp.search.attributes.Attribute`, with a `name` and a
+`compute` method whose parameters name what it reads, here `description`,
+another attribute:
 
 ```python
 from tfvp.search.attributes import Attribute, RcsbAttribute
 
 class Kind(Attribute):
     """Antibody or not, from the description RCSB gives each entity."""
+    name = "kind"
 
     def compute(self, description: list) -> list:
         words = ("Fab", "heavy chain", "light chain")
@@ -38,10 +39,11 @@ Kind().compute(description=["CC12.1 light chain", "Spike protein S1"])
 ```
 
 The built-in attributes take `id`, and make their own RCSB client when no
-database gives them one:
+database gives them one. `RcsbAttribute` takes its name first, then the
+RCSB path:
 
 ```python
-RcsbAttribute("rcsb_polymer_entity.pdbx_description").compute(id=["6xc2_1", "6xc2_2"])
+RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description").compute(id=["6xc2_1", "6xc2_2"])
 ```
 
 ```text
@@ -58,8 +60,8 @@ those a query matches.
 import pandas as pd
 from tfvp.search.runner import compute_attributes
 
-found = compute_attributes(
-    {"description": RcsbAttribute("rcsb_polymer_entity.pdbx_description"), "kind": Kind()}, ["6XC2"])
+found = compute_attributes([RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description"), Kind()],
+                           ["6XC2"])
 pd.DataFrame(found["entities"])[["id", "description", "kind"]]
 ```
 
@@ -72,9 +74,9 @@ pd.DataFrame(found["entities"])[["id", "description", "kind"]]
 
 ## In a database
 
-Passed in `attributes`, under the name its values are known by, it is
-computed for every entity a search stores, and its values are a column
-like the built-in ones:
+Passed in `attributes`, it is computed for every entity a search stores,
+and its values are a column, named after the attribute, like the built-in
+ones:
 
 ```python
 import tfvp
@@ -82,7 +84,7 @@ from rcsbapi.search import search_attributes as attrs
 
 db = tfvp.Database(
     queries={"mine": attrs.rcsb_entry_container_identifiers.entry_id.in_(["7KR0", "6XC2"])},
-    attributes={"description": RcsbAttribute("rcsb_polymer_entity.pdbx_description"), "kind": Kind()},
+    attributes=[RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description"), Kind()],
     layout="{kind}/{entry}")
 db.search(start="beginning")
 db.entities()
@@ -123,6 +125,7 @@ the database is made, so a typo shows at once.
 
 | On the class | Meaning |
 |---|---|
+| `name` | The attribute's name: its column, `{name}` in the layout and URL templates, and the parameter other attributes and validators read it through. A Python identifier. Set it on the class, or take it as the first argument when it varies, as `RcsbAttribute` does |
 | `level` | `"entity"` (the default): one value per entity, a column of the `entity` table; `"entry"`: one per entry, a column of the `entry` table |
 | `many` | `True` if `compute` returns a list per row; stored sorted and without duplicates |
 | `settings()` | The arguments that recreate the attribute (see [Reopening](#reopening)) |
@@ -131,8 +134,6 @@ the database is made, so a typo shows at once.
 - **Order.** An attribute is computed after the attributes it reads,
   whatever order they are given in; `kind` above is computed after
   `description`. Attributes that read each other in a circle are an error.
-- **Name.** An attribute's name is its key in `attributes={...}`: a
-  Python identifier, which the layout, URL templates and validators use.
 
 ## How the database runs them
 
@@ -179,6 +180,6 @@ The database stores an attribute as its import path and the arguments its
 `settings()` method returns (a dict), and `tfvp.Database.open` recreates
 it, as long as the module can be imported. A class defined in a notebook
 cell cannot be: pass it again when opening,
-`tfvp.Database.open(path, attributes={"kind": Kind()})`. Adding, changing
+`tfvp.Database.open(path, attributes=[Kind()])`. Adding, changing
 or removing an attribute is a change to the definition, which
 `accept_changes=True` confirms.

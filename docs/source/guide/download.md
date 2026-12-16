@@ -72,7 +72,7 @@ ids
 
 ```python
 entry_id = attrs.rcsb_entry_container_identifiers.entry_id
-db = tfvp.Database(queries={"mine": entry_id.in_(ids)}, data_root="structures", layout="{entry}", attributes={})
+db = tfvp.Database(queries={"mine": entry_id.in_(ids)}, data_root="structures", layout="{entry}", attributes=[])
 db.search(start="beginning")
 db.download(file_types=["cif", "mtz"])
 ```
@@ -90,7 +90,7 @@ structures/
 └── 9cy0/  9cy0.cif  9cy0-sf.cif  9cy0.mtz
 ```
 
-`layout="{entry}"` names each folder after its entry; `attributes={}`
+`layout="{entry}"` names each folder after its entry; `attributes=[]`
 leaves out the attributes, which only matter here if the layout uses them
 (`"{protein}/{entry}"` sorts the folders by protein, see
 [Layout](../database/layout.md)). A query by ID also works for a list typed
