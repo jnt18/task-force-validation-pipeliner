@@ -4,8 +4,8 @@
 type**: `cif` and `pdb` (the model), `sf_cif` and `mtz` (structure factors
 and the MTZ made from them), `em_map` and `em_header` (the EMDB map and its
 header). A file type of your own is a `tfvp.download.filetypes.FileType`
-with a `name`. The quickest is a `UrlFile`, one file per entry from a URL
-template:
+with a `name` and a `download` method that fetches an entry's files. The
+quickest is a `UrlFile`, one file per entry from a URL template:
 
 ```python
 from tfvp.download.filetypes import UrlFile
@@ -21,20 +21,22 @@ downloading.
 
 ## On its own
 
-A file type needs no database: `download` fetches one entry's files into
-a folder and returns them. This is how to test it while writing it.
+A file type needs no database: call `download` with the entry's columns
+it reads and a folder, and it fetches the files there and returns them.
+This is how to test it while writing it.
 
 ```python
-assembly.download("5rvt", "5rvt")
+assembly.download(id="5rvt", folder="5rvt")
 ```
 
 ```text
 [PosixPath('5rvt/5rvt-assembly1.cif')]
 ```
 
-The entry's row (method, EMDB IDs, ...) comes from RCSB; files already in
-the folder are kept, so a second call fetches nothing. See also
-[Download: on its own](../guide/download.md#on-its-own-files-of-particular-entries).
+Files already in the folder are kept, so a second call fetches nothing.
+`tfvp.download.runner.download_entry` runs several types for an entry and
+gets the columns from RCSB (see [Download: on its
+own](../guide/download.md#on-its-own-files-of-particular-entries)).
 
 ## In a database
 
@@ -61,48 +63,60 @@ structures/
 └── 5rvt/  5rvt.cif  5rvt-assembly1.cif
 ```
 
-## What `plan` gets and returns
+## What `download` gets and returns
 
 When a URL template cannot say it (the file applies to some entries only,
-an entry has several), subclass `FileType`. It has two methods:
+an entry has several), subclass `FileType` and write `download`. Its
+parameters name what it reads, as an attribute's `compute` and a
+validator's `run` do; `tfvp.download.runner` fills them:
 
-- `plan(entry)`: what to download, as
-  `tfvp.download.filetypes.FileSpec(file_name, url)`; `[]` if the type
-  does not apply. `entry` is the entry's row: `id`, `method`, `emdb_ids`,
-  ... and its attribute values. A file type learns about the entry only
-  from these: data such as EMDB IDs comes from the search.
-- `find(folder, entry_id)`: the files of that type in an entry folder, the
-  primary one first.
+| Parameter name | Value |
+|---|---|
+| A column of `db.entries()` | The entry's value: `id`, `method`, `version`, `emdb_ids`, `has_experimental_data`, ... and its attribute values |
+| `**columns` | All of them (`UrlFile` takes this, for its templates) |
+| `fetch` | `fetch(url, file_name)` downloads one file into the entry folder and returns its path, or `None` if the server has no such file |
+| `folder` | The entry folder |
+
+`download` returns the type's files, the primary one first, or `[]` if
+the type does not apply to the entry. A file type learns about the entry
+only from its columns: data such as EMDB IDs comes from the search.
 
 The built-in types are short examples. Every EMDB map of an entry, which
 the built-in `em_map` does not download (it takes the first), is
 
 ```python
-from tfvp.download.filetypes import EMDB_FILES, FileSpec, FileType
+from tfvp.download.filetypes import EMDB_FILES, FileType
 
 class AllEmdbMaps(FileType):
     """Every EMDB map of a cryo-EM entry."""
     name = "all_maps"
     many = True
 
-    def plan(self, entry):
-        return [FileSpec(f"emd_{emd[4:]}.map", f"{EMDB_FILES}/{emd}/map/emd_{emd[4:]}.map.gz")
-                for emd in entry.get("emdb_ids") or []]
+    def download(self, emdb_ids: list, fetch) -> list:
+        maps = [fetch(f"{EMDB_FILES}/{emd}/map/emd_{emd[4:]}.map.gz", f"emd_{emd[4:]}.map")
+                for emd in emdb_ids or []]
+        return [path for path in maps if path is not None]
 
     def find(self, folder, entry_id):
         return sorted(folder.glob("emd_*.map"))
+```
 
-[spec.file_name for spec in AllEmdbMaps().plan({"id": "10gh", "emdb_ids": ["EMD-45172", "EMD-75151"]})]
+`fetch` is any function, so a type can be tried without downloading
+gigabytes of maps:
+
+```python
+asked = []
+AllEmdbMaps().download(emdb_ids=["EMD-45172", "EMD-75151"], fetch=lambda url, file_name: asked.append(file_name))
+asked
 ```
 
 ```text
 ['emd_45172.map', 'emd_75151.map']
 ```
 
-A `FileSpec` can also say `gunzip=False` (the server sends the file as it
-is) and `group`: files of one group are fetched in order, and a later one
-is skipped if an earlier one fails (the `.mtz`, `url=None`, is made from
-the `-sf.cif`).
+`fetch` also takes `gunzip=False` for a server that sends the file as it
+is (by default `.gz` URLs are decompressed). A type can make files from
+the ones it fetched: `Mtz` fetches the `-sf.cif` and converts it.
 
 ## Writing your own
 
@@ -111,27 +125,32 @@ the `-sf.cif`).
 | `name` | The file type's name: what `download(file_types=[...])` takes, the `kind` in the `file` table, and the parameter a validator reads it through, `<name>_path`. A Python identifier |
 | `many` | `True` if an entry can have several files of the type; validators then take them as a list, `<name>_paths` |
 | `settings()` | The arguments that recreate the file type (see [Reopening](#reopening)); `UrlFile` and `Model` have one |
+| `find(folder, entry_id)` | The files of the type in an entry folder, the primary one first; validators get their files from it, so files put there by hand count too |
 
 ## How the database runs them
 
 `db.download(file_types=[...])`, and the download part of `db.update`,
-runs the same code as `FileType.download`, `download_entry` in
-`tfvp.download.runner`, for every entry that still needs files:
+runs each file type's `download` for every entry that needs it, through
+`download_type` in `tfvp.download.runner`:
 
-1. **Plan** (`plan_entry`). Each wanted file type's `plan(entry)` lists
-   the entry's files. `entry` is its row in the database: the columns of
-   the `entry` table and its attribute values. A file two types list is
-   fetched once. The database skips files the `file` table records as
-   downloaded for the entry's current version; `FileType.download` skips
-   files already in the folder.
-2. **Fetch** (`download_group` for each group). Files are downloaded into
-   the entry folder, many at a time (`connections`, shared by all
-   entries), under a temporary name that becomes the file's name only
-   when it is complete; `.gz` data is decompressed on the way.
-3. **Record** (database only). Each file gets a row in the `file` table:
-   its file type, status (`ok`; `unavailable` when the server has no such
-   file, e.g. no structure factors for a cryo-EM entry; or `error`,
-   retried next run), size and checksum.
+1. **Which file types an entry needs** (database only). The `download`
+   table records each (entry, file type), as the `validation` table
+   records each step. A type runs for an entry without a record for its
+   current revision, whose last download failed, or one of whose files is
+   gone (deleted by hand, or by `keep_files=False` when a validator needs
+   it again).
+2. **Download** (`download_type`). Each (entry, file type) runs in a pool
+   of threads. Its `fetch` skips files the database has up to date,
+   fetches a file two types ask for once (the `-sf.cif` of `sf_cif` and
+   `mtz`), and goes through one shared downloader: `connections` files at
+   a time, retried when a connection fails, written under a temporary
+   name that becomes the file's name only when it is complete. A type that
+   raises is recorded as `error: ...`; the others go on.
+3. **Record** (database only). The `download` table gets the type's
+   status: `ok`, `not_applicable` (it gave nothing and asked for nothing),
+   `unavailable` (the server had nothing) or `error: ...`, retried next
+   run. The `file` table gets each file: its file type, status, size and
+   URL.
 
 `update` chooses the file types itself: those named by the validators'
 parameters (`cif_path` → `cif`), so a file is downloaded only if a

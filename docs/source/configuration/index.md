@@ -9,10 +9,10 @@ defaults, and the three classes are built the same way:
 |---|---|---|---|
 | You add | an attribute: a value stored for every entity or entry | a file type: files downloaded into each entry folder | a validator: a check run and recorded like the built-in ones |
 | Base class | `tfvp.search.attributes.Attribute` | `tfvp.download.filetypes.FileType` | `tfvp.validate.base.Validator` |
-| You write | `compute(...)`: one value per row | `plan(entry)`: the files to download; `find(folder, entry_id)`: the files there | `run(...)`: a dict of findings |
-| Its inputs | named by `compute`'s parameters | the entry's row | named by `run`'s parameters |
+| You write | `compute(...)`: one value per row | `download(...)`: the entry's files; `find(folder, entry_id)`: the files there | `run(...)`: a dict of findings |
+| Its inputs | named by `compute`'s parameters | named by `download`'s parameters | named by `run`'s parameters |
 | Its name | `name` | `name` | `name` |
-| On its own | `Kind().compute(description=[...])` | `UrlFile(...).download("5rvt", "5rvt")` | `ResolutionCheck().run(cif_path=...)` |
+| On its own | `Kind().compute(description=[...])` | `Model("cif").download(id="5rvt", folder="5rvt")` | `ResolutionCheck().run(cif_path=...)` |
 | In a database | `Database(attributes=[...])`, kept in the definition | `Database(file_types=[...])`, kept in the definition | `db.validate(steps=[...])`, chosen per run |
 | Several values | `many = True` | `many = True` | |
 | Cannot work here | `missing_requirements()` | | `missing_requirements()` |
@@ -35,10 +35,11 @@ and find it by name:
    `db.entries()` shows the entry table, with entity-level attributes as
    lists. An attribute's `compute` can read other attributes and the
    entries' columns.
-2. **Download** gives each file type the entry's row. A field of a
-   `UrlFile` template, such as `{id}` or `{kind}`, is a column of that
-   row. The files go into the entry folder, and the `file` table records
-   them under the file type's name.
+2. **Download** fills the parameters of each file type's `download` by
+   name from the entry's row: its columns and attribute values. A field
+   of a `UrlFile` template, such as `{id}` or `{kind}`, is one of them.
+   The files go into the entry folder, and the `download` and `file`
+   tables record them under the file type's name.
 3. **Validate** fills the parameters of each validator's `run` by name: a
    fixed input (`entry_id`, `out_dir`, ...), another validator's result,
    `<name>_path` for a file the file type `name` finds in the entry

@@ -170,7 +170,7 @@ the values reach the other stages by name:
 - **Other attributes.** An attribute whose `compute` has a parameter
   named `kind` gets its values.
 - **Downloads.** `{kind}` in a `UrlFile` template, and the entry row a
-  file type's `plan` gets ([your own file types](download.md)).
+  file type's `download` takes by name ([your own file types](download.md)).
 - **Validation.** A validator whose `run` has a parameter named `kind`
   gets the entry's value ([your own validators](validate.md)).
 

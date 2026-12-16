@@ -42,7 +42,7 @@ database (see [Download: on its own](../guide/download.md#on-its-own-files-of-pa
 ```python
 from tfvp.download.filetypes import Model
 
-cif_paths = Model("cif").download("5rvt", "5rvt")
+cif_paths = Model("cif").download(id="5rvt", folder="5rvt")
 ResolutionCheck().run(cif_path=cif_paths[0])
 ```
 

@@ -31,7 +31,7 @@ from pathlib import Path
 from tfvp.download.filetypes import Model
 from tfvp.validate.geometry.cablam import Cablam
 
-cif_path = Model("cif").download("5rvt", "5rvt")[0]
+cif_path = Model("cif").download(id="5rvt", folder="5rvt")[0]
 out_dir = Path("5rvt/validation/cablam")
 out_dir.mkdir(parents=True, exist_ok=True)
 Cablam().run(out_dir=out_dir, cif_path=cif_path)
