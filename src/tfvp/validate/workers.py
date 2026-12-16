@@ -41,7 +41,7 @@ def _start(steps: dict[str, Validator]) -> None:
     _STEPS = steps
 
 
-def run_step(name: str, data: EntryData) -> tuple[str, dict | None]:
+def run_step(name: str, data: EntryData) -> dict:
     """Run one step on one entry in a worker process: ``validate_step`` with the entry's cache there."""
     cache = _CACHES.pop(data.entry_id, None)
     _CACHES[data.entry_id] = cache = {} if cache is None else cache

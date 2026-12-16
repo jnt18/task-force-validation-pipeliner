@@ -54,7 +54,7 @@ from tfvp.validate.base import (
     Validator,
     relative,
     remove_new_files,
-    succeeded,
+    status_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -249,24 +249,26 @@ def arguments(step: Validator, data: EntryData, *, out_dir: Path | None = None, 
     return values
 
 
-def validate_step(step: Validator, data: EntryData, *, cache: dict | None = None, db=None) -> tuple[str, dict | None]:
-    """Run a step on an entry. Never raises.
+def validate_step(step: Validator, data: EntryData, *, cache: dict | None = None, db=None) -> dict:
+    """Run a step on an entry: the counterpart of ``download_type`` and ``compute_attribute``. Never raises.
 
     Creates the step's ``out_dir`` if it takes one, and removes the files a
     failed run created there.
 
     Returns:
-        ``(status, result)``: status ``done``, ``no_input: ...``,
-        ``not_applicable: ...`` or ``error: ...``; the result (paths relative
-        to the entry folder) when done, else ``None``.
+        ``{"status", "reason", "result"}``: ``status`` is ``done``,
+        ``no_input`` (an input is missing), ``not_applicable`` or ``error``;
+        ``reason`` says why, for any but ``done`` (else ``None``);
+        ``result`` is the step's result when done (paths relative to the
+        entry folder), else ``None``.
     """
     out_dir = step.output_dir(data.entry_dir)
     try:
         values = arguments(step, data, out_dir=out_dir, cache=cache, db=db)
     except NotApplicable as exc:
-        return f"not_applicable: {exc}", None
+        return _outcome("not_applicable", exc)
     except NoInput as exc:
-        return f"no_input: {exc}", None
+        return _outcome("no_input", exc)
     writes = "out_dir" in values
     existed = out_dir.exists()
     before = set(out_dir.rglob("*")) if existed else set()
@@ -275,17 +277,21 @@ def validate_step(step: Validator, data: EntryData, *, cache: dict | None = None
     try:
         result = step.run(**values)
     except NotApplicable as exc:
-        status, result = f"not_applicable: {exc}", None
+        outcome = _outcome("not_applicable", exc)
     except NoInput as exc:
-        status, result = f"no_input: {exc}", None
+        outcome = _outcome("no_input", exc)
     except Exception as exc:
         logger.exception("%s failed for %s", step.name, data.entry_id)
-        status, result = f"error: {exc}", None
+        outcome = _outcome("error", exc)
     else:
-        status = "done"
-    if writes and not succeeded(status):
+        return {"status": "done", "reason": None, "result": relative(result or {}, data.entry_dir)}
+    if writes:
         remove_new_files(out_dir, existed, before)
-    return status, (relative(result or {}, data.entry_dir) if succeeded(status) else None)
+    return outcome
+
+
+def _outcome(status: str, reason) -> dict:
+    return {"status": status, "reason": str(reason) or None, "result": None}
 
 
 def validate_entry(steps: Mapping[str, Validator], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
@@ -307,8 +313,8 @@ def validate_entry(steps: Mapping[str, Validator], data: EntryData, db=None) -> 
     outcomes = []
     for level in levels(steps):
         for name in level:
-            status, result = validate_step(steps[name], data, cache=cache, db=db)
-            if succeeded(status):
-                data.results[name] = result
-            outcomes.append((name, status, result))
+            outcome = validate_step(steps[name], data, cache=cache, db=db)
+            if outcome["status"] == "done":
+                data.results[name] = outcome["result"]
+            outcomes.append((name, status_text(outcome), outcome["result"]))
     return outcomes

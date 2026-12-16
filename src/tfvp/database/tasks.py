@@ -40,6 +40,7 @@ from tqdm.auto import tqdm
 
 from tfvp.download.runner import Fetch, SharedDownloader, download_type
 from tfvp.scheduler import SKIPPED, Place, Scheduler, Task
+from tfvp.validate.base import status_text
 
 
 @dataclass
@@ -180,17 +181,18 @@ def run_tasks(db, work: Sequence[tuple[dict, list[str], dict]], steps: dict, cla
                 kind, eid, name = task.key
                 state = entries[eid]
                 if kind == "download":
-                    outcome = value if error is None else {"status": f"error: {error}"[:500], "files": [],
-                                                           "fetched": []}
+                    outcome = value if error is None else {"status": "error", "reason": f"{error}"[:500],
+                                                           "result": [], "fetched": []}
                     for result in db._record_downloads(state.entry, {name: outcome}, transient=not keep_files):
                         counts["files"][result["status"]] += 1
-                    if outcome["status"].startswith("error"):
+                    if outcome["status"] == "error":
                         state.failed_downloads.add(name)
                 elif value is not SKIPPED:
-                    status, result = value if error is None else (f"error: worker failed: {error}"[:500], None)
-                    state.outcomes.append((name, status, result))
-                    if status == "done":
-                        state.data.results[name] = result
+                    outcome = value if error is None else {"status": "error", "reason": f"worker failed: {error}"[:500],
+                                                           "result": None}
+                    state.outcomes.append((name, status_text(outcome), outcome["result"]))
+                    if outcome["status"] == "done":
+                        state.data.results[name] = outcome["result"]
                 state.left -= 1
                 if not state.left:
                     finish(state)

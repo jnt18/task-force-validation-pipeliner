@@ -222,7 +222,7 @@ def arguments(file_type: FileType, row: Mapping, fetch: Fetch, folder: Path) -> 
 
 
 def download_type(file_type: FileType, row: Mapping, fetch: Fetch, folder: Path) -> dict:
-    """Run one file type's ``download`` for one entry: the counterpart of ``validate_step``.
+    """Run one file type's ``download`` for one entry: the counterpart of ``validate_step``. Never raises.
 
     Args:
         file_type: The file type.
@@ -231,20 +231,22 @@ def download_type(file_type: FileType, row: Mapping, fetch: Fetch, folder: Path)
         folder: The entry folder.
 
     Returns:
-        ``{"status", "files", "fetched"}``: ``status`` is ``ok`` (it gave
-        files), ``not_applicable`` (none, nothing asked for), ``unavailable``
-        (none, the server had none) or ``error: ...``; ``files`` the names of
-        the files it gave; ``fetched`` the results of its ``fetch``, plus files
-        it made itself (an MTZ from structure factors). Never raises.
+        ``{"status", "reason", "result", "fetched"}``: ``status`` is ``ok``
+        (it gave files), ``not_applicable`` (none, nothing asked for),
+        ``unavailable`` (none, the server had none) or ``error``; ``reason``
+        says why, for ``not_applicable`` and ``error`` (else ``None``);
+        ``result`` the names of the files it gave; ``fetched`` the results
+        of its ``fetch``, plus files it made itself (an MTZ from structure
+        factors).
     """
     from tfvp.validate.base import NotApplicable
 
     try:
         paths = list(file_type.download(**arguments(file_type, row, fetch, Path(folder))) or [])
-    except NotApplicable:
-        return {"status": "not_applicable", "files": [], "fetched": list(fetch.results)}
+    except NotApplicable as exc:
+        return {"status": "not_applicable", "reason": str(exc) or None, "result": [], "fetched": list(fetch.results)}
     except Exception as exc:  # noqa: BLE001 - recorded and retried on the next run
-        return {"status": f"error: {exc}"[:500], "files": [], "fetched": list(fetch.results)}
+        return {"status": "error", "reason": str(exc)[:500] or None, "result": [], "fetched": list(fetch.results)}
     fetched = list(fetch.results)
     for path in paths:  # files it made itself
         if path.name not in fetch.claims and path.is_file():
@@ -256,7 +258,7 @@ def download_type(file_type: FileType, row: Mapping, fetch: Fetch, folder: Path)
         status = "unavailable"
     else:
         status = "not_applicable"
-    return {"status": status, "files": [p.name for p in paths], "fetched": fetched}
+    return {"status": status, "reason": None, "result": [p.name for p in paths], "fetched": fetched}
 
 
 def download_entry(file_types: Sequence[FileType], entry: str | Mapping, folder) -> dict[str, list[Path]]:
@@ -288,10 +290,10 @@ def download_entry(file_types: Sequence[FileType], entry: str | Mapping, folder)
         futures = {t.name: pool.submit(download_type, t, row, Fetch(folder, claims=claims, file_type=t.name),
                                        folder) for t in file_types}
         outcomes = {name: future.result() for name, future in futures.items()}
-    failed = [f"{name}: {o['status']}" for name, o in outcomes.items() if o["status"].startswith("error")]
+    failed = [f"{name}: {o['reason']}" for name, o in outcomes.items() if o["status"] == "error"]
     if failed:
         raise RuntimeError(f"Downloading {row['id']} failed: {'; '.join(failed)}")
-    return {name: [folder / f for f in outcome["files"]] for name, outcome in outcomes.items()}
+    return {name: [folder / f for f in outcome["result"]] for name, outcome in outcomes.items()}
 
 
 def _rcsb_row(entry_id: str) -> dict:

@@ -31,7 +31,7 @@ import pytest
 from fakes import FILES, VALIDATE, FakeValidator, Flaky, NeedsPdb, NeedsTool
 
 from tfvp.frames import records
-from tfvp.validate.base import Validator
+from tfvp.validate.base import Validator, status_text
 
 
 def test_update_can_search_first_and_download_later(setup):
@@ -375,7 +375,8 @@ def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
     from tfvp.validate.geometry.checkmymetal import CheckMyMetal
     from tfvp.validate.runner import EntryData, validate_step
     (tmp_path / "1abc.cif").write_text("not a cif")
-    status, _ = validate_step(CheckMyMetal(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    outcome = validate_step(CheckMyMetal(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, _ = status_text(outcome), outcome["result"]
     assert status.startswith("error")
 
 
@@ -528,9 +529,9 @@ def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatc
     Example: ``Mtz().download(id=..., folder=...)`` downloads ``1abc-sf.cif``
     and makes ``1abc.mtz``; a second call downloads nothing;
     ``download_entry`` with ``sf_cif`` and ``mtz`` fetches the ``-sf.cif`` once."""
-    import tfvp.download.downloader
     from fakes import FakeDownloader
 
+    import tfvp.download.downloader
     from tfvp.download.filetypes import EmdbMap, Model, Mtz, StructureFactors
     from tfvp.download.runner import download_entry
 

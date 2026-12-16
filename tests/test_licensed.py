@@ -35,13 +35,14 @@ from fakes import FILES, PLAIN, row
 
 from tfvp import Database, SettingsChanged, Tool
 from tfvp.frames import records
+from tfvp.steps import CCP4, CCPEM, PHENIX
+from tfvp.validate.base import status_text
 from tfvp.validate.licensed.phenix import (
     parse_cablam,
     parse_clashscore,
     parse_molprobity_summary,
     parse_xtriage,
 )
-from tfvp.steps import CCP4, CCPEM, PHENIX
 from tfvp.validate.registry import LICENSED, STEPS, check_names
 
 ORIGINAL = Path(__file__).parent / "data" / "phenix_5rvt"
@@ -220,8 +221,8 @@ def test_phenix_steps_run_on_an_entrys_files_without_a_database(tmp_path):
     assert statuses["phenix_reduce"] == "no_input: needs pdb_path" and statuses["phenix_xtriage"] == "no_input: needs mtz_path"
     assert statuses["phenix_charts"].startswith("no_input: run phenix_reduce first") and statuses["phenix_molprobity"] == "done"
     em = _entry(tmp_path, "6vsb", {"cif": "6vsb.cif", "mtz": "6vsb.mtz"}, method="ELECTRON MICROSCOPY")
-    assert validate_step(steps["phenix_xtriage"], em)[0].startswith("not_applicable: only for x-ray diffraction")
-    assert validate_step(PHENIX_STEPS["phenix_clashscore"](), data)[0].startswith("error: phenix_clashscore needs the Phenix tool")
+    assert status_text(validate_step(steps["phenix_xtriage"], em)).startswith("not_applicable: only for x-ray diffraction")
+    assert status_text(validate_step(PHENIX_STEPS["phenix_clashscore"](), data)).startswith("error: phenix_clashscore needs the Phenix tool")
 
 
 def test_original_phenix_output_is_recovered_from_the_original_layout(tmp_path):
@@ -265,17 +266,18 @@ def test_ccpem_job_names_the_entrys_model_map_and_header_values(tmp_path):
     (data.entry_dir / "emd-21375.xml").write_text(
         "<emd><map><contour_list><contour><level>0.1</level></contour></contour_list></map>"
         "<final_reconstruction><resolution>3.5</resolution></final_reconstruction></emd>")
-    status, result = validate_step(step, data)
+    outcome = validate_step(step, data)
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done" and result["fsc_avg"] == 0.4248
     assert result["report"] == "validation/licensed/ccpem/AtomicModelValidation/job001/global_report.txt"
     job = (data.entry_dir / "validation/licensed/ccpem/job.star").read_text()
     assert f"input_model {(data.entry_dir / '6vsb.cif').resolve()}" in job
     assert f"input_map {(data.entry_dir / 'emd_21375.map').resolve()}" in job
     assert "resolution 3.5" in job and "contourlevel 0.1" in job
-    assert validate_step(step, _entry(tmp_path, "5rvt", {"cif": "5rvt.cif"}))[0] == (
+    assert status_text(validate_step(step, _entry(tmp_path, "5rvt", {"cif": "5rvt.cif"}))) == (
         "not_applicable: only for electron microscopy entries")
     no_map = _entry(tmp_path, "7emx", {"cif": "7emx.cif"}, method="ELECTRON MICROSCOPY")
-    assert validate_step(step, no_map)[0] == "no_input: no .mrc/.map/.ccp4 file found"
+    assert status_text(validate_step(step, no_map)) == "no_input: no .mrc/.map/.ccp4 file found"
 
 
 def test_privateer_needs_reflections_and_sugars(tmp_path):
@@ -291,13 +293,14 @@ def test_privateer_needs_reflections_and_sugars(tmp_path):
     step = Ccp4Privateer(tool=Tool(str(fake_programs(tmp_path / "ccp4", PRIVATEER)), "9.0"))
     glycan = _entry(tmp_path, "1abc", {"cif": "1abc.cif", "mtz": "1abc.mtz"})
     _model(glycan.files["cif"][0], ["ASN", "NAG"])
-    status, result = validate_step(step, glycan)
+    outcome = validate_step(step, glycan)
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done" and (result["issues"], result["wrong_configuration"]) == (3, 1)
     assert result["log"] == "validation/licensed/ccp4/privateer/privateer.log"
     plain = _entry(tmp_path, "2abc", {"cif": "2abc.cif", "mtz": "2abc.mtz"})
     _model(plain.files["cif"][0], ["ASN"])
-    assert validate_step(step, plain)[0] == "not_applicable: no sugars in the model"
-    assert validate_step(step, _entry(tmp_path, "3abc", {"cif": "3abc.cif"}))[0] == "no_input: needs mtz_path"
+    assert status_text(validate_step(step, plain)) == "not_applicable: no sugars in the model"
+    assert status_text(validate_step(step, _entry(tmp_path, "3abc", {"cif": "3abc.cif"}))) == "no_input: needs mtz_path"
 
 
 def test_phenix_steps_run_the_tool_and_record_what_made_their_numbers(phenix_db):

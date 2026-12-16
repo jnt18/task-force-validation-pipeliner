@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 from fakes import MUTANT, REFERENCE, database, fasta_match, mmcif, row
 
+from tfvp.validate.base import status_text
 from tfvp.validate.comparisons import rmsd as rmsd_module
 from tfvp.validate.comparisons.rmsd import Rmsd
 from tfvp.validate.comparisons.sequence import SequenceAlignment
@@ -135,7 +136,8 @@ def test_sequence_step_runs_on_its_own_files(tmp_path):
     assert entity["unmodelled"] == {"A": "1-2, 18-20", "B": ""} and result["unmodelled"] == 12.5
     alone = step.run(entry_id="1abc", cif_path=cif, entry_dir=entry_dir)
     assert "reference" not in alone["entities"][0] and alone["mutations"] is None and alone["unmodelled"] == 12.5
-    status, stored = validate_step(step, EntryData("1abc", entry_dir, files={"cif": [cif]}))
+    outcome = validate_step(step, EntryData("1abc", entry_dir, files={"cif": [cif]}))
+    status, stored = status_text(outcome), outcome["result"]
     assert status == "done" and stored["report"] == "validation/sequence_alignment.txt"
 
 
@@ -161,8 +163,9 @@ def test_rmsd_step_runs_with_a_database_stand_in(tmp_path, monkeypatch):
         entry_dir = tmp_path / "q/Spike" / entry_id
         if entry_id == "3abc":
             write("3abc", 0.6)
-        status, result = validate_step(step, EntryData(entry_id, entry_dir, files={"cif": [entry_dir / f"{entry_id}.cif"]}),
+        outcome = validate_step(step, EntryData(entry_id, entry_dir, files={"cif": [entry_dir / f"{entry_id}.cif"]}),
                                   db=db)
+        status, result = status_text(outcome), outcome["result"]
         assert status == "done", status
         db.results[entry_id] = result
     assert (db.results["1abc"]["compared"], db.results["1abc"]["unavailable"]) == (1, 1)
@@ -181,7 +184,7 @@ def test_rmsd_step_runs_with_a_database_stand_in(tmp_path, monkeypatch):
     real = rmsd_module.compare
     monkeypatch.setattr(rmsd_module, "compare", lambda *a: counted.append(a[0]) or real(*a))
     entry_dir = tmp_path / "q/Spike/1abc"
-    assert validate_step(step, EntryData("1abc", entry_dir, files={"cif": [entry_dir / "1abc.cif"]}), db=db)[0] == "done"
+    assert status_text(validate_step(step, EntryData("1abc", entry_dir, files={"cif": [entry_dir / "1abc.cif"]}), db=db)) == "done"
     assert counted == []
 
 

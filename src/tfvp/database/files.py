@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from tfvp.rcsb import same_model
+from tfvp.validate.base import status_text
 
 
 class FilesMixin:
@@ -122,8 +123,8 @@ class FilesMixin:
         records = self.store.files(entry["id"])
         new = []
         for name, outcome in outcomes.items():
-            self.store.set_download(entry["id"], name, entry_version=entry["version"], status=outcome["status"],
-                                    files=outcome["files"])
+            self.store.set_download(entry["id"], name, entry_version=entry["version"], status=status_text(outcome),
+                                    files=outcome["result"])
             for result in outcome["fetched"]:
                 if result["skipped"] and result["file_name"] in records:
                     continue  # already recorded; keeps its transient flag

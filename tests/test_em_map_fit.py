@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tfvp.validate.base import NoInput, NotApplicable
+from tfvp.validate.base import NoInput, NotApplicable, status_text
 from tfvp.validate.data import haruspex
 from tfvp.validate.data.haruspex import Haruspex
 from tfvp.validate.fit import em_map_fit as eb
@@ -185,7 +185,8 @@ def test_em_map_fit_writes_its_report_in_em_validation(tmp_path, monkeypatch):
         (tmp_path / name).write_text("")
     (tmp_path / "emd-1234.xml").write_text(HEADER)
 
-    status, result = validate_step(eb.EMMapFit(), EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    outcome = validate_step(eb.EMMapFit(), EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done", status
     out_dir = tmp_path / "validation/em_validation"
     assert scored == [("1abc.pdb", "emd_1234.map", 3.2, 0.25, out_dir / "tool_output")]
@@ -202,7 +203,8 @@ def test_em_map_fit_writes_its_report_in_em_validation(tmp_path, monkeypatch):
         step.run(method="ELECTRON MICROSCOPY", em_map_path=tmp_path / "emd_1234.map", out_dir=out_dir)
     (tmp_path / "emd_1234.map").unlink()
     (tmp_path / "emd_1234_half_map_1.map").unlink()
-    status, _ = validate_step(step, EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    outcome = validate_step(step, EntryData.from_folder("1abc", tmp_path, "ELECTRON MICROSCOPY"))
+    status, _ = status_text(outcome), outcome["result"]
     assert status == "no_input: needs em_map_path"
 
 
@@ -224,8 +226,9 @@ def test_haruspex_runs_on_the_full_map(tmp_path, monkeypatch):
     for name in ("emd_1234_half_map_1.map", "emd_1234.map"):
         (tmp_path / name).write_bytes(b"")
 
-    status, result = validate_step(Haruspex(render=False), EntryData.from_folder("1abc", tmp_path,
+    outcome = validate_step(Haruspex(render=False), EntryData.from_folder("1abc", tmp_path,
                                                                                "ELECTRON MICROSCOPY"))
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done", status
     assert calls[0][2] == str((tmp_path / "emd_1234.map").resolve())
     assert result == {"directory": "validation/haruspex", "map": "emd_1234.map",
