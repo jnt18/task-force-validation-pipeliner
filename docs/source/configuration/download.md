@@ -84,6 +84,39 @@ class AllEmdbMaps(FileType):
 Pass it as `file_types={"all_maps": AllEmdbMaps()}`; a step takes
 `all_maps_paths: list[Path]`.
 
+## How downloads work
+
+`db.download(file_types=[...])`, and the download part of `db.update`,
+does this for every entry that still needs files:
+
+1. **Plan.** Each wanted file type's `downloads(entry)` lists the entry's
+   files as `FileSpec(name, kind, url)`. `entry` is its row in the
+   database: the columns of the `entry` table and its attribute values
+   (`UrlFile` fills its template from these). A file two types name is
+   fetched once. Files already downloaded for the entry's current version
+   are skipped.
+2. **Fetch.** Files are downloaded into the entry folder, many at a time
+   (`connections`), under a temporary name that becomes the file's name
+   only when it is complete; `.gz` data is decompressed on the way. Files
+   of one group (`FileSpec(group=...)`) are fetched in order and a later
+   one is skipped if an earlier one fails: the `.mtz` is made from the
+   `-sf.cif` after it is downloaded.
+3. **Record.** Each file gets a row in the `file` table: its kind, status
+   (`ok`; `unavailable` when the server has no such file, e.g. no
+   structure factors for a cryo-EM entry; or `error`, retried next run),
+   size and checksum.
+
+`update` chooses the file types itself: those named by the steps'
+parameters (`cif_path` → `cif`), so a file is downloaded only if a step
+reads it. With `keep_files=False` the files it downloaded are deleted
+once the entry is validated.
+
+Steps do not read the `file` table. Before validating an entry, the
+runner asks each file type's `find(folder, entry_id)` for the files in
+the entry folder, so a file put there by hand counts like a downloaded
+one, and a step gets the first as `<kind>_path` or all of them as
+`<kind>_paths` ([your own steps](validate.md)).
+
 ## Reopening
 
 The database stores a file type as its import path and the arguments its
