@@ -88,7 +88,7 @@ class ExistingDataMixin:
 
     def _scan_data_root(self) -> Scan:
         """Entry folders (holding a model file) with files or results the database does not have."""
-        from tfvp.validate.base import SUMMARY_NAME, Entry
+        from tfvp.validate.base import SUMMARY_NAME
 
         root = self._data_root
         scan = Scan(root)
@@ -137,9 +137,9 @@ class ExistingDataMixin:
             for step, record in summary.items():
                 if step not in recorded and isinstance(record, dict) and "status" in record:
                     found.results[step] = "summary"
-            entry = Entry(pdb_id=entry_id, path=Path(directory))
             for step in steps:
-                if step.name not in recorded and step.name not in found.results and step.existing_output(entry):
+                if (step.name not in recorded and step.name not in found.results
+                        and step.existing_output(Path(directory), entry_id)):
                     found.results[step.name] = "output"
             if not found.known or found.files or found.results:
                 scan.found.append(found)
@@ -240,12 +240,11 @@ class ExistingDataMixin:
 
     def _add_found_results(self, found: Found, entry: dict, directory: Path, revision: str | None) -> int:
         """Record the results found for an entry as made for the files' ``revision`` (``None``: unknown, stale)."""
-        from tfvp.validate.base import SUMMARY_NAME, Entry, succeeded
+        from tfvp.validate.base import SUMMARY_NAME, relative, succeeded
         from tfvp.validate.registry import LICENSED, STEPS
 
         classes = {**STEPS, **LICENSED}
         summary = _read_json(directory / "validation" / SUMMARY_NAME) if "summary" in found.results.values() else {}
-        target = Entry(pdb_id=found.id, path=directory, exp_method=entry["method"])
         steps = {step.name: step for step in _step_objects()}
         added = 0
         for name, how in found.results.items():
@@ -256,7 +255,9 @@ class ExistingDataMixin:
                 result = record.get("data") if succeeded(status) else None
             else:
                 try:
-                    result = steps[name].recover(target, steps[name].existing_output(target))
+                    step = steps[name]
+                    result = relative(step.recover(step.existing_output(directory, found.id), directory, found.id),
+                                      directory)
                 except Exception as exc:  # noqa: BLE001 - an unreadable output is reported, not fatal
                     status, result = f"error: reading the existing output failed: {exc}", None
                 else:

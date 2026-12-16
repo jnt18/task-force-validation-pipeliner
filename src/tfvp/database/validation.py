@@ -131,7 +131,8 @@ class ValidationMixin:
 
         from tfvp.database.context import StepContext
         from tfvp.tools import PACKAGES, detect_version, render
-        from tfvp.validate.base import Entry, ValidationStep, find_structure_files, succeeded
+        from tfvp.validate.base import NoInput, NotApplicable, ValidationStep, succeeded
+        from tfvp.validate.runner import arguments, run_step
         from tfvp.validate.licensed.base import LicensedStep
         from tfvp.validate.licensed.netnglyc import predict
         from tfvp.validate.registry import LICENSED, STEPS
@@ -203,7 +204,7 @@ class ValidationMixin:
             raise ValueError(f"No entry {entry!r} in this database")
         check_root = self.data_root / ".tfvp-check"
         shutil.rmtree(check_root, ignore_errors=True)
-        copies: dict[str, Entry] = {}
+        copies: dict = {}
 
         def copy(record):
             if record["id"] not in copies:
@@ -217,9 +218,17 @@ class ValidationMixin:
                         os.link(path, target / relative)
                     except OSError:
                         shutil.copy2(path, target / relative)
-                copies[record["id"]] = Entry(pdb_id=record["id"], path=target, exp_method=record["method"],
-                                             files=find_structure_files(target), context=StepContext(self))
+                copies[record["id"]] = self._entry_data(record, target)
             return copies[record["id"]]
+
+        def applies(step, record) -> str | None:
+            """Why a step cannot run on an entry, judged from its inputs alone (None: it may)."""
+            data = copies.get(record["id"]) or self._entry_data(record)
+            try:
+                arguments(step, data, out_dir=check_root / "unused")
+            except (NoInput, NotApplicable) as exc:
+                return str(exc)
+            return None
 
         try:
             with ExitStack() as stack:
@@ -243,13 +252,8 @@ class ValidationMixin:
                             add(name, program(cls), "run", True, f"test sequence: {sites or 'no sites'}")
                         continue
                     step, chosen, reasons = objects[name], None, []
-                    step.skip_existing = False
                     for record in [*(r for r in entries if r["id"] in copies), *entries]:
-                        directory = self.data_root / (record["path"] or "")
-                        target = copies.get(record["id"]) or Entry(
-                            pdb_id=record["id"], path=directory, exp_method=record["method"],
-                            files=find_structure_files(directory))
-                        reason = "no model file" if target.model_path is None else step.check_input(target)
+                        reason = applies(step, record) if record["path"] else "no folder"
                         if reason is None:
                             chosen = record
                             break
@@ -258,11 +262,9 @@ class ValidationMixin:
                         add(name, program(cls), "run", None,
                             "no entry to run on" + (f" ({reasons[0]})" if reasons else ""))
                         continue
-                    target = copy(chosen)
-                    status = step.run(target)
-                    data = target.load_summary().get(name, {}).get("data") or {}
+                    status, data = run_step(step, copy(chosen), db=StepContext(self))
                     if succeeded(status):
-                        numbers = [f"{k}={v:g}" for k, v in data.items()
+                        numbers = [f"{k}={v:g}" for k, v in (data or {}).items()
                                    if isinstance(v, (int, float)) and not isinstance(v, bool)]
                         add(name, program(cls), "run", True,
                             f"{chosen['id']}: {', '.join(numbers[:6]) or 'outputs written'}")
@@ -320,7 +322,7 @@ class ValidationMixin:
 
         steps = {}
         for name, cls in classes.items():
-            options = {"skip_existing": True, **dict(step_options).get(name, {})}
+            options = dict(dict(step_options).get(name, {}))
             if getattr(cls, "package", ""):  # a licensed step: its program, from the definition
                 options["tool"] = self.tools.get(cls.package)
             if name in CONTAINERS and cls is STEPS.get(name):
@@ -328,36 +330,59 @@ class ValidationMixin:
                 options["service"] = stack.enter_context(ContainerService(image, platform, self.data_root,
                                                                           run_args=run_args))
             steps[name] = cls(**options)
+        self._check_step_parameters(steps)
         if readme:
             steps["readme"] = Readme(step_classes={**STEPS, **classes})
         return steps
 
-    def _validate_entry(self, steps: dict, entry: dict, needed: dict[str, bool]) -> list[tuple]:
-        """Run the needed steps on one entry; returns (step, status, result) for the database."""
-        from tfvp.database.context import StepContext
-        from tfvp.validate.base import Entry, find_structure_files, succeeded
+    def _entry_data(self, entry: dict, directory: Path | None = None):
+        """What the steps get for an entry (``tfvp.validate.runner.EntryData``): its files, method, attributes."""
+        from tfvp.attributes import level_of
+        from tfvp.validate.runner import EntryData
 
-        directory = self.data_root / entry["path"]
-        target = Entry(pdb_id=entry["id"], path=directory, exp_method=entry["method"],
-                       files=find_structure_files(directory), context=StepContext(self))
-        outcomes = []
+        directory = directory if directory is not None else self.data_root / entry["path"]
+        values = entry.get("values") or {}
+        attributes = {name: values.get(name) for name, attribute in self.attributes.items()
+                      if level_of(attribute) == "entry"}
+        return EntryData.from_folder(entry["id"], directory, entry["method"], self.file_types, attributes)
+
+    def _check_step_parameters(self, steps: dict) -> None:
+        """Raise ``ValueError`` if a step takes a parameter this database cannot give (before any work)."""
+        from tfvp.attributes import level_of
+        from tfvp.validate.runner import check_parameters
+
+        entry_level = [name for name, attribute in self.attributes.items() if level_of(attribute) == "entry"]
+        for step in steps.values():
+            if hasattr(step, "parameters"):
+                check_parameters(step, self.file_types, entry_level, steps)
+
+    def _validate_entry(self, steps: dict, entry: dict, needed: dict[str, bool]) -> list[tuple]:
+        """Run the needed steps on one entry; returns (step, status, result) for the database.
+
+        Steps run in dependency order (``tfvp.validate.runner.run_entry``),
+        those comparing the entry with others (taking ``db``) last.
+        """
+        from tfvp.database.context import StepContext
+        from tfvp.validate.base import load_summary, succeeded, write_summary
+        from tfvp.validate.runner import compares, run_entry
+
+        data = self._entry_data(entry)
+        # results of other steps the needed ones read: from earlier runs, if not rerun now
+        for name, record in load_summary(data.entry_dir).items():
+            if name in steps and name not in needed and succeeded(record.get("status", "")):
+                data.results[name] = record.get("data") or {}
+        chosen = {name: steps[name] for name in needed}
+        single = {name: step for name, step in chosen.items() if not compares(step)}
+        outcomes = run_entry(single, data)
+        outcomes += run_entry({n: s for n, s in chosen.items() if n not in single}, data, db=StepContext(self))
         # Results of an earlier revision must not survive a failure of the rerun
-        # (Entry.record never replaces a success with a failure).
+        # (write_summary never replaces a success with a failure).
         records = self.store.validations(entry["id"])
-        target.forget([name for name in needed
-                       if name in records and not same_model(records[name]["entry_version"], entry["version"])])
-        for name, redo in needed.items():
-            step = steps[name]
-            if target.model_path is None:
-                outcomes.append((name, "no_input: no .pdb or .cif file found", None))
-                continue
-            step.skip_existing = not redo
-            status = step.run(target)
-            record = target.load_summary().get(name, {})
-            if status == "skipped":  # output and summary exist from an earlier run
-                status = record.get("status", "done")
-            outcomes.append((name, status, record.get("data") if succeeded(status) else None))
-        if outcomes and target.model_path is not None and "readme" in steps:
+        stale = [name for name in needed
+                 if name in records and not same_model(records[name]["entry_version"], entry["version"])]
+        write_summary(data.entry_dir, {name: {"status": status, "data": result, "version": steps[name].version}
+                                       for name, status, result in outcomes}, forget=stale)
+        if outcomes and "readme" in steps:
             try:
                 steps["readme"].write(self, entry)
             except Exception:  # noqa: BLE001 - the results must still be recorded
