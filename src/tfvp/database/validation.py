@@ -354,50 +354,20 @@ class ValidationMixin:
             if hasattr(step, "parameters"):
                 check_parameters(step, self.file_types, columns, steps)
 
-    def _validate_entry(self, steps: dict, entry: dict, needed: dict[str, bool]) -> list[tuple]:
-        """Run the needed steps on one entry; returns (step, status, result) for the database."""
-        return self._end_entry(steps, self._start_entry(steps, entry, needed, None))
-
-    def _start_entry(self, steps: dict, entry: dict, needed: dict[str, bool], workers) -> tuple:
-        """Start validating an entry: the steps that can, in a worker process (``workers``), if any.
-
-        Returns:
-            What ``_end_entry`` needs: ``(entry, data, steps left, worker future or None)``.
-        """
+    def _validation_data(self, steps: dict, entry: dict, needed: dict[str, bool]):
+        """An entry's ``EntryData`` for validating it, with earlier runs' results of the steps not rerun now."""
         from tfvp.validate.base import load_summary, succeeded
 
         data = self._entry_data(entry)
-        # results of other steps the needed ones read: from earlier runs, if not rerun now
         for name, record in load_summary(data.entry_dir).items():
             if name in steps and name not in needed and succeeded(record.get("status", "")):
                 data.results[name] = record.get("data") or {}
-        names = list(needed)
-        if workers is None:
-            return entry, data, names, None
-        remote = [name for name in names if name in workers.portable]
-        # a step another (local) step depends on runs where it is: kept simple by running the
-        # portable steps first, in the worker, and the others (comparisons, Docker) afterwards here
-        return entry, data, [n for n in names if n not in remote], workers.submit(remote, data)
+        return data
 
-    def _end_entry(self, steps: dict, started: tuple) -> list[tuple]:
-        """Finish an entry started by ``_start_entry``: the steps left, its summary and README.
-
-        Steps run in dependency order (``tfvp.validate.runner.validate_entry``),
-        those comparing the entry with others (taking ``db``) last.
-        """
-        from tfvp.database.context import StepContext
+    def _write_entry_results(self, steps: dict, entry: dict, data, outcomes: list[tuple]) -> None:
+        """An entry's ``validation_summary.json`` and README, once its steps of this run are done."""
         from tfvp.validate.base import write_summary
-        from tfvp.validate.runner import compares, validate_entry
 
-        entry, data, names, future = started
-        outcomes = []
-        if future is not None:
-            outcomes, results = future.result()
-            data.results.update(results)
-        local = {name: steps[name] for name in names}
-        single = {name: step for name, step in local.items() if not compares(step)}
-        outcomes += validate_entry(single, data)
-        outcomes += validate_entry({n: s for n, s in local.items() if n not in single}, data, db=StepContext(self))
         # Results of an earlier revision must not survive a failure of the rerun
         # (write_summary never replaces a success with a failure).
         records = self.store.validations(entry["id"])
@@ -410,7 +380,6 @@ class ValidationMixin:
                 steps["readme"].write(self, entry)
             except Exception:  # noqa: BLE001 - the results must still be recorded
                 logging.getLogger(__name__).exception("Writing the README of %s failed", entry["id"])
-        return outcomes
 
     def _finish_steps(self, steps: dict, classes: dict[str, type]) -> None:
         """Call each step's ``finish`` once, after the last entry of a run."""

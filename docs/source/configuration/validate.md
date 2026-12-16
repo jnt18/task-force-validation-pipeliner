@@ -191,7 +191,8 @@ Without the result of `resolution_check`, `arguments` raises
 
 `db.validate(steps=...)` (and the validation part of `db.update`) runs
 the same code as `validate_entry` in `tfvp.validate.runner`, for every
-entry that needs it:
+entry that needs it, each validator of each entry as a task
+(`tfvp.database.tasks`, see "Several entries at once" below):
 
 1. **Validators.** Each class is created with its `step_options`;
    validators using the same Docker container share one. One whose
@@ -208,13 +209,14 @@ entry that needs it:
    file type's `find` (so files placed there by hand count too), its
    values in `db.entries()`, and the stored results of the validators the
    needed ones read.
-4. **Running.** `runner.levels` sorts the validators into levels that do
-   not depend on each other, and `runner.validate_step` runs each: it checks
+4. **Running.** A validator starts once the validators whose results it
+   reads are done (and in `update`, the downloads of the files it reads),
+   and `runner.validate_step` runs it: it checks
    `applies_to`, fills the parameters (`runner.arguments`), creates
    `out_dir`, calls `run`, and turns the outcome into a status: `done`,
    `no_input: ...`, `not_applicable: ...` or `error: ...`. It never
    raises, so one failing validator or entry does not stop the run.
-5. **Recording** (database only). The outcomes go into the entry's
+5. **Recording** (database only), once the entry's last validator is done. The outcomes go into the entry's
    `validation/validation_summary.json`, where a failed rerun never
    replaces an earlier success (unless the model was revised), the
    `validation` table (status, validator version, entry version, times) and the
@@ -222,18 +224,30 @@ entry that needs it:
    `readme=False`).
 6. **After the last entry,** each validator's `finish(db)` runs.
 
-With `workers`, step 4 for the validators that can run in another process
-happens there, while the main process starts the next entries; steps 5
-and 6 stay in the main process, in the order the entries were started.
-
 ### Several entries at once
 
-`db.validate(steps=..., workers=4)` validates four entries at a time, each
-in its own process. Validators taking `db` and Docker-based ones run in the
-main process, one entry at a time. Processes are started fresh, so in a
-script the code must be under `if __name__ == "__main__":`, and a
-validator class must be importable to run in a worker (one defined in a notebook
-runs in the main process).
+Every validator of every entry is a task, which runs as soon as what it
+waits for is done, whichever entry it belongs to. Where it runs:
+
+| Validator | Runs | At once |
+|---|---|---|
+| most, with `workers=4` | in one of 4 worker processes | 4 |
+| most, with `workers=1` (the default), or one defined in a notebook | in a thread of the main process | 1 |
+| using a Docker container (`auspex`, `haruspex`) | in a thread of the main process, beside the others | 1 per container |
+| taking `db` (`sequence`, `rmsd`) | in the main thread, after the entry's other validators | 1 |
+
+So with `workers=4` the validators of one entry that do not depend on each
+other run at the same time, and a long one (`haruspex` on a cryo-EM entry)
+holds up only what reads its result. Validators of an entry that write the
+same folder (the geometry validators share `validation/molprobity/`) run
+one at a time, in the same worker process when it is free, so they share
+the entry's `cache`. Entries are taken in order, and are recorded when
+their last validator is done, at most `workers + prefetch` (`update`) or
+`2 * workers` (`validate`) of them in progress.
+
+Processes are started fresh, so in a script the code must be under
+`if __name__ == "__main__":`, and a validator class must be importable to
+run in a worker (one defined in a notebook runs in the main process).
 
 ## Where the results are used
 

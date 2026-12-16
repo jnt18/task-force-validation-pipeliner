@@ -10,6 +10,7 @@ from tqdm.auto import tqdm
 
 from tfvp.download.filetypes import FILE_TYPES
 from tfvp.database.definition import NO_OPTIONS
+from tfvp.database.tasks import run_tasks
 from tfvp.database.search import _date_text
 
 
@@ -79,7 +80,7 @@ class RunMixin:
         counts: dict = {}
         self._download_and_validate(counts, entries, file_types, {}, NO_OPTIONS, download=True, validate=False,
                                     keep_files=True, readme=False, connections=connections, prefetch=2,
-                                    force=False, retry_failed=False)
+                                    force=False, retry_failed=False, window=max(connections, 1))
         self.store.finish_run(run_id, counts)
         return {"files": counts.get("files", {"ok": 0, "unavailable": 0, "error": 0})}
 
@@ -107,10 +108,12 @@ class RunMixin:
                 ``write_protein_folders``).
             force: Re-run the steps even if they are up to date.
             retry_failed: Re-run steps that ended with an error.
-            workers: Entries validated at the same time, each in its own
-                process (see ``tfvp.validate.workers``). Steps comparing
-                entries and Docker-based steps still run one entry at a time.
-                In a script, guard the code with ``if __name__ == "__main__":``.
+            workers: Steps run at the same time, each in a worker process
+                (see ``tfvp.validate.workers``): steps of several entries,
+                and steps of one entry that do not depend on each other.
+                Docker-based steps run beside them (one per container),
+                steps comparing entries in the main process. In a script,
+                guard the code with ``if __name__ == "__main__":``.
 
         Returns:
             Counts: entries validated, with errors, already up to date and
@@ -140,9 +143,9 @@ class RunMixin:
         """Search, download and validate: the fastest way to run all three.
 
         Does what ``search``, ``download`` and ``validate`` do one after the
-        other, faster: validation starts as soon as an entry's files are
-        there, while the next entries download (at most ``prefetch`` ahead,
-        in a background thread), and only the file types the ``steps`` read
+        other, faster: a step starts as soon as the files it reads are
+        there, while other entries download (at most ``workers + prefetch``
+        entries in progress), and only the file types the ``steps`` read
         are downloaded. Every entry that still needs files or a step is
         processed, not only those found in this date range, so an
         interrupted run is finished by the next, and adding a step is
@@ -164,8 +167,8 @@ class RunMixin:
                 files are on disk at a time; they are downloaded again if a
                 later step needs them.
             connections: Concurrent downloads.
-            prefetch: Entries downloaded ahead of the one being validated
-                (at least ``workers``).
+            prefetch: Entries in progress besides ``workers``: how far
+                downloads run ahead of validation.
 
         Returns:
             Counts from each stage.
@@ -187,7 +190,7 @@ class RunMixin:
         counts, _ = self._search(start, end, queries)
         validated = self._download_and_validate(counts, entries, file_types, classes, step_options, download=True,
                                                 validate=bool(classes), keep_files=keep_files, readme=readme,
-                                                connections=connections, prefetch=max(prefetch, workers),
+                                                connections=connections, prefetch=prefetch,
                                                 force=force, retry_failed=retry_failed, workers=workers)
         if readme and validated:
             counts["protein_folders"] = self._write_protein_folders(validated)
@@ -244,7 +247,8 @@ class RunMixin:
 
     def _download_and_validate(self, counts: dict, entries, file_types, classes: dict, step_options, download: bool,
                                validate: bool, keep_files: bool, readme: bool, connections: int, prefetch: int,
-                               force: bool, retry_failed: bool, workers: int = 1) -> set[str]:
+                               force: bool, retry_failed: bool, workers: int = 1,
+                               window: int | None = None) -> set[str]:
         """The per-entry part of ``update``; adds to ``counts`` and returns the IDs validated."""
         if download:
             counts["files"] = {"ok": 0, "unavailable": 0, "error": 0}
@@ -274,54 +278,22 @@ class RunMixin:
             else:
                 counts["up_to_date"] += 1
 
-        waiting = []
-        items = (self._download_stream([(e, p) for e, p, _ in work], connections, ahead=max(prefetch, 1))
-                 if download else ((e, {}) for e, _, _ in work))
-        needs = {entry["id"]: needed for entry, _, needed in work}
-        pending: list[tuple] = []  # entries started, in order: (entry, what _end_entry needs)
-
-        def finish(entry, started):
-            outcomes = self._end_entry(validator, started)
-            self._record_validation(entry, outcomes, classes)
-            counts["validated"] += 1
-            validated.add(entry["id"])
-            counts["errors"] += sum(status.startswith("error") for _, status, _ in outcomes)
-            if not keep_files:
-                counts["files_deleted"] += self._delete_transient(entry)
-
+        # an entry validated on files downloaded earlier: only if those downloads finished
+        unready = {entry["id"] for entry, pending, needed in work
+                   if needed and not pending and not self._files_ready(entry)}
+        waiting = [entry["id"] for entry, _, _ in work if entry["id"] in unready]
+        work = [item for item in work if item[0]["id"] not in unready]
+        if window is None:
+            window = workers + prefetch
         with ExitStack() as stack:
-            validator = self._validator(classes, stack, step_options, readme) if any(needs.values()) else None
-            pool = None
-            for entry, outcomes in tqdm(items, total=len(work), desc="Updating", unit="entry"):
-                results = self._record_downloads(entry, outcomes, transient=not keep_files)
-                for result in results:
-                    counts["files"][result["status"]] += 1
-                needed = needs[entry["id"]]
-                if validate and not needed and any(r["status"] == "ok" for r in results):
-                    # New files (e.g. a file type added): steps that lacked them run now, not next time.
-                    needed = self._needed_steps(entry, classes, force, retry_failed)
-                if not needed:
-                    if not keep_files:
-                        counts["files_deleted"] += self._delete_transient(entry)
-                    continue
-                if not self._files_ready(entry):
-                    waiting.append(entry["id"])
-                    continue
-                if validator is None:
-                    validator = self._validator(classes, stack, step_options, readme)
-                if workers > 1 and pool is None:
-                    from tfvp.validate.workers import Workers
-
-                    pool = Workers({n: s for n, s in validator.items() if n in classes}, workers)
-                    stack.callback(pool.close)
-                pending.append((entry, self._start_entry(validator, entry, needed, pool)))
-                # keep the workers busy, recording finished entries in order
-                while pending and (pool is None or len(pending) > workers or pending[0][1][3].done()):
-                    finish(*pending.pop(0))
-            while pending:
-                finish(*pending.pop(0))
-            if validator is not None:
-                self._finish_steps(validator, classes)
+            steps = (self._validator(classes, stack, step_options, readme)
+                     if any(needed for _, _, needed in work) else {})
+            done, failed = run_tasks(self, work, steps, classes, counts, connections=connections, workers=workers,
+                                     window=window, keep_files=keep_files)
+            validated.update(done)
+            waiting += failed
+            if steps:
+                self._finish_steps(steps, classes)
         counts["waiting_for_files"] = len(waiting)
         if unplaced:
             counts["without_folder"] = len(unplaced)

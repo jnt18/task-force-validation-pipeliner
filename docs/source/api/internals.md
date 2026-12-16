@@ -32,7 +32,7 @@ This page is for contributors: how `tfvp` is put together and why. Using
 | `tfvp/tools.py` | Licensed programs: where they are, their versions, command templates and running them |
 | `tfvp/install.py` | chem_data and the Docker images: installing and removing them |
 | `tfvp/presets.py`, `tfvp/fasta/` | The task force's definitions and reference sequences |
-| `tfvp/validate/` | `base.py` (`Validator`, `Metric`), `runner.py` (`arguments`, `validate_step`, `validate_entry`, `levels`), `workers.py` (entries in worker processes), `registry.py` (the step classes in run order; the names to choose from are in `tfvp/steps.py`), one subpackage per kind of check with one module per step, as in the Validation section of the documentation: `data/` (`xtriage.py`, `auspex.py`, `haruspex.py`), `fit/` (`em_map_fit.py`, `pdb_redo.py`), `geometry/` (`reduce.py`, `clashscore.py`, `cablam.py`, `molprobity.py`, `charts.py` with `plots.py`, `checkmymetal.py`), `comparisons/` (`sequence.py`, `rmsd.py`) and `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`); `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
+| `tfvp/validate/` | `base.py` (`Validator`, `Metric`), `runner.py` (`arguments`, `validate_step`, `validate_entry`, `levels`), `workers.py` (worker processes, one step per call), `registry.py` (the step classes in run order; the names to choose from are in `tfvp/steps.py`), one subpackage per kind of check with one module per step, as in the Validation section of the documentation: `data/` (`xtriage.py`, `auspex.py`, `haruspex.py`), `fit/` (`em_map_fit.py`, `pdb_redo.py`), `geometry/` (`reduce.py`, `clashscore.py`, `cablam.py`, `molprobity.py`, `charts.py` with `plots.py`, `checkmymetal.py`), `comparisons/` (`sequence.py`, `rmsd.py`) and `licensed/` (steps running licensed programs: `base.py`, `phenix.py`, `ccpem.py`, `ccp4.py`, `netnglyc.py`); `docker_service.py` (containers), `readme.py` (rendering an entry's README) and `docker/` (the Dockerfiles) |
 
 ## The definition and the store
 
@@ -63,17 +63,17 @@ file is opened; `PRAGMA user_version` records how far a file is.
    range is recorded in `coverage` only after its entries are stored.
    Then each attribute computes the values that are missing, after the
    attributes it reads, and `layout()` assigns (and moves) folders.
-2. **Download and validate** (`run.py`, `files.py`, `validation.py`): the
-   entries that need files or steps are collected from the database. A
-   background thread with its own event loop downloads at most `prefetch`
-   entries ahead; validation and all database writes stay on the main
-   thread. For each entry, the steps it needs are decided from the
-   `validation` table (no result, entry revised, step version raised, input
-   arrived after `no_input`, `force`/`retry_failed`) and run; their status,
-   result and metrics are stored, and its README is written.
+2. **Download and validate** (`run.py`, `files.py`, `validation.py`,
+   `tasks.py`): for each entry, the file types it needs are decided from
+   the `download` table and the steps from the `validation` table (no
+   result, entry revised, step version raised, input arrived after
+   `no_input`, `force`/`retry_failed`). Each becomes a task for the
+   scheduler (`tfvp/scheduler.py`, see below); all database writes stay
+   on the main thread. A download is recorded when it ends; an entry's
+   steps, summary, README and metrics when its last task ends.
 
-Every write happens per entry, so an interrupted run leaves a consistent
-database and the next run continues.
+Every write happens per download or per entry, so an interrupted run
+leaves a consistent database and the next run continues.
 
 ## How tfvp runs a stage
 
@@ -89,7 +89,7 @@ three layers. Knowing one stage tells you where to look in the others.
 | Decide before any work | `check_parameters` (names the database cannot give), `order` (each after what it reads; a circle is an error) | `check_parameters` (names the database cannot give) | `arguments`: `not_applicable` (`applies_to`), `no_input` (a required parameter without a value) |
 | One unit of work | `compute_attribute`: one attribute for many rows at once | `download_type`: one type for one entry, `ok`, `not_applicable`, `unavailable` or `error`, never raises | `validate_step`: `done`, `no_input`, `not_applicable` or `error`, never raises |
 | Several units in order | `compute_attributes` (some entries, every attribute) | `download_entry` (one entry, its types at the same time) | `validate_entry` (one entry, dependency order, `levels`) |
-| Many entries at once | one `compute` call per attribute for all rows | a pool of threads, one per (entry, file type), sharing one `Downloader` (`connections`) | `Workers`, a pool of processes (`workers`) |
+| Many entries at once | one `compute` call per attribute for all rows | the scheduler: a task per (entry, file type) in threads sharing one `Downloader` (`connections`) | the scheduler: a task per (entry, step) in worker processes (`workers`), threads or the main thread |
 | **The database**: bookkeeping only | `database/search.py`: which rows need a value (the `attribute_done` table: new, revised entry, the attribute or one it reads changed), storing the values | `database/files.py`: which file types are needed (the `download` table: no record, revised entry, failed, a file gone), the `fetch` that skips files it has, recording each type's status and each file | `database/validation.py`: which steps are needed (the `validation` table: no result, revised entry, new step version, new input), recording statuses, results and metrics |
 
 Search differs in its unit of work: an attribute is computed for all rows
@@ -124,12 +124,17 @@ The work of one entry has the same shape in both: small units, some
 waiting for others. An `.mtz` waits for its `-sf.cif` (inside
 `Mtz.download`, which fetches it first), a step for the steps whose
 results it takes (`levels`, decided up front from the step classes
-alone), and comparison steps and `finish(db)` come last. What runs in
-parallel differs: downloads run the file types of a few entries at once
-(at most `prefetch` entries ahead), in threads that wait on the network
-and share one asynchronous `Downloader`, while validation runs several
-entries at once in processes (`workers`), the steps of each one after
-another, because steps wait on the CPU.
+alone), and comparison steps and `finish(db)` come last. So both run on
+one scheduler (`tfvp/scheduler.py`, design in `docs/design/task_pool.md`):
+every download and every step of every entry is a `Task` that names what
+it waits for, where it runs and what it needs to itself, and starts as
+soon as it can, oldest entry first, at most a window of entries in
+progress. Downloads wait on the network and run in threads (`connections`)
+sharing one asynchronous `Downloader`; steps wait on the CPU and run in
+worker processes (`workers`), Docker steps in threads holding their
+container, comparison steps in the main thread. `tfvp/database/tasks.py`
+builds the tasks from what each entry needs and records outcomes as they
+arrive.
 
 ## Validation steps
 
@@ -142,15 +147,18 @@ attribute values, other steps' results), decides `not_applicable`
 before calling the step, and turns exceptions into `error: …` statuses,
 removing the step's new output files (`validate_step`). `levels` orders the
 steps of an entry by their dependencies (parameters named after other
-steps, `after`), in levels whose steps are independent: the basis for
-running them concurrently later. The database writes
+steps, `after`), in levels whose steps are independent; `validate_entry`
+runs one entry that way without a database. The database writes
 `validation_summary.json` once per entry, and a failure never replaces an
 earlier success there. `missing_requirements()` is checked once per run, so
 a missing tool is reported once instead of failing every entry.
 
-With `workers`, `validate/workers.py` runs the entries' steps in a pool of
-processes; the main process sends each entry's `EntryData` and records the
-outcomes in order, so only it touches the database.
+With `workers`, `validate/workers.py` runs steps in a pool of processes,
+one step per call (`run_step`); the main process sends each step the
+entry's `EntryData` (its files and the results the step reads) and
+records the outcomes, so only it touches the database. `AffinityPool`
+sends a step to the free process that ran the entry's steps in the same
+folder, so they share the entry's `cache`.
 
 Steps comparing entries take `db`, a `StepContext` (`database/context.py`):
 the entry's attribute values and entities, entries by folder, reference
