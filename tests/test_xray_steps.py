@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tfvp.validate.base import NoInput, NotApplicable
+from tfvp.validate.base import NoInput, NotApplicable, status_text
 from tfvp.validate.data.auspex import Auspex
 from tfvp.validate.data.xtriage import Xtriage
 from tfvp.validate.fit import pdb_redo
@@ -185,7 +185,8 @@ def test_xtriage_analyses_the_merged_intensities(tmp_path):
         "ATOM      1  CA  ALA A   1       1.000   2.000   3.000  1.00 10.00           C\nEND\n")
 
     data = EntryData.from_folder("1abc", tmp_path, "NEUTRON DIFFRACTION; X-RAY DIFFRACTION")
-    status, result = validate_step(Xtriage(), data)
+    outcome = validate_step(Xtriage(), data)
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done", status
     assert result["log"] == "validation/Xtriage_output.log"
     log = (tmp_path / "validation/Xtriage_output.log").read_text()
@@ -204,7 +205,8 @@ def test_xtriage_needs_an_mtz(tmp_path):
     deposited structure factors. Example: a folder with only ``1abc.cif`` gives
     ``no_input: needs mtz_path``."""
     (tmp_path / "1abc.cif").write_text("data_1abc\n")
-    status, result = validate_step(Xtriage(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    outcome = validate_step(Xtriage(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, result = status_text(outcome), outcome["result"]
     assert status == "no_input: needs mtz_path" and result is None
 
 
@@ -235,7 +237,8 @@ def test_pdb_redo_unpacks_the_archive_and_reads_the_r_values(tmp_path, monkeypat
 
     monkeypatch.setattr(pdb_redo.urllib.request, "urlopen", urlopen)
     step = PDBRedo()
-    status, result = validate_step(step, EntryData("1ABC", tmp_path, "ELECTRON CRYSTALLOGRAPHY"))
+    outcome = validate_step(step, EntryData("1ABC", tmp_path, "ELECTRON CRYSTALLOGRAPHY"))
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done", status
     assert requested == ["https://pdb-redo.eu/db/1abc/zipped"]
     out_dir = tmp_path / "validation/pdb-redo"
@@ -264,7 +267,8 @@ def test_pdb_redo_entry_not_in_the_databank_is_no_input(tmp_path, monkeypatch):
     monkeypatch.setattr(pdb_redo.urllib.request, "urlopen", urlopen)
     with pytest.raises(NoInput, match="No reflection data available"):
         PDBRedo().run(entry_id="1abc", method="X-RAY DIFFRACTION", out_dir=tmp_path / "direct")
-    status, result = validate_step(PDBRedo(), EntryData("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    outcome = validate_step(PDBRedo(), EntryData("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, result = status_text(outcome), outcome["result"]
     assert status == "no_input: not in the PDB-REDO databank (No reflection data available)"
     assert result is None and not (tmp_path / "validation/pdb-redo").exists()
     assert PDBRedo().existing_output(tmp_path, "1abc") is None
@@ -292,7 +296,8 @@ def test_auspex_keeps_jpeg_plots_and_its_report(tmp_path, monkeypatch):
 
     monkeypatch.setattr(auspex, "run_tool", run_tool)
     (tmp_path / "1abc.mtz").write_bytes(b"")
-    status, result = validate_step(Auspex(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    outcome = validate_step(Auspex(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done", status
     assert calls[0][-1] == str((tmp_path / "1abc.mtz").resolve()) and "--single-figure" in calls[0]
     assert result["directory"] == "validation/auspex"

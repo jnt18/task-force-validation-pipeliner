@@ -31,7 +31,7 @@ import pytest
 from fakes import FILES, VALIDATE, FakeValidator, Flaky, NeedsPdb, NeedsTool
 
 from tfvp.frames import records
-from tfvp.validate.base import Validator
+from tfvp.validate.base import Validator, status_text
 
 
 def test_update_can_search_first_and_download_later(setup):
@@ -375,7 +375,8 @@ def test_an_unreadable_model_is_an_error_not_a_crash(tmp_path):
     from tfvp.validate.geometry.checkmymetal import CheckMyMetal
     from tfvp.validate.runner import EntryData, validate_step
     (tmp_path / "1abc.cif").write_text("not a cif")
-    status, _ = validate_step(CheckMyMetal(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    outcome = validate_step(CheckMyMetal(), EntryData.from_folder("1abc", tmp_path, "X-RAY DIFFRACTION"))
+    status, _ = status_text(outcome), outcome["result"]
     assert status.startswith("error")
 
 
@@ -528,9 +529,9 @@ def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatc
     Example: ``Mtz().download(id=..., folder=...)`` downloads ``1abc-sf.cif``
     and makes ``1abc.mtz``; a second call downloads nothing;
     ``download_entry`` with ``sf_cif`` and ``mtz`` fetches the ``-sf.cif`` once."""
-    import tfvp.download.downloader
     from fakes import FakeDownloader
 
+    import tfvp.download.downloader
     from tfvp.download.filetypes import EmdbMap, Model, Mtz, StructureFactors
     from tfvp.download.runner import download_entry
 
@@ -547,9 +548,58 @@ def test_a_file_type_downloads_one_entry_without_a_database(tmp_path, monkeypatc
     assert len(downloader.calls) == calls
 
     row = {"id": "2abc", "method": "X-RAY DIFFRACTION", "emdb_ids": []}
-    found = download_entry([StructureFactors(), Mtz(), EmdbMap()], row, tmp_path / "2abc")
-    assert found == {"sf_cif": [tmp_path / "2abc/2abc-sf.cif"], "mtz": [tmp_path / "2abc/2abc.mtz"], "em_map": []}
+    found = download_entry([StructureFactors(), "mtz", EmdbMap()], row, tmp_path / "2abc")
+    assert found.to_dict("records") == [
+        {"file_type": "sf_cif", "status": "ok", "reason": None, "result": [tmp_path / "2abc/2abc-sf.cif"]},
+        {"file_type": "mtz", "status": "ok", "reason": None, "result": [tmp_path / "2abc/2abc.mtz"]},
+        {"file_type": "em_map", "status": "not_applicable", "reason": None, "result": []}]
     assert sum(c.endswith("2abc-sf.cif.gz") for c in downloader.calls) == 1
+
+
+def test_run_entry_computes_downloads_and_validates_one_entry(tmp_path, monkeypatch):
+    """``tfvp.run_entry`` runs the three stages for one entry, each reading what the one before gave.
+
+    Protects against a setup that can only be tried in a database, and
+    against a stage not seeing the one before. Example: for 1abc, ``kind``
+    is computed from the description, the model is downloaded because the
+    step reads ``cif_path``, and the step sees both."""
+    from fakes import DESCRIPTION, Antibody, FakeDownloader, FakeRcsb
+
+    import tfvp
+    import tfvp.download.downloader
+
+    rcsb = FakeRcsb()
+    rcsb.add("1abc", "2026-01-10", description="Fab light chain")
+    monkeypatch.setattr("tfvp.rcsb.RcsbClient", lambda: rcsb)
+    downloader = FakeDownloader()
+    monkeypatch.setattr(tfvp.download.downloader, "Downloader", lambda connections: downloader)
+
+    class Reads(Validator):
+        name = "reads"
+
+        def run(self, cif_path, kind: list) -> dict:
+            return {"model": cif_path.name, "kind": kind}
+
+    found = tfvp.run_entry("1ABC", tmp_path / "1abc", attributes=[*DESCRIPTION, Antibody()], steps=[Reads()])
+    assert found["attributes"].to_dict("records") == [
+        {"id": "1abc_1", "entry_id": "1abc", "description": "Fab light chain", "kind": "antibody"}]
+    assert found["file_types"].to_dict("records") == [
+        {"file_type": "cif", "status": "ok", "reason": None, "result": [tmp_path / "1abc/1abc.cif"]}]
+    assert found["steps"].to_dict("records") == [
+        {"step": "reads", "status": "done", "reason": None, "result": {"model": "1abc.cif", "kind": ["antibody"]}}]
+    by_name = tfvp.run_entry("1abc", tmp_path / "1abc", file_types=["cif"], steps=["clashscore"])
+    assert list(by_name["file_types"]["file_type"]) == ["cif"] and list(by_name["steps"]["step"]) == ["clashscore"]
+    with pytest.raises(ValueError, match="Unknown step"):
+        tfvp.run_entry("1abc", tmp_path / "1abc", steps=["nonsense"])
+
+    class Unknown(Validator):
+        name = "unknown"
+
+        def run(self, mine_path) -> dict:
+            return {}
+
+    with pytest.raises(ValueError, match="No built-in file type 'mine'; pass yours in file_types"):
+        tfvp.run_entry("1abc", tmp_path / "1abc", steps=[Unknown()])
 
 
 def test_the_database_records_each_file_type_and_fetches_a_shared_file_once(setup, monkeypatch):

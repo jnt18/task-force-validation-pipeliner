@@ -19,23 +19,8 @@ and attribute values (an attribute with several values gives its first);
 an entry without a value gets no file. `.gz` URLs are decompressed while
 downloading.
 
-## On its own
-
-A file type needs no database: call `download` with the entry's columns
-it reads and a folder, and it fetches the files there and returns them.
-This is how to test it while writing it.
-
-```python
-assembly.download(id="5rvt", folder="5rvt")
-```
-
-```text
-[PosixPath('5rvt/5rvt-assembly1.cif')]
-```
-
-Files already in the folder are kept, so a second call fetches nothing.
-`tfvp.download.runner.download_entry` runs several types for an entry and
-gets the columns from RCSB (see [Download: on its
+To try it while writing it, call its `download` with the entry's columns
+and a folder, or use `download_entry` (see [Download: on its
 own](../guide/download.md#on-its-own-files-of-particular-entries)).
 
 ## In a database

@@ -13,6 +13,7 @@ Failures guarded against:
 """
 
 
+from tfvp.validate.base import status_text
 from tfvp.validate.geometry.checkmymetal import metal_elements
 from tfvp.validate.geometry.molprobity import _flipped_residues
 
@@ -52,9 +53,11 @@ def test_all_atom_steps_skip_ca_only_models(tmp_path):
     lines = [f"ATOM  {i:5d}  CA  ALA A{i:4d}    {i * 3.8:8.3f}   0.000   0.000  1.00 10.00           C" for i in range(1, 6)]
     (tmp_path / "9cao.pdb").write_text("\n".join(lines) + "\nEND\n")
     data = EntryData("9cao", tmp_path, "X-RAY DIFFRACTION", files={"pdb": [tmp_path / "9cao.pdb"]})
-    status, _ = validate_step(Clashscore(), data)
+    outcome = validate_step(Clashscore(), data)
+    status, _ = status_text(outcome), outcome["result"]
     assert status.startswith("not_applicable")
-    status, result = validate_step(Cablam(), data)  # CaBLAM is made for such models
+    outcome = validate_step(Cablam(), data)
+    status, result = status_text(outcome), outcome["result"]  # CaBLAM is made for such models
     assert status == "done" and result["report"] == "validation/molprobity/cablam.out"
 
 
@@ -67,7 +70,8 @@ def test_geometry_steps_need_a_model(tmp_path):
     from tfvp.validate.geometry.clashscore import Clashscore
     from tfvp.validate.runner import EntryData, validate_step
 
-    status, result = validate_step(Clashscore(), EntryData("1abc", tmp_path))
+    outcome = validate_step(Clashscore(), EntryData("1abc", tmp_path))
+    status, result = status_text(outcome), outcome["result"]
     assert (status, result) == ("no_input: needs cif_path or pdb_path", None)
 
 

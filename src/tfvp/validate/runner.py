@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,7 +54,6 @@ from tfvp.validate.base import (
     Validator,
     relative,
     remove_new_files,
-    succeeded,
 )
 
 logger = logging.getLogger(__name__)
@@ -249,24 +248,26 @@ def arguments(step: Validator, data: EntryData, *, out_dir: Path | None = None, 
     return values
 
 
-def validate_step(step: Validator, data: EntryData, *, cache: dict | None = None, db=None) -> tuple[str, dict | None]:
-    """Run a step on an entry. Never raises.
+def validate_step(step: Validator, data: EntryData, *, cache: dict | None = None, db=None) -> dict:
+    """Run a step on an entry: the counterpart of ``download_type`` and ``compute_attribute``. Never raises.
 
     Creates the step's ``out_dir`` if it takes one, and removes the files a
     failed run created there.
 
     Returns:
-        ``(status, result)``: status ``done``, ``no_input: ...``,
-        ``not_applicable: ...`` or ``error: ...``; the result (paths relative
-        to the entry folder) when done, else ``None``.
+        ``{"status", "reason", "result"}``: ``status`` is ``done``,
+        ``no_input`` (an input is missing), ``not_applicable`` or ``error``;
+        ``reason`` says why, for any but ``done`` (else ``None``);
+        ``result`` is the step's result when done (paths relative to the
+        entry folder), else ``None``.
     """
     out_dir = step.output_dir(data.entry_dir)
     try:
         values = arguments(step, data, out_dir=out_dir, cache=cache, db=db)
     except NotApplicable as exc:
-        return f"not_applicable: {exc}", None
+        return _outcome("not_applicable", exc)
     except NoInput as exc:
-        return f"no_input: {exc}", None
+        return _outcome("no_input", exc)
     writes = "out_dir" in values
     existed = out_dir.exists()
     before = set(out_dir.rglob("*")) if existed else set()
@@ -275,40 +276,82 @@ def validate_step(step: Validator, data: EntryData, *, cache: dict | None = None
     try:
         result = step.run(**values)
     except NotApplicable as exc:
-        status, result = f"not_applicable: {exc}", None
+        outcome = _outcome("not_applicable", exc)
     except NoInput as exc:
-        status, result = f"no_input: {exc}", None
+        outcome = _outcome("no_input", exc)
     except Exception as exc:
         logger.exception("%s failed for %s", step.name, data.entry_id)
-        status, result = f"error: {exc}", None
+        outcome = _outcome("error", exc)
     else:
-        status = "done"
-    if writes and not succeeded(status):
+        return {"status": "done", "reason": None, "result": relative(result or {}, data.entry_dir)}
+    if writes:
         remove_new_files(out_dir, existed, before)
-    return status, (relative(result or {}, data.entry_dir) if succeeded(status) else None)
+    return outcome
 
 
-def validate_entry(steps: Mapping[str, Validator], data: EntryData, db=None) -> list[tuple[str, str, dict | None]]:
-    """Run steps on one entry, in dependency order (see ``levels``).
+def _outcome(status: str, reason) -> dict:
+    return {"status": status, "reason": str(reason) or None, "result": None}
 
-    A step whose results another step takes runs first; if it did not
-    succeed, the other one is ``no_input: needs <step>``. Results of
-    successful steps are added to ``data.results``.
+
+def validate_entry(steps: Sequence[Validator | str], entry: str | Mapping, folder, *, file_types=()):
+    """Run steps on an entry folder, without a database.
+
+    The counterpart of ``compute_attributes`` and ``download_entry``. Steps
+    run in dependency order (see ``levels``): a step whose results another
+    takes runs first, and if it did not succeed the other one is
+    ``no_input``. Each step's folder is created as needed.
 
     Args:
-        steps: Step objects by name.
-        data: The entry.
-        db: The database, for steps that take ``db``.
+        steps: The steps: built-in ones by name (``"clashscore"``) or
+            objects.
+        entry: The entry's ID, whose row (``method``, ...) is fetched from
+            RCSB; or the row itself, with ``id`` and what the steps read
+            (``{"id": "mymodel", "method": "X-RAY DIFFRACTION"}`` for a
+            model of your own).
+        folder: The entry folder, with its files named as the file types
+            find them.
+        file_types: File types of your own that find files, besides the
+            built-in ones.
 
     Returns:
-        ``(step name, status, result)`` per step, in the order they ran.
+        A DataFrame with a row per step, in the order given: ``step``,
+        ``status`` (``done``, ``no_input``, ``not_applicable`` or
+        ``error``), ``reason`` and ``result`` (see ``validate_step``).
+
+    Raises:
+        ValueError: If RCSB does not know the entry ID, or a name is not a
+            built-in step.
     """
+    import pandas as pd
+
+    from tfvp.download.filetypes import BUILT_IN
+    from tfvp.rcsb import entry_row
+
+    steps = {step.name: step for step in step_objects(steps)}
+    row = dict(entry) if isinstance(entry, Mapping) else entry_row(entry)
+    columns = {k: v for k, v in row.items() if k not in ("id", "method")}
+    types = {**BUILT_IN, **{file_type.name: file_type for file_type in file_types or ()}}
+    data = EntryData.from_folder(row["id"], folder, row.get("method"), types, columns)
     cache: dict = {}
-    outcomes = []
+    outcomes = {}
     for level in levels(steps):
         for name in level:
-            status, result = validate_step(steps[name], data, cache=cache, db=db)
-            if succeeded(status):
-                data.results[name] = result
-            outcomes.append((name, status, result))
-    return outcomes
+            outcomes[name] = validate_step(steps[name], data, cache=cache)
+            if outcomes[name]["status"] == "done":
+                data.results[name] = outcomes[name]["result"]
+    return pd.DataFrame([{"step": name, **outcomes[name]} for name in steps],
+                        columns=["step", "status", "reason", "result"])
+
+
+def step_objects(steps: Sequence[Validator | str]) -> list[Validator]:
+    """Steps given by name (the built-in open-source ones) or as objects, as objects.
+
+    Raises:
+        ValueError: If a name is not a built-in step.
+    """
+    from tfvp.validate.registry import STEPS
+
+    unknown = [s for s in steps if isinstance(s, str) and s not in STEPS]
+    if unknown:
+        raise ValueError(f"Unknown step(s) {unknown}; the built-in ones are {list(STEPS)}")
+    return [STEPS[s]() if isinstance(s, str) else s for s in steps]

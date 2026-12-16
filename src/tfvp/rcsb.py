@@ -398,3 +398,15 @@ def field_shape(path: str, level: str) -> tuple[bool, str]:
             kind = kind["ofType"]
         name = kind["name"]
     return many, SQL_TYPES.get(name, "TEXT")
+
+
+def entry_row(entry_id: str) -> dict:
+    """An entry's row as a search stores it (``id``, ``method``, ``emdb_ids``, ...), from RCSB.
+
+    Raises:
+        ValueError: If RCSB does not know the entry.
+    """
+    rows, _ = RcsbClient().entries([entry_id.lower()])
+    if not rows:
+        raise ValueError(f"RCSB has no entry {entry_id!r}")
+    return rows[0]

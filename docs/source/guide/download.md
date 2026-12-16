@@ -15,23 +15,30 @@ file, and records every file in the `file` table. It returns the counts of
 files `ok`, `unavailable` (the entry has none of that type, e.g. no
 structure factors deposited) and `error`.
 
+File types of your own are in [Download: your own file
+types](../configuration/download.md).
+
 ## On its own: files of particular entries
 
 Each file type is an object in `tfvp.download.filetypes` (the built-in ones are
 `Model("cif")`, `Model("pdb")`, `StructureFactors()`, `Mtz()`,
-`EmdbMap()` and `EmdbHeader()`). `tfvp.download.runner.download_entry`
+`EmdbMap()` and `EmdbHeader()`, named `cif`, `pdb`, `sf_cif`, `mtz`,
+`em_map` and `em_header`). `tfvp.download.runner.download_entry`
 downloads an entry's files of several types into a folder, without a
-database, and returns them by type:
+database, and returns a row per type: its status, why, and its files.
+Built-in types can be given by name:
 
 ```python
-from tfvp.download.filetypes import Model, Mtz
 from tfvp.download.runner import download_entry
 
-download_entry([Model("cif"), Mtz()], "5rvt", "5rvt")
+download_entry(["cif", "mtz", "em_map"], "5rvt", "5rvt")
 ```
 
 ```text
-{'cif': [PosixPath('5rvt/5rvt.cif')], 'mtz': [PosixPath('5rvt/5rvt.mtz')]}
+  file_type          status reason           result
+0       cif              ok   None  [5rvt/5rvt.cif]
+1       mtz              ok   None  [5rvt/5rvt.mtz]
+2    em_map  not_applicable   None               []
 ```
 
 - **The entry's row.** Given an ID, `download_entry` fetches the entry's
@@ -41,15 +48,16 @@ download_entry([Model("cif"), Mtz()], "5rvt", "5rvt")
   (`{"id": "5rvt", "uniprot": "P0DTD1"}`) needs no request.
 - **One type.** A file type's own `download` takes those fields by name:
   `Model("cif").download(id="5rvt", folder="5rvt")`.
-- **Nothing to download.** A type that does not apply, or a file the
-  server does not have, gives `[]`: `EmdbMap()` for this X-ray entry. An
-  ID RCSB does not know raises `ValueError`, a failed download
-  `RuntimeError`.
+- **The status.** `ok` (it gave files), `not_applicable` (nothing to
+  download: the map of this X-ray entry), `unavailable` (the server has
+  no such file) or `error`, with the reason. A failed download does not
+  stop the others; an ID RCSB does not know raises `ValueError`.
 - **Again.** Files already in the folder are kept: a second call
   downloads only what is missing. `Mtz` also keeps the `-sf.cif` it is
   made from.
 
-The same works for [file types of your own](../configuration/download.md).
+The same works for [file types of your own](../configuration/download.md),
+given as objects: this is how to try one while writing it.
 A step can then run on the files right away (see [Validate: on its
 own](validate.md#on-its-own-particular-entries-and-your-own-models)).
 

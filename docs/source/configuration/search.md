@@ -25,52 +25,9 @@ Each parameter gets a list, one value per entity being computed, and
 all new entities at once, so an attribute fetching data from elsewhere can
 ask for many at a time.
 
-## On its own
-
-An attribute needs no database: call `compute` with lists, as the
-database would. This is how to test it while writing it.
-
-```python
-Kind().compute(description=["CC12.1 light chain", "Spike protein S1"])
-```
-
-```text
-['antibody', 'other']
-```
-
-The built-in attributes take `id`, and make their own RCSB client when no
-database gives them one. `RcsbAttribute` takes its name first, then the
-RCSB path:
-
-```python
-RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description").compute(id=["6xc2_1", "6xc2_2"])
-```
-
-```text
-['Spike protein S1', 'CC12.1 light chain']
-```
-
-`tfvp.search.runner.compute_attributes` computes several attributes for
-some entries straight from RCSB, each after the ones it reads, and gives
-the rows a search would store: a quick way to try attributes on real data.
-Unlike a search it computes every polymer entity of the entries, not only
-those a query matches.
-
-```python
-import pandas as pd
-from tfvp.search.runner import compute_attributes
-
-found = compute_attributes([RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description"), Kind()],
-                           ["6XC2"])
-pd.DataFrame(found["entities"])[["id", "description", "kind"]]
-```
-
-```text
-       id         description      kind
-0  6xc2_1    Spike protein S1     other
-1  6xc2_2  CC12.1 light chain  antibody
-2  6xc2_3  CC12.1 heavy chain  antibody
-```
+To try it while writing it, call `compute` with lists, or compute it for
+real entries with `compute_attributes` (see [Search: attributes without
+a database](../guide/search.md#attributes-without-a-database)).
 
 ## In a database
 

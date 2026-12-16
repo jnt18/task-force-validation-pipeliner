@@ -12,10 +12,10 @@ from pathlib import Path
 import gemmi
 
 from tfvp import Database
+from tfvp.download.downloader import NotAvailable
 from tfvp.search.attributes import Attribute, FastaMatch, RcsbAttribute
 from tfvp.search.runner import MemoryCache
-from tfvp.download.downloader import NotAvailable
-from tfvp.validate.base import Metric, Validator
+from tfvp.validate.base import Metric, Validator, status_text
 from tfvp.validate.runner import EntryData
 
 #: The search node of the test query ``q`` (any query: the fake RCSB ignores it).
@@ -431,7 +431,8 @@ def run_and_record(step: Validator, data: EntryData) -> str:
     from tfvp.validate.base import write_summary
     from tfvp.validate.runner import validate_step
 
-    status, result = validate_step(step, data)
+    outcome = validate_step(step, data)
+    status, result = status_text(outcome), outcome["result"]
     write_summary(data.entry_dir, {step.name: {"status": status, "data": result, "version": step.version}})
     return status
 

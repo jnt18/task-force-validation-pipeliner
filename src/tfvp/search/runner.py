@@ -34,8 +34,8 @@ An attribute reads the attributes its parameters name, so those are
 computed first (``order``), and when one changes, those that read it are
 computed again (``readers``). ``compute_attribute`` computes one attribute
 for some rows (as the database does for the rows without a value), and
-``compute_attributes`` computes every attribute for some entries straight
-from RCSB, without a database.
+``compute_attributes`` computes every attribute for an entry straight from
+RCSB, without a database.
 """
 
 from __future__ import annotations
@@ -185,24 +185,48 @@ def compute_attribute(attribute, rows: Sequence[Mapping], *, rcsb=None, cache=No
     return result
 
 
-def compute_attributes(attributes: Sequence, entries: Iterable[str], *, rcsb=None,
-                       cache=None) -> dict[str, list[dict]]:
-    """Compute attributes for some entries straight from RCSB, without a database.
+def compute_attributes(attributes: Sequence, entry: str | Iterable[str], *, rcsb=None, cache=None):
+    """Compute attributes for an entry straight from RCSB, without a database.
 
-    The counterpart of ``validate_entry`` and ``download_entry``: what a
-    search would store for these entries, to try attributes on real data.
-    Unlike a search, every polymer entity of the entries is computed, not
-    only those a query matches.
+    The counterpart of ``download_entry`` and ``validate_entry``: what a
+    search would store for the entry, to try attributes on real data. Each
+    attribute is computed after the ones it reads. Unlike a search, every
+    polymer entity of the entry is computed, not only those a query matches.
 
     Args:
         attributes: The attributes, each with its ``name``.
-        entries: Entry IDs.
+        entry: An entry ID, or several.
         rcsb: An ``RcsbClient``; default: a new one.
         cache: A cache; default: a new ``MemoryCache``.
 
     Returns:
-        ``{"entities": [...], "entries": [...]}``: one dict per entity and
-        per entry, with its columns and attribute values.
+        A DataFrame with a row per polymer entity, as ``db.entities()``
+        gives: ``id``, ``entry_id`` and a column per attribute (an
+        entry-level one with its entry's value).
+
+    Raises:
+        ValueError: If RCSB does not know an entry.
+    """
+    _, entity_rows = attribute_rows(attributes, [entry] if isinstance(entry, str) else list(entry),
+                                     rcsb=rcsb, cache=cache)
+    return entities_frame(attributes, entity_rows)
+
+
+def entities_frame(attributes: Sequence, entity_rows: Sequence[Mapping]):
+    """Entity rows as the DataFrame ``compute_attributes`` gives."""
+    import pandas as pd
+
+    columns = ["id", "entry_id", *(a.name for a in attributes)]
+    return pd.DataFrame([{c: row[c] for c in columns} for row in entity_rows], columns=columns)
+
+
+def attribute_rows(attributes: Sequence, entries: Iterable[str], *, rcsb=None,
+                   cache=None) -> tuple[dict[str, dict], list[dict]]:
+    """The rows a search would store for some entries, with the attributes' values.
+
+    Returns:
+        ``({entry ID: entry row}, [entity rows])``, each row with its
+        columns and attribute values (see ``compute_attributes``).
 
     Raises:
         ValueError: If RCSB does not know an entry.
@@ -241,4 +265,4 @@ def compute_attributes(attributes: Sequence, entries: Iterable[str], *, rcsb=Non
         else:  # an entity sees its entry's value
             for row in entity_rows:
                 row[name] = entry_rows[row["entry_id"]][name]
-    return {"entities": entity_rows, "entries": list(entry_rows.values())}
+    return entry_rows, entity_rows

@@ -16,6 +16,9 @@ the steps an entry still needs run (see below), so `validate` can be run
 again at any time. It returns the counts of entries validated, with errors,
 already up to date and waiting for files.
 
+Validators of your own are in [Validate: your own
+validators](../configuration/validate.md).
+
 ## On its own: particular entries and your own models
 
 A step is an object with a `run` method whose parameters are the files it
@@ -45,21 +48,46 @@ A model of your own works the same way: `cif_path=Path("my_model.cif")`.
 
 Several steps of one entry, some reading another's results (`clashscore`
 uses the model with hydrogens from `reduce`), run in order with
-`validate_entry`, which also creates each step's folder and turns a
-failure into a status instead of an exception. It takes the entry's
-folder, whose files are found by type:
+`validate_entry`, which also creates each step's folder. It takes the
+steps (built-in ones by name), the entry and its folder, whose files are
+found by type, and returns a row per step: its status, why, and its
+result.
 
 ```python
-from tfvp.validate.registry import STEPS
-from tfvp.validate.runner import EntryData, validate_entry
+from tfvp.validate.runner import validate_entry
 
-data = EntryData.from_folder("5rvt", "5rvt", "X-RAY DIFFRACTION")
-validate_entry({name: STEPS[name]() for name in ["reduce", "clashscore"]}, data)
+found = validate_entry(["reduce", "clashscore", "xtriage"], "5rvt", "5rvt")
+found[["step", "status", "reason"]]
 ```
 
 ```text
-[('reduce', 'done', {'model': 'validation/molprobity/5rvt.H.pdb'}), ('clashscore', 'done', {'report': 'validation/molprobity/clashscore.txt', 'clashscore': 1.8889308651303363})]
+         step    status          reason
+0      reduce      done            None
+1  clashscore      done            None
+2     xtriage  no_input  needs mtz_path
 ```
+
+```python
+found.set_index("step")["result"]["clashscore"]
+```
+
+```text
+{'report': 'validation/molprobity/clashscore.txt', 'clashscore': 1.8889308651303363}
+```
+
+- **The status.** `done`, `no_input` (an input is missing: here the
+  folder has no MTZ for `xtriage`), `not_applicable` (not for this
+  method) or `error`, with the reason. A step that fails does not stop
+  the others; a step reading another's result is `no_input` if that
+  one did not succeed.
+- **The entry.** Given an ID, `validate_entry` fetches the entry's row
+  from RCSB, as `download_entry` does, for the method and the columns
+  the steps read. For a model of your own, give the row instead:
+  `{"id": "my_model", "method": "X-RAY DIFFRACTION"}`, with the model
+  in the folder as `my_model.cif`.
+- **Your own validator** goes in the list as an object, so this is how
+  to try one while writing it (see [Validate: your own
+  validators](../configuration/validate.md)).
 
 This takes about 15 seconds. Results are returned, not stored. To keep
 them for many entries (the `metric` table, READMEs, running only what

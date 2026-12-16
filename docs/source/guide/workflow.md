@@ -27,6 +27,43 @@ on the entries as a table, [download](download.md) to fetch the files of
 particular entries, [validate](validate.md) to validate models you already
 have.
 
+## One entry, without a database
+
+`tfvp.run_entry` does for one entry what a database does for each: it
+computes the attributes, downloads the files and runs the steps, each
+reading what the one before gave. It is a quick way to try a setup,
+your own attributes, file types and steps included, before building a
+database with it:
+
+```python
+import tfvp
+from tfvp.search.attributes import RcsbAttribute
+
+found = tfvp.run_entry("5rvt", "5rvt",
+                       attributes=[RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description")],
+                       steps=["reduce", "clashscore"])
+found["steps"][["step", "status", "reason"]]
+```
+
+```text
+         step status reason
+0      reduce   done   None
+1  clashscore   done   None
+```
+
+It returns a DataFrame per stage, by the argument's name: `attributes` (a
+row per entity, from `tfvp.search.runner.compute_attributes`; see
+[Search](search.md#attributes-without-a-database)), `file_types` (a row
+per file type, from `tfvp.download.runner.download_entry`; see
+[Download](download.md#on-its-own-files-of-particular-entries)) and
+`steps` (a row per step, from `tfvp.validate.runner.validate_entry`; see
+[Validate](validate.md#on-its-own-particular-entries-and-your-own-models)).
+The file types and steps have a status, the reason and the result.
+Built-in file types and steps can be given by name, your own as
+objects. Without `file_types`, `run_entry` downloads the built-in types
+the steps read (here the model as mmCIF and PDB: `reduce` takes
+`cif_path` and `pdb_path`).
+
 ## The stages one by one, and all at once
 
 A database of three small crystal structures of the SARS-CoV-2 nsp3

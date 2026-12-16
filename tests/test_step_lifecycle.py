@@ -31,8 +31,23 @@ import pytest
 from fakes import Score, make_entry, record, run_and_record
 
 from tfvp.download.filetypes import find_files
-from tfvp.validate.base import Metric, NotApplicable, Validator, is_diffraction, is_em, load_summary
-from tfvp.validate.runner import EntryData, arguments, check_parameters, levels, validate_step
+from tfvp.validate.base import (
+    Metric,
+    NotApplicable,
+    Validator,
+    is_diffraction,
+    is_em,
+    load_summary,
+    status_text,
+)
+from tfvp.validate.runner import (
+    EntryData,
+    arguments,
+    check_parameters,
+    levels,
+    validate_entry,
+    validate_step,
+)
 
 
 def test_summary_is_persisted_and_merged_across_runs(tmp_path):
@@ -66,7 +81,9 @@ def test_a_step_runs_on_its_own_files(tmp_path):
 
     Protects against steps that only work inside ``update``. Example: a step
     counting a model's lines runs on a file path and an output folder, and
-    through the runner on an entry folder, with the same result."""
+    through the runner on an entry folder, with the same result;
+    ``validate_entry`` gives a row per step with its status, reason and
+    result, and a failed step does not stop the others."""
     class Lines(Validator):
         name = "lines"
 
@@ -78,8 +95,22 @@ def test_a_step_runs_on_its_own_files(tmp_path):
     (tmp_path / "out").mkdir()
     direct = Lines().run(entry_id="1abc", cif_path=tmp_path / "1abc.cif", out_dir=tmp_path / "out")
     assert direct["lines"] == 2
-    status, result = validate_step(Lines(), EntryData.from_folder("1abc", tmp_path))
+    outcome = validate_step(Lines(), EntryData.from_folder("1abc", tmp_path))
+    status, result = status_text(outcome), outcome["result"]
     assert status == "done" and result == {"lines": 2, "report": "validation/lines/count.txt"}
+    found = validate_entry([Lines()], {"id": "1abc"}, tmp_path)
+    assert found.to_dict("records") == [{"step": "lines", "status": "done", "reason": None, "result": result}]
+
+    class Broken(Validator):
+        name = "broken"
+
+        def run(self, entry_id: str) -> dict:
+            raise RuntimeError("crashed")
+
+    (tmp_path / "validation" / "lines" / "count.txt").unlink()
+    found = validate_entry([Broken(), Lines()], {"id": "1abc"}, tmp_path)
+    assert list(found["status"]) == ["error", "done"] and found["reason"][0] == "crashed"
+    assert (tmp_path / "validation" / "lines" / "count.txt").is_file()
 
 
 def test_missing_input_is_no_input_and_failures_leave_no_files(tmp_path):
@@ -103,8 +134,8 @@ def test_missing_input_is_no_input_and_failures_leave_no_files(tmp_path):
             raise RuntimeError("crashed")
 
     entry = make_entry(tmp_path)
-    assert validate_step(NeedsData(), entry) == ("no_input: needs mtz_path", None)
-    assert validate_step(Broken(), entry) == ("error: crashed", None)
+    assert validate_step(NeedsData(), entry) == {"status": "no_input", "reason": "needs mtz_path", "result": None}
+    assert validate_step(Broken(), entry) == {"status": "error", "reason": "crashed", "result": None}
     assert not (entry.entry_dir / "validation" / "broken").exists()
 
 
@@ -183,11 +214,12 @@ def test_methods_decide_which_steps_apply(tmp_path):
     assert is_em("ELECTRON MICROSCOPY") and not is_diffraction("SOLUTION NMR")
     # applies_to decides before files are looked for: an NMR entry is not "missing" an mtz
     empty = EntryData.from_folder("1abc", tmp_path, "SOLUTION NMR")
-    assert validate_step(Xtriage(), empty)[0] == "not_applicable: only for x-ray diffraction, neutron diffraction, " \
+    assert status_text(validate_step(Xtriage(), empty)) == "not_applicable: only for x-ray diffraction, neutron diffraction, " \
         "electron crystallography, fiber diffraction, powder diffraction entries"
     (tmp_path / "x.mtz").write_text("")
     nmr = EntryData.from_folder("1abc", tmp_path, "SOLUTION NMR")
-    status, _ = validate_step(Xtriage(), nmr)
+    outcome = validate_step(Xtriage(), nmr)
+    status, _ = status_text(outcome), outcome["result"]
     assert status.startswith("not_applicable")
     with pytest.raises(NotApplicable):
         Xtriage().run(**arguments(Xtriage(), nmr))

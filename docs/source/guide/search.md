@@ -17,6 +17,9 @@ from the [layout](../database/layout.md). Nothing is downloaded, and no
 `query`, `coverage`, `entry`, `entity`, `entity_query`, `attribute_done`
 and `cache`, and returns the IDs of the entries it found.
 
+Attributes of your own are in [Search: your own
+attributes](../configuration/search.md).
+
 ## On its own: an RCSB search as a table
 
 To get the results of an rcsb-api search as a table, with the RCSB fields
@@ -93,6 +96,47 @@ with SQL (see [Results](results/index.md)).
 `search` can be run again later: with the default `start="last_update"`
 it searches only what was released or revised since, so `found` holds only
 the new entries.
+
+### Attributes without a database
+
+An attribute needs no database: call its `compute` with lists, one value
+per entity, as the database would. The built-in attributes take `id`,
+and make their own RCSB client when no database gives them one.
+`RcsbAttribute` takes its name first, then the RCSB path:
+
+```python
+from tfvp.search.attributes import RcsbAttribute
+
+description = RcsbAttribute("description", "rcsb_polymer_entity.pdbx_description")
+description.compute(id=["6xc2_1", "6xc2_2"])
+```
+
+```text
+['Spike protein S1', 'CC12.1 light chain']
+```
+
+`tfvp.search.runner.compute_attributes` computes several attributes for
+an entry straight from RCSB, each after the ones it reads, and returns a
+row per polymer entity, as `db.entities()` does. Unlike a search, it
+computes every polymer entity of the entry, not only those a query
+matches; a list of IDs gives the entities of each.
+
+```python
+from tfvp.search.runner import compute_attributes
+
+compute_attributes([description], "6XC2")
+```
+
+```text
+       id entry_id         description
+0  6xc2_1     6xc2    Spike protein S1
+1  6xc2_2     6xc2  CC12.1 light chain
+2  6xc2_3     6xc2  CC12.1 heavy chain
+```
+
+This is also how to try [an attribute of your
+own](../configuration/search.md) while writing it: call its `compute`,
+then `compute_attributes` with it and the attributes it reads.
 
 ## Arguments
 

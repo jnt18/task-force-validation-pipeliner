@@ -131,7 +131,7 @@ class ValidationMixin:
 
         from tfvp.database.context import StepContext
         from tfvp.tools import PACKAGES, detect_version, render
-        from tfvp.validate.base import NoInput, NotApplicable, Validator, succeeded
+        from tfvp.validate.base import NoInput, NotApplicable, Validator, status_text
         from tfvp.validate.runner import arguments, validate_step
         from tfvp.validate.licensed.base import LicensedValidator
         from tfvp.validate.licensed.netnglyc import predict
@@ -262,8 +262,9 @@ class ValidationMixin:
                         add(name, program(cls), "run", None,
                             "no entry to run on" + (f" ({reasons[0]})" if reasons else ""))
                         continue
-                    status, data = validate_step(step, copy(chosen), db=StepContext(self))
-                    if succeeded(status):
+                    outcome = validate_step(step, copy(chosen), db=StepContext(self))
+                    status, data = status_text(outcome), outcome["result"]
+                    if outcome["status"] == "done":
                         numbers = [f"{k}={v:g}" for k, v in (data or {}).items()
                                    if isinstance(v, (int, float)) and not isinstance(v, bool)]
                         add(name, program(cls), "run", True,

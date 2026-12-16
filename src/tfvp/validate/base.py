@@ -166,6 +166,16 @@ def succeeded(status: str) -> bool:
     return not str(status).startswith(UNSUCCESSFUL)
 
 
+def status_text(outcome: dict) -> str:
+    """An outcome's status and reason in one string, as the database stores it.
+
+    ``validate_step`` and ``download_type`` return ``{"status", "reason",
+    "result"}``; this joins the first two: ``"not_applicable: no map"``, or
+    ``"done"`` when there is no reason.
+    """
+    return f"{outcome['status']}: {outcome['reason']}" if outcome.get("reason") else outcome["status"]
+
+
 def experiment_methods(method: str | None) -> set[str]:
     """An entry's experimental methods, upper case (RCSB joins several with ``"; "``).
 

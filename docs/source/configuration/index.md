@@ -12,7 +12,7 @@ defaults, and the three classes are built the same way:
 | You write | `compute(...)`: one value per row | `download(...)`: the entry's files; `find(folder, entry_id)`: the files there | `run(...)`: a dict of findings |
 | Its inputs | named by `compute`'s parameters | named by `download`'s parameters | named by `run`'s parameters |
 | Its name | `name` | `name` | `name` |
-| On its own | `Kind().compute(description=[...])` | `Model("cif").download(id="5rvt", folder="5rvt")` | `ResolutionCheck().run(cif_path=...)` |
+| On its own | `Kind().compute(description=[...])`; [Search: attributes without a database](../guide/search.md#attributes-without-a-database) | `Model("cif").download(id="5rvt", folder="5rvt")`; [Download: on its own](../guide/download.md#on-its-own-files-of-particular-entries) | `ResolutionCheck().run(cif_path=...)`; [Validate: on its own](../guide/validate.md#on-its-own-particular-entries-and-your-own-models) |
 | In a database | `Database(attributes=[...])`, kept in the definition | `Database(file_types=[...])`, kept in the definition | `db.validate(steps=[...])`, chosen per run |
 | Several values | `many = True` | `many = True` | |
 | Cannot work here | `missing_requirements()` | | `missing_requirements()` |
@@ -20,9 +20,12 @@ defaults, and the three classes are built the same way:
 | Runner | `tfvp.search.runner` | `tfvp.download.runner` | `tfvp.validate.runner` |
 | Page | [Search: your own attributes](search.md) | [Download: your own file types](download.md) | [Validate: your own validators](validate.md) |
 
-Each page has the same sections: the class, using it on its own, in a
-database, what its method gets and returns, what else a class can set,
-how the database runs it, where its results are used, and reopening.
+Each page has the same sections: the class, in a database, what its
+method gets and returns, what else a class can set, how the database
+runs it, where its results are used, and reopening. Using it without a
+database is in the user guide, for built-in and your own classes alike
+(`tfvp.run_entry` tries all three at once; see [Workflow: one entry,
+without a database](../guide/workflow.md#one-entry-without-a-database)).
 
 ## How the stages fit together
 
