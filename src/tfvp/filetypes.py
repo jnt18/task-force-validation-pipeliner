@@ -10,6 +10,9 @@ through which a validation step receives the file (``<kind>_path``, or
 - ``find(folder, entry_id)``: the files of that kind in an entry folder,
   the primary one first.
 
+``download(entry, folder)`` uses both to fetch one entry's files without a
+database: ``Model("cif").download("5rvt", "5rvt")``.
+
 ``entry`` is the entry's row as the database has it: ``id``, ``method``,
 ``version``, ``emdb_ids``, ``has_experimental_data`` and the values of the
 entry-level attributes. A file type never makes requests of its own to learn

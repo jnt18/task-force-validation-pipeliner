@@ -31,21 +31,15 @@ class ResolutionCheck(ValidationStep):
 ## On its own
 
 Because the step names its inputs, it runs on any file, without a
-database: this is how to test it while writing it. Here, on the model of
-5rvt, downloaded into a database used below:
+database: this is how to test it while writing it. A file type's
+`download` fetches an entry's files into a folder, also without a
+database (see [Download](download.md#on-its-own)):
 
 ```python
-import tfvp
-from rcsbapi.search import search_attributes as attrs
+from tfvp.filetypes import Model
 
-db = tfvp.Database(queries={"mine": attrs.rcsb_entry_container_identifiers.entry_id.in_(["5RVT"])},
-                   data_root="structures", layout="{entry}", attributes={})
-db.search(start="beginning")
-db.download(file_types=["cif"])
-```
-
-```python
-ResolutionCheck().run(cif_path=Path("structures/5rvt/5rvt.cif"))
+cif_paths = Model("cif").download("5rvt", "5rvt")
+ResolutionCheck().run(cif_path=cif_paths[0])
 ```
 
 ```text
@@ -55,11 +49,18 @@ ResolutionCheck().run(cif_path=Path("structures/5rvt/5rvt.cif"))
 ## In a database
 
 Passed to `validate` or `update` next to the built-in steps, it runs on
-every entry, and its result is stored like theirs: in the entry's
-`validation/validation_summary.json`, the `validation` table, and its
-metrics in the `metric` table.
+every entry the database has, and its result is stored like theirs: in the
+entry's `validation/validation_summary.json`, the `validation` table, and
+its metrics in the `metric` table.
 
 ```python
+import tfvp
+from rcsbapi.search import search_attributes as attrs
+
+db = tfvp.Database(queries={"mine": attrs.rcsb_entry_container_identifiers.entry_id.in_(["5RVT"])},
+                   data_root="structures", layout="{entry}", attributes={})
+db.search(start="beginning")
+db.download(file_types=["cif"])
 db.validate(steps=[ResolutionCheck])
 db.metrics(["resolution_check.resolution"])
 ```
