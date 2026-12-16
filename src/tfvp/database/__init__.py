@@ -71,8 +71,8 @@ class Database(DefinitionMixin, SearchMixin, FilesMixin, ValidationMixin, RunMix
             An attribute is an object with a ``compute`` method, such as
             ``tfvp.attributes.UniProtMatch()``,
             ``RcsbAttribute("rcsb_entity_source_organism.ncbi_scientific_name")``
-            or your own class (see ``tfvp.attributes``). They are computed
-            in this order; each sees the values of those before it.
+            or your own class (see ``tfvp.attributes``). Each is computed
+            after the attributes its ``compute`` reads.
         layout: Folder template over the attributes and ``entry``, ``query``,
             ``method`` and ``year`` (see ``tfvp.layout``).
         file_types: ``{kind: file type}``, files to download besides (or

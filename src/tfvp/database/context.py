@@ -146,7 +146,7 @@ class StepContext:
         if source is None or not hasattr(source, "reference_sequences") or not values:
             return {}
         records = [{"id": key, "value": value} for key, value in values.items()]
-        return source.reference_sequences(records, self._db._context())
+        return source.reference_sequences(records, **self._db._services(source.reference_sequences))
 
     def pairs(self, entry_id: str) -> dict[str, dict]:
         """An entry's stored structure comparisons (see ``Store.pairs``)."""

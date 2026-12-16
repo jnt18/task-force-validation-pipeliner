@@ -10,9 +10,10 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tfvp import settings as settings_io
-from tfvp.attributes import Cache, Context, UniProtMatch, column_type, level_of, many_of, rebuild
+from tfvp.attributes import Cache, UniProtMatch, column_type, level_of, many_of, rebuild
 from tfvp.download.downloader import Downloader
 from tfvp.layout import BUILT_IN_FIELDS, check_template
+from tfvp.search import runner as attribute_runner
 from tfvp.rcsb import RcsbClient, load_query
 from tfvp.store import FIXED_COLUMNS, Store
 
@@ -24,7 +25,7 @@ NAME = re.compile(r"[A-Za-z0-9._-]+")
 # The UniProt protein each entity comes from names the folders by default (every entry also has its title).
 DEFAULT_ATTRIBUTES: Mapping[str, object] = MappingProxyType({"protein": UniProtMatch()})
 RESERVED = sorted({*BUILT_IN_FIELDS, *FIXED_COLUMNS["entity"], *FIXED_COLUMNS["entry"], "queries", "values",
-                   "attributes"})
+                   "attributes", "rcsb", "cache"})
 DEFAULT_LAYOUT = "{query}/{protein}/{entry}"
 NO_OPTIONS: Mapping[str, dict] = MappingProxyType({})
 
@@ -72,9 +73,11 @@ class DefinitionMixin:
                 raise TypeError(f"Attribute {name!r} is a string; pass RCSB paths as "
                                 f"tfvp.attributes.RcsbAttribute({value!r})")
             if not callable(getattr(value, "compute", None)):
-                raise TypeError(f"Attribute {name!r} must have a compute(records) method")
+                raise TypeError(f"Attribute {name!r} must have a compute method (see tfvp.search.runner)")
             if level_of(value) not in ("entity", "entry"):
                 raise ValueError(f"Attribute {name!r} has level {level_of(value)!r}; use 'entity' or 'entry'")
+            attribute_runner.check_parameters(name, value, self.attributes)
+        attribute_runner.order(self.attributes)  # raises for attributes reading each other in a circle
         check_template(layout, self.attributes)
         self.rcsb = rcsb()
         self._downloader = downloader
@@ -251,14 +254,10 @@ class DefinitionMixin:
         for name, description in new["attributes"].items():
             check = getattr(self.attributes[name], "check", None)
             if before.get(name) != description and callable(check):
-                check(self._context())
-        # An attribute keeps its values only if it and all stored attributes before it (which it may
-        # use) are unchanged and in the same order; the rest are computed again.
-        kept_order = [name for name in new["attributes"] if name in before]
-        stale: list[str] = []
-        for index, name in enumerate(before):
-            if stale or new["attributes"].get(name) != before[name] or kept_order[index:index + 1] != [name]:
-                stale.append(name)
+                check(**self._services(check))
+        # An attribute keeps its values unless it changed or reads (directly or not) one that changed.
+        changed = [name for name in before if new["attributes"].get(name) != before[name]]
+        stale = [*changed, *sorted(attribute_runner.readers(self.attributes, changed))]
         for name in set(stored_queries) - set(self.queries):
             self.store.remove_query(name)
         for name, node in self.queries.items():
@@ -380,8 +379,12 @@ class DefinitionMixin:
         self.close()
 
 
-    def _context(self) -> Context:
-        return Context(Cache(self.store), self.rcsb)
+    def _services(self, function) -> dict:
+        """The services (``rcsb``, ``cache``) a function of an attribute takes, by its parameter names."""
+        import inspect
+
+        services = {"rcsb": self.rcsb, "cache": Cache(self.store)}
+        return {name: value for name, value in services.items() if name in inspect.signature(function).parameters}
 
 
 def _tools(given: Mapping[str, object], stored: Mapping[str, dict]) -> dict:

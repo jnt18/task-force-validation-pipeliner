@@ -73,10 +73,10 @@ def structural_changes(old: dict | None, new: dict, old_queries: dict, new_queri
                        f"(entry folders are not moved)")
     if old["layout"] != new["layout"]:
         changes.append(f"the layout changed from {old['layout']!r} to {new['layout']!r} (folders will move)")
-    after = "the attributes after it are computed again; folders may move"
+    after = "the attributes that read it are computed again; folders may move"
     for name, description in old["attributes"].items():
         if name not in new["attributes"]:
-            changes.append(f"attribute {name!r} was removed ({after})")
+            changes.append(f"attribute {name!r} was removed (its values are dropped; folders may move)")
         elif new["attributes"][name] != description:
             changes.append(f"attribute {name!r} changed from {description!r} to {new['attributes'][name]!r} "
                            f"(it and {after})")
@@ -98,8 +98,4 @@ def structural_changes(old: dict | None, new: dict, old_queries: dict, new_queri
         elif now != description:
             changes.append(f"file type {name!r} changed from {description!r} to {now!r} (new files are "
                            f"downloaded; the files already downloaded stay)")
-    kept = [name for name in new["attributes"] if name in old["attributes"]]
-    if kept != [name for name in old["attributes"] if name in new["attributes"]]:
-        changes.append(f"the order of the attributes changed to {kept} (attributes see the ones before them, "
-                       f"so those that moved and {after})")
     return changes

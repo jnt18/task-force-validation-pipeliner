@@ -618,7 +618,7 @@ class Store:
             name: Attribute name.
             level: Its level, ``"entity"`` or ``"entry"``.
             inputs: ``{name: (level, many)}`` of the attributes whose values
-                the records carry (those defined before it).
+                the records carry (those it reads).
 
         Returns:
             One dict per entity (``id``, ``entry_id``) or entry (``id``),
